@@ -69,8 +69,11 @@ there is no deduplication policy or general asset installation pipeline.
 
 Finalisation is independent of sources, token rows and model files. `reductive`
 trains IVF centroids and PQ codebooks from a bounded sample of 256d Matryoshka
-prefixes, L2-normalised **after** truncation. The packer writes one 256d FP32
-vector plus one PQ code per passage to a new `.bin`. The output is published
+prefixes, L2-normalised **after** truncation. OMNIBIN v2 stores INT8 centroids
+and residual codebooks with separate binary scales. Each passage has a 32-byte
+PQ code, a 256d INT8 vector and a Q30 reciprocal norm. Search accepts a nonzero
+256d INT8 query, builds an INT8 lookup table and reranks candidates with integer
+dot products. Scores omit the query's common normalization factor. The output is published
 only after it is fully written, never overwrites another file, and contains no
 worker data. A complete worker remains available for another merge or export.
 

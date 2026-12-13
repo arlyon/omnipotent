@@ -1,0 +1,45 @@
+[package]
+name = "omnipotent-esp32s31"
+version = "0.1.0"
+edition = "2024"
+resolver = "3"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "omnipotent-esp32s31"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+omnipotent-serve = { path = "../../crates/omnipotent-serve" }
+embassy-executor = "=0.10.0"
+embassy-net = { version = "=0.9.1", features = ["dhcpv4", "medium-ethernet", "tcp", "proto-ipv4"] }
+embassy-time = "0.5"
+embassy-sync = "=0.8.0"
+static_cell = "2.1"
+
+# Keep the early S31 Wi-Fi stack on a single esp-rs revision compatible with the repo's Rust toolchain.
+esp-hal = { git = "https://github.com/esp-rs/esp-hal.git", rev = "b02e9333840e8d1b8fd9895b7e92b6dff88f2890", features = ["esp32s31", "unstable"] }
+esp-rtos = { git = "https://github.com/esp-rs/esp-hal.git", rev = "b02e9333840e8d1b8fd9895b7e92b6dff88f2890", features = ["esp32s31", "esp-radio", "embassy", "esp-alloc"] }
+esp-radio = { git = "https://github.com/esp-rs/esp-hal.git", rev = "b02e9333840e8d1b8fd9895b7e92b6dff88f2890", features = ["esp32s31", "wifi"] }
+esp-alloc = { git = "https://github.com/esp-rs/esp-hal.git", rev = "b02e9333840e8d1b8fd9895b7e92b6dff88f2890", features = ["esp32s31"] }
+esp-backtrace = { git = "https://github.com/esp-rs/esp-hal.git", rev = "b02e9333840e8d1b8fd9895b7e92b6dff88f2890", features = ["esp32s31", "panic-handler", "println"] }
+esp-println = { git = "https://github.com/esp-rs/esp-hal.git", rev = "b02e9333840e8d1b8fd9895b7e92b6dff88f2890", features = ["esp32s31"] }
+esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal.git", rev = "b02e9333840e8d1b8fd9895b7e92b6dff88f2890", features = ["esp32s31"] }
+esp-metadata-generated = { git = "https://github.com/esp-rs/esp-hal.git", rev = "b02e9333840e8d1b8fd9895b7e92b6dff88f2890", features = ["esp32s31"] }
+
+[dev-dependencies]
+omnipotent-format = { path = "../../crates/omnipotent-format" }
+embedded-io-async = { version = "0.7", default-features = false }
+embassy-futures = "0.1.2"
+zerocopy = { version = "0.8.63", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = 2
+panic = "abort"

@@ -93,10 +93,11 @@ fn merge_remaps_and_exports_searchable_bundle_without_model() -> Result<()> {
     assert_eq!(bundle.article_count(), 2);
     assert_eq!(bundle.vectors().len(), 4);
     assert_eq!(bundle.codes().len(), 4);
-    let mut query = [0.; 256];
-    query[1] = 1.;
+    let mut query = [0i8; 256];
+    query[1] = 127;
     let hits = bundle.search(&query, 1, 4, 1)?;
-    assert_eq!(hits[0].score, 1.);
+    assert_eq!(bundle.vectors()[hits[0].row as usize], query);
+    assert_eq!(hits[0].score, 127 * 127 * ((1i64 << 30) / 127));
     let loc = &bundle.passages()[hits[0].row as usize];
     assert_eq!(loc.resource(), DocumentId(1));
     let record = bundle.article(loc.resource())?;

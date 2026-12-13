@@ -1,0 +1,7 @@
+# S31 32 MiB benchmark only. Keep NVS and PHY in place.
+# Name,Type,SubType,Offset,Size,Flags
+nvs,data,nvs,0x9000,0x6000,
+phy_init,data,phy,0xf000,0x1000,
+factory,app,factory,0x10000,0xe0000,
+queries,0x41,0x00,0xf0000,0x10000,
+bundle,0x40,0x00,0x100000,0x1f00000,

@@ -2,7 +2,9 @@ use super::{Package, RawVector};
 use anyhow::{Context, Result, ensure};
 use ndarray::{Array2, Array3, ArrayView1, Axis};
 use omnipotent_format::{
-    bundle::{CODEWORDS, Code, DIMENSIONS, Header, SUB_DIM, SUBVECTORS},
+    bundle::{
+        CODEWORDS, Code, DIMENSIONS, Header, SUB_DIM, SUBVECTORS, Vector, inverse_norm, quantize,
+    },
     package::PassageRef,
 };
 use rand::{SeedableRng, rngs::StdRng};
@@ -14,10 +16,7 @@ use std::{
     io::{BufWriter, Write},
     path::Path,
 };
-use zerocopy::{
-    FromBytes, IntoBytes,
-    little_endian::{F32, U32},
-};
+use zerocopy::{FromBytes, IntoBytes, little_endian::U32};
 
 const SAMPLE: u64 = 8192;
 
@@ -104,6 +103,16 @@ fn train(worker: &Package, clusters: usize) -> Result<(Array2<f32>, Pq<f32>)> {
     Ok((centers, pq))
 }
 
+// Independent binary scales preserve relative magnitudes across all centroids
+// and across all residual words. Rerank vectors instead get per-row scales.
+fn scale_bits(values: impl Iterator<Item = f32>) -> u8 {
+    let peak = values.map(f32::abs).fold(0., f32::max);
+    (0..=14)
+        .rev()
+        .find(|&b| peak * (1u32 << b) as f32 <= 127.)
+        .unwrap_or(0)
+}
+
 pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
     ensure!(
         !output.exists(),
@@ -142,26 +151,49 @@ pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     {
         let mut out = BufWriter::new(file.as_file_mut());
-        out.write_all(Header::new(clusters as u32, docs).as_bytes())?;
+        let center_bits = scale_bits(centers.iter().copied());
+        let book_bits = scale_bits(pq.subquantizers().iter().copied());
+        let header = Header::new(
+            clusters as u32,
+            docs,
+            &worker.profile().model,
+            center_bits,
+            book_bits,
+        );
+        out.write_all(header.as_bytes())?;
         let mut offset = 0;
         out.write_all(U32::new(offset).as_bytes())?;
         for cluster in &rows {
             offset += u32::try_from(cluster.len())?;
             out.write_all(U32::new(offset).as_bytes())?;
         }
-        for &f in centers.iter().chain(pq.subquantizers().iter()) {
-            out.write_all(F32::new(f).as_bytes())?;
+        let fixed = |x: f32, bits: u8| (x * (1u32 << bits) as f32).round() as i8;
+        let packed: Vec<Vector> = centers
+            .outer_iter()
+            .map(|row| core::array::from_fn(|i| fixed(row[i], center_bits)))
+            .collect();
+        for center in &packed {
+            out.write_all(&inverse_norm(center).to_le_bytes())?;
+        }
+        out.write_all(&[0; 16][..header.padding()])?;
+        out.write_all(packed.as_slice().as_bytes())?;
+        for &f in pq.subquantizers() {
+            out.write_all(&fixed(f, book_bits).to_le_bytes())?;
         }
         for (_, code) in rows.iter().flatten() {
             out.write_all(code)?;
         }
+        let mut norms = Vec::with_capacity(n as usize);
         for &(id, _) in rows.iter().flatten() {
             let vector = worker
                 .vectors
                 .get(u64::from(id).to_be_bytes())?
                 .context("missing vector")?;
-            out.write_all(reduce(&vector)?.map(F32::new).as_bytes())?;
+            let packed = quantize(&reduce(&vector)?)?;
+            out.write_all(packed.as_bytes())?;
+            norms.push(U32::new(inverse_norm(&packed)));
         }
+        out.write_all(norms.as_slice().as_bytes())?;
         for &(id, _) in rows.iter().flatten() {
             let reference = worker
                 .passages
