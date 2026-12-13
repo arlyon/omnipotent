@@ -680,6 +680,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "embassy-futures"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc2d050bdc5c21e0862a89256ed8029ae6c290a93aecefc73084b3002cdebb01"
+
+[[package]]
 name = "embedded-io"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1738,6 +1744,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "omnipotent-index"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embedded-io-async",
+ "heapless",
+ "omnipotent-format",
+ "zerocopy",
+]
+
+[[package]]
 name = "omnipotent-linux"
 version = "0.1.0"
 dependencies = [
@@ -1760,10 +1777,13 @@ version = "0.2.1"
 dependencies = [
  "anyhow",
  "clap",
+ "embassy-futures",
+ "embedded-io-async",
  "fjall",
  "ndarray",
  "omnipotent-embed",
  "omnipotent-format",
+ "omnipotent-index",
  "omnipotent-wikipedia",
  "rand 0.8.8",
  "reductive",

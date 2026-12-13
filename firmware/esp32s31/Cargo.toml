@@ -32,6 +32,7 @@ esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal.git", rev = 
 esp-metadata-generated = { git = "https://github.com/esp-rs/esp-hal.git", rev = "b02e9333840e8d1b8fd9895b7e92b6dff88f2890", features = ["esp32s31"] }
 
 [dev-dependencies]
+omnipotent-index = { path = "../../crates/omnipotent-index" }
 omnipotent-format = { path = "../../crates/omnipotent-format" }
 embedded-io-async = { version = "0.7", default-features = false }
 embassy-futures = "0.1.2"

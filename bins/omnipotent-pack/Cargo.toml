@@ -11,6 +11,9 @@ default = ["cuda"]
 cuda = ["omnipotent-embed/cuda"]
 
 [dependencies]
+omnipotent-index = { path = "../../crates/omnipotent-index" }
+embedded-io-async = { version = "0.7", default-features = false }
+embassy-futures = "0.1.2"
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 omnipotent-embed = { path = "../../crates/omnipotent-embed" }

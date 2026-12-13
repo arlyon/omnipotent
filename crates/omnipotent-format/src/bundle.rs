@@ -48,6 +48,16 @@ impl Header {
             reserved: [0; 2],
         }
     }
+    /// Retain the model identity when regrouping an existing integer bundle.
+    pub fn regroup(&self, clusters: u32, articles: u32, center_bits: u8, book_bits: u8) -> Self {
+        Self {
+            clusters: U32::new(clusters),
+            articles: U32::new(articles),
+            center_bits,
+            book_bits,
+            ..*self
+        }
+    }
     pub fn model_tag(&self) -> [u8; 8] {
         self.model
     }

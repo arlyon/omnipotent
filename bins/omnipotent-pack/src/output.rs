@@ -1,3 +1,4 @@
+mod shard;
 use super::{Package, RawVector};
 use anyhow::{Context, Result, ensure};
 use ndarray::{Array2, Array3, ArrayView1, Axis};
@@ -12,6 +13,7 @@ use reductive::{
     kmeans::{KMeans, NIterationsCondition, RandomInstanceCentroids},
     pq::{Pq, QuantizeVector, TrainPq},
 };
+pub use shard::shard;
 use std::{
     io::{BufWriter, Write},
     path::Path,
@@ -55,7 +57,7 @@ fn train(worker: &Package, clusters: usize) -> Result<(Array2<f32>, Pq<f32>)> {
             .context("missing training vector")?;
         data.extend(reduce(&vector)?);
     }
-    let mut residuals = Array2::from_shape_vec((samples as usize, DIMENSIONS), data)?;
+    let residuals = Array2::from_shape_vec((samples as usize, DIMENSIONS), data)?;
     let mut rng = StdRng::seed_from_u64(42);
     let centers = if clusters == 0 {
         Array2::zeros((0, DIMENSIONS))
@@ -74,6 +76,15 @@ fn train(worker: &Package, clusters: usize) -> Result<(Array2<f32>, Pq<f32>)> {
             )
             .0
     };
+    fit_pq(residuals, centers, rng)
+}
+
+fn fit_pq(
+    mut residuals: Array2<f32>,
+    centers: Array2<f32>,
+    mut rng: StdRng,
+) -> Result<(Array2<f32>, Pq<f32>)> {
+    let samples = residuals.nrows() as u64;
     for mut row in residuals.outer_iter_mut() {
         let cluster = nearest(&centers, row.view());
         row -= &centers.row(cluster);
@@ -111,6 +122,44 @@ fn scale_bits(values: impl Iterator<Item = f32>) -> u8 {
         .rev()
         .find(|&b| peak * (1u32 << b) as f32 <= 127.)
         .unwrap_or(0)
+}
+
+fn write_index(
+    out: &mut impl Write,
+    centers: &Array2<f32>,
+    pq: &Pq<f32>,
+    rows: &[Vec<(u32, Code)>],
+    make_header: impl FnOnce(u8, u8) -> Header,
+) -> Result<()> {
+    let center_bits = scale_bits(centers.iter().copied());
+    let book_bits = scale_bits(pq.subquantizers().iter().copied());
+    let header = make_header(center_bits, book_bits);
+    out.write_all(header.as_bytes())?;
+    let mut offset = 0u32;
+    out.write_all(&offset.to_le_bytes())?;
+    for cluster in rows {
+        offset = offset
+            .checked_add(u32::try_from(cluster.len())?)
+            .context("too many passages")?;
+        out.write_all(&offset.to_le_bytes())?;
+    }
+    let fixed = |x: f32, bits: u8| (x * (1u32 << bits) as f32).round() as i8;
+    let packed: Vec<Vector> = centers
+        .outer_iter()
+        .map(|row| core::array::from_fn(|i| fixed(row[i], center_bits)))
+        .collect();
+    for center in &packed {
+        out.write_all(&inverse_norm(center).to_le_bytes())?;
+    }
+    out.write_all(&[0; 16][..header.padding()])?;
+    out.write_all(packed.as_slice().as_bytes())?;
+    for &f in pq.subquantizers() {
+        out.write_all(&fixed(f, book_bits).to_le_bytes())?;
+    }
+    for (_, code) in rows.iter().flatten() {
+        out.write_all(code)?;
+    }
+    Ok(())
 }
 
 pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
@@ -151,38 +200,9 @@ pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     {
         let mut out = BufWriter::new(file.as_file_mut());
-        let center_bits = scale_bits(centers.iter().copied());
-        let book_bits = scale_bits(pq.subquantizers().iter().copied());
-        let header = Header::new(
-            clusters as u32,
-            docs,
-            &worker.profile().model,
-            center_bits,
-            book_bits,
-        );
-        out.write_all(header.as_bytes())?;
-        let mut offset = 0;
-        out.write_all(U32::new(offset).as_bytes())?;
-        for cluster in &rows {
-            offset += u32::try_from(cluster.len())?;
-            out.write_all(U32::new(offset).as_bytes())?;
-        }
-        let fixed = |x: f32, bits: u8| (x * (1u32 << bits) as f32).round() as i8;
-        let packed: Vec<Vector> = centers
-            .outer_iter()
-            .map(|row| core::array::from_fn(|i| fixed(row[i], center_bits)))
-            .collect();
-        for center in &packed {
-            out.write_all(&inverse_norm(center).to_le_bytes())?;
-        }
-        out.write_all(&[0; 16][..header.padding()])?;
-        out.write_all(packed.as_slice().as_bytes())?;
-        for &f in pq.subquantizers() {
-            out.write_all(&fixed(f, book_bits).to_le_bytes())?;
-        }
-        for (_, code) in rows.iter().flatten() {
-            out.write_all(code)?;
-        }
+        write_index(&mut out, &centers, &pq, &rows, |cb, bb| {
+            Header::new(clusters as u32, docs, &worker.profile().model, cb, bb)
+        })?;
         let mut norms = Vec::with_capacity(n as usize);
         for &(id, _) in rows.iter().flatten() {
             let vector = worker

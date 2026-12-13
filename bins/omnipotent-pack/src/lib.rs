@@ -1,5 +1,6 @@
 //! Fjall workers and offline bundle assembly.
 mod output;
+pub use output::shard;
 #[cfg(test)]
 mod tests;
 

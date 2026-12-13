@@ -20,6 +20,9 @@ use omnipotent_format::bundle::{Books, Code, Directory, Hit, Lut, Vector, prepar
 use static_cell::ConstStaticCell;
 use zerocopy::{FromBytes, IntoBytes, little_endian::U32};
 
+#[path = "search/lut.rs"]
+mod lut;
+
 esp_bootloader_esp_idf::esp_app_desc!();
 const BASE: usize = 0x100000;
 const QUERIES: usize = 0xf0000;
@@ -31,7 +34,12 @@ const CASE_BYTES: usize = 256 + 2 * 10 * 12;
 struct Aligned<T>(T);
 type Page = &'static mut Aligned<[u8; CHUNK]>;
 type Queue<T> = Channel<CriticalSectionRawMutex, T, 2>;
-static READ: Queue<(usize, usize, Page)> = Queue::new();
+enum Request {
+    Read(usize, usize, Page),
+    Score(&'static mut Job),
+}
+static READ: Queue<Request> = Queue::new();
+static SCORED: Queue<&'static mut Job> = Queue::new();
 static DONE: Queue<Page> = Queue::new();
 
 unsafe extern "C" {
@@ -153,15 +161,26 @@ impl Seek for Storage<'_> {
 }
 
 // Core 0 owns the only mutable I/O cursor for the double-buffered path.
-async fn serve(io: &mut (impl Read + Seek)) -> ! {
-    let mut next = 0;
+async fn serve(io: &mut (impl BufRead + Seek)) -> ! {
+    let mut next = Some(0);
     loop {
-        let (addr, len, page) = READ.receive().await;
-        if addr != next {
+        let (addr, len, page) = match READ.receive().await {
+            Request::Read(addr, len, page) => (addr, len, page),
+            Request::Score(job) => {
+                job.top.clear();
+                for span in &job.spans[..job.count] {
+                    span.score(io, &job.lut, job.step, &mut job.top).await;
+                }
+                next = None;
+                SCORED.send(job).await;
+                continue;
+            }
+        };
+        if Some(addr) != next {
             io.seek(SeekFrom::Start(addr as u64)).await.unwrap();
         }
         io.read_exact(&mut page.0[..len]).await.unwrap();
-        next = addr + len;
+        next = Some(addr + len);
         DONE.send(page).await;
     }
 }
@@ -178,7 +197,7 @@ impl Reader {
                     && let Some(buf) = page.take()
                 {
                     let n = len.min(CHUNK);
-                    assert!(READ.try_send((addr, n, buf)).is_ok());
+                    assert!(READ.try_send(Request::Read(addr, n, buf)).is_ok());
                     addr += n;
                     len -= n;
                 }
@@ -193,16 +212,7 @@ impl Reader {
     }
 }
 
-fn simd(a: &Vector, b: &Vector) -> i32 {
-    assert_eq!((a.as_ptr() as usize | b.as_ptr() as usize) & 15, 0);
-    let result;
-    // SAFETY: core 1 owns PIE, both aligned inputs cover exactly 16 loads each.
-    // XEspV 2.2 zero.xacc, vld.128.ip twice, vmulas.s8.xacc, movx.r.xacc.l.
-    unsafe {
-        asm!(".word 0x0000001b", ".rept 16", ".word 0x0311009f", ".word 0x0311849f", ".word 0x06a1a01b", ".endr", ".word 0x84c0211b",inout("a0") a.as_ptr()=>result,inout("a1") b.as_ptr()=>_,options(nostack))
-    };
-    result
-}
+use lut::simd;
 
 #[inline(always)]
 fn score(lut: &Lut, code: &Code) -> i32 {
@@ -224,13 +234,17 @@ fn scan(lut: &Lut, bytes: &[u8], bias: i64, step: i64, first: usize, top: &mut B
     let codes = <[Code]>::ref_from_bytes(bytes).unwrap();
     // Rows arrive in ascending order, so a tie never evicts the previous row.
     // Adjust the cutoff only when the heap changes, not once per 32-byte code.
+    // Divide out the bundle's binary scale first. Arithmetic right shift is
+    // floor division, even for negative biases. The remaining divisor is <=1033,
+    // so clipping at i32 limits still puts the threshold outside [-4096,4096].
+    let shift = step.trailing_zeros();
+    let divisor = (step >> shift) as i32;
     let cutoff = |heap: &BinaryHeap<Hit>| {
         if heap.len() < LIMIT {
             i32::MIN
         } else {
-            (heap.peek().unwrap().score - bias)
-                .div_euclid(step)
-                .clamp(i32::MIN as i64, i32::MAX as i64) as i32
+            let delta = (heap.peek().unwrap().score - bias) >> shift;
+            (delta.clamp(i32::MIN as i64, i32::MAX as i64) as i32).div_euclid(divisor)
         }
     };
     let mut worst = cutoff(top);
@@ -249,6 +263,46 @@ fn scan(lut: &Lut, bytes: &[u8], bias: i64, step: i64, first: usize, top: &mut B
             worst = cutoff(top);
         }
     }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Span {
+    addr: usize,
+    row: usize,
+    len: usize,
+    bias: i64,
+}
+impl Span {
+    async fn score(
+        &self,
+        io: &mut (impl BufRead + Seek),
+        lut: &Lut,
+        step: i64,
+        top: &mut BinaryHeap<Hit>,
+    ) {
+        if self.len == 0 {
+            return;
+        }
+        io.seek(SeekFrom::Start(self.addr as u64)).await.unwrap();
+        let mut done = 0;
+        while done < self.len {
+            let b = io.fill_buf().await.unwrap();
+            let n = (self.len - done).min(b.len()) / 32 * 32;
+            assert!(n > 0, "PSRAM view must contain a complete PQ code");
+            scan(lut, &b[..n], self.bias, step, self.row + done / 32, top);
+            io.consume(n);
+            done += n;
+        }
+    }
+}
+// Ownership crosses cores once per query, never per score. Each heap sees
+// increasing row IDs, including when a cluster is split between cores.
+struct Job {
+    lut: Lut,
+    step: i64,
+    spans: [Span; 64],
+    count: usize,
+    top: BinaryHeap<Hit>,
 }
 
 fn run(data: &[u8], cases: &[u8]) {
@@ -294,9 +348,50 @@ fn run(data: &[u8], cases: &[u8]) {
         black_box(b);
     });
     println!("async read bytes={} us={}", d.rows * 32, now() - t);
+    static TILES: ConstStaticCell<Aligned<omnipotent_index::Tiles>> =
+        ConstStaticCell::new(Aligned([[[[0; 16]; 8]; 16]; 32]));
+    let tiles = TILES.take();
+    let t = now();
+    for (book, blocks) in books.iter().zip(&mut tiles.0) {
+        for (words, tile) in book.as_chunks::<16>().0.iter().zip(blocks) {
+            for (j, word) in words.iter().enumerate() {
+                for (col, &x) in tile.iter_mut().zip(word) {
+                    col[j] = x;
+                }
+            }
+        }
+    }
+    println!("transpose_us={}", now() - t);
+    static WORK: ConstStaticCell<Job> = ConstStaticCell::new(Job {
+        lut: [[0; 256]; 32],
+        step: 0,
+        spans: [Span {
+            addr: 0,
+            row: 0,
+            len: 0,
+            bias: 0,
+        }; 64],
+        count: 0,
+        top: BinaryHeap::new(),
+    });
+    let job = WORK.take();
+    job.top.reserve(LIMIT);
+    let mut available = Some(job);
     let mut lut = [[0i8; 256]; 32];
-    let mut scratch = [[0i32; 256]; 32];
-    let mut sums = [[0u64; 5]; 4];
+    let mut scratch = Aligned([[0i32; 256]; 32]);
+    // Exercise the unit-step path and extreme signed broadcasts outside timings.
+    for query in [[0; 256], [i8::MIN; 256], [i8::MAX; 256]] {
+        let scale = lut::prepare(&query, &tiles.0, &mut lut, &mut scratch.0);
+        let work = available.as_deref_mut().unwrap();
+        assert_eq!(
+            scale,
+            prepare_lut(&query, books, &mut work.lut, &mut scratch.0)
+        );
+        assert!(lut == work.lut, "PIE boundary mismatch");
+    }
+    let mut sums = [[0u64; 5]; 6];
+    let mut scalar_us = 0;
+    let mut simd_us = 0;
     for (case, fixture) in cases.as_chunks::<CASE_BYTES>().0.iter().enumerate() {
         let q = Aligned(Vector::read_from_bytes(&fixture[..256]).unwrap());
         let mut rank = [Hit { score: 0, row: 0 }; 64];
@@ -311,10 +406,18 @@ fn run(data: &[u8], cases: &[u8]) {
             };
         }
         rank[..c].sort_unstable();
-        let step = d
-            .header
-            .step(prepare_lut(&q.0, books, &mut lut, &mut scratch));
-        let prep = now() - start;
+        let routed = now();
+        let scale = lut::prepare(&q.0, &tiles.0, &mut lut, &mut scratch.0);
+        let step = d.header.step(scale);
+        let prepared = now();
+        let prep = prepared - start;
+        simd_us += prepared - routed;
+        // Independent oracle outside the timing interval, reusing the worker LUT.
+        let work = available.as_deref_mut().unwrap();
+        let reference = prepare_lut(&q.0, books, &mut work.lut, &mut scratch.0);
+        scalar_us += now() - prepared;
+        assert_eq!(reference, scale);
+        assert!(lut == work.lut, "PIE lookup mismatch");
         if case == 0 {
             reader.stream(d.codes_offset(), CHUNK, |b| {
                 let mut top = BinaryHeap::with_capacity(LIMIT);
@@ -333,37 +436,86 @@ fn run(data: &[u8], cases: &[u8]) {
                 println!("SRAM PQ+top100 bytes={} us={}", CHUNK * 64, now() - t);
             });
         }
+        let mut shortlist = [[0u32; LIMIT]; 2];
         for (mode, totals) in sums.iter_mut().enumerate() {
             let probes = if mode % 2 == 0 { c } else { 2 };
-            let borrowed = mode >= 2;
+            let dual = mode >= 4;
             let mut bytes = 0;
             let mut top = BinaryHeap::with_capacity(LIMIT);
             let t = now();
+            let mut spans = [Span::default(); 64];
+            let mut count = 0;
             for (i, &base) in bias[..c].iter().enumerate() {
                 if probes < c && !rank[..probes].iter().any(|h| h.row as usize == i) {
                     continue;
                 }
-                let mut row = d.clusters[i].get() as usize;
-                let n = (d.clusters[i + 1].get() as usize - row) * 32;
-                bytes += n;
-                let addr = d.codes_offset() + row * 32;
-                if borrowed {
-                    block_on(async {
-                        direct.seek(SeekFrom::Start(addr as u64)).await.unwrap();
-                        let b = direct.fill_buf().await.unwrap();
-                        scan(&lut, &b[..n], base, step, row, &mut top);
-                        direct.consume(n);
-                    });
+                let row = d.clusters[i].get() as usize;
+                let len = (d.clusters[i + 1].get() as usize - row) * 32;
+                bytes += len;
+                spans[count] = Span {
+                    row,
+                    len,
+                    addr: d.codes_offset() + row * 32,
+                    bias: base,
+                };
+                count += 1;
+            }
+            if dual {
+                let work = available.take().unwrap();
+                work.lut = lut;
+                work.step = step;
+                work.count = 0;
+                let mut remaining = bytes / 64 * 32;
+                for s in &mut spans[..count] {
+                    if remaining == 0 {
+                        break;
+                    }
+                    let len = s.len.min(remaining);
+                    work.spans[work.count] = Span { len, ..*s };
+                    work.count += 1;
+                    s.len -= len;
+                    s.addr += len;
+                    s.row += len / 32;
+                    remaining -= len;
+                }
+                assert!(READ.try_send(Request::Score(work)).is_ok());
+            }
+            for s in &spans[..count] {
+                if mode >= 2 {
+                    block_on(s.score(&mut direct, &lut, step, &mut top));
                 } else {
-                    reader.stream(addr, n, |b| {
-                        scan(&lut, b, base, step, row, &mut top);
+                    let mut row = s.row;
+                    reader.stream(s.addr, s.len, |b| {
+                        scan(&lut, b, s.bias, step, row, &mut top);
                         row += b.len() / 32;
                     });
                 }
             }
+            if dual {
+                let work = block_on(SCORED.receive());
+                for &hit in &work.top {
+                    if top.len() < LIMIT {
+                        top.push(hit)
+                    } else if hit < *top.peek().unwrap() {
+                        *top.peek_mut().unwrap() = hit;
+                    }
+                }
+                available = Some(work);
+            }
             let scanned = now();
             let mut hits = top.into_vec();
             hits.sort_unstable_by_key(|h| h.row);
+            let sorted = now();
+            assert_eq!(hits.len(), LIMIT, "fixture must fill the shortlist");
+            let expected = &mut shortlist[mode % 2];
+            for (row, hit) in expected.iter_mut().zip(&hits) {
+                if mode < 2 {
+                    *row = hit.row;
+                } else {
+                    assert_eq!(*row, hit.row, "shortlist mismatch");
+                }
+            }
+            let checked = now();
             // Stage only shortlisted vectors in aligned SRAM, in ascending offset order.
             let mut v = Aligned([0i8; 256]);
             block_on(async {
@@ -377,7 +529,7 @@ fn run(data: &[u8], cases: &[u8]) {
                 }
             });
             hits.sort_unstable();
-            let end = now();
+            let end = now() - (checked - sorted);
             for (i, h) in hits[..10].iter().enumerate() {
                 let o = 256 + (mode % 2 * 10 + i) * 12;
                 assert_eq!(h.row, u32_at(fixture, o));
@@ -397,10 +549,14 @@ fn run(data: &[u8], cases: &[u8]) {
             }
         }
     }
+    println!(
+        "LUT scalar_us={} simd_us={} queries={}",
+        scalar_us, simd_us, CASES
+    );
     for (i, sum) in sums.iter().enumerate() {
         println!(
-            "borrow={} probes={} total_bytes={} prep_us={} scan_us={} rerank_us={} total_us={} ({} queries)",
-            i >= 2,
+            "mode={} probes={} total_bytes={} prep_us={} scan_us={} rerank_us={} total_us={} ({} queries)",
+            ["buffered", "borrowed", "dual"][i / 2],
             if i % 2 == 0 { c } else { 2 },
             sum[0],
             sum[1],

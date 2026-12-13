@@ -1,3 +1,4 @@
+mod index;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use omnipotent_embed::{
@@ -57,6 +58,17 @@ enum Command {
         #[arg(long)]
         output: PathBuf,
     },
+    /// Build, verify or benchmark a combined routing cache from ordered v2 bundles.
+    Index(index::Options),
+    /// Regroup a v2 bundle into independent two-level benchmark shards.
+    Shard {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = 10)]
+        count: usize,
+    },
     /// Export a complete worker as an immutable .bin bundle.
     Finalize {
         #[arg(long)]
@@ -115,6 +127,7 @@ impl ModelArgs {
 }
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Index(options) => embassy_futures::block_on(index::run(options))?,
         Command::Wikipedia {
             mut input,
             shards,
@@ -180,6 +193,11 @@ fn main() -> Result<()> {
         Command::Merge { input, output } => {
             merge(&input, &output)?;
         }
+        Command::Shard {
+            input,
+            output,
+            count,
+        } => omnipotent_pack::shard(&input, &output, count)?,
         Command::Finalize { input, output } => Package::open(&input)?.finalize(&output)?,
     }
     Ok(())

@@ -1419,6 +1419,7 @@ dependencies = [
  "esp-radio",
  "esp-rtos",
  "omnipotent-format",
+ "omnipotent-index",
  "omnipotent-serve",
  "static_cell",
  "zerocopy",
@@ -1429,6 +1430,16 @@ name = "omnipotent-format"
 version = "0.2.0"
 dependencies = [
  "serde",
+ "zerocopy",
+]
+
+[[package]]
+name = "omnipotent-index"
+version = "0.1.0"
+dependencies = [
+ "embedded-io-async 0.7.0",
+ "heapless 0.9.4",
+ "omnipotent-format",
  "zerocopy",
 ]
 
