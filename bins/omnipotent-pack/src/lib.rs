@@ -22,8 +22,23 @@ use zerocopy::{
     little_endian::{F32, U32},
 };
 
-type RawVector = [F32; DIMENSIONS];
 const WORKER_MARKER: &str = "omnipotent-worker-v1";
+// Older packers always append 768 floats on resume. Keep them out of compact workers.
+const COMPACT_MARKER: &str = "omnipotent-worker-v2";
+
+fn worker_marker(width: usize) -> Result<&'static str> {
+    let min = omnipotent_format::bundle::DIMENSIONS;
+    ensure!(
+        (min..=DIMENSIONS).contains(&width),
+        "worker width must be {min}..={DIMENSIONS}"
+    );
+    Ok(if width == DIMENSIONS {
+        WORKER_MARKER
+    } else {
+        COMPACT_MARKER
+    })
+}
+
 const KEYSPACES: [&str; 6] = [
     "metadata",
     "articles",
@@ -62,6 +77,7 @@ pub struct Package {
 
 impl Package {
     pub fn create(path: &Path, profile: &EmbeddingProfile) -> Result<Self> {
+        let marker = worker_marker(profile.dimensions)?;
         fs::create_dir(path).with_context(|| {
             format!(
                 "creating new worker {} (will not overwrite)",
@@ -79,13 +95,15 @@ impl Package {
         let mut batch = worker.batch();
         batch.insert(&worker.meta, "profile", serde_json::to_vec(profile)?);
         worker.commit(batch, progress)?;
-        fs::File::create_new(path.join(WORKER_MARKER))?.sync_all()?;
+        fs::File::create_new(path.join(marker))?.sync_all()?;
         Ok(worker)
     }
 
     pub fn open(path: &Path) -> Result<Self> {
+        let full = path.join(WORKER_MARKER).is_file();
+        let compact = path.join(COMPACT_MARKER).is_file();
         ensure!(
-            path.join(WORKER_MARKER).is_file(),
+            full != compact,
             "expected an Omnipotent worker directory: {}",
             path.display()
         );
@@ -96,8 +114,12 @@ impl Package {
             path.display()
         );
         let meta = db.keyspace(KEYSPACES[0], KeyspaceCreateOptions::default)?;
-        let profile =
+        let profile: EmbeddingProfile =
             serde_json::from_slice(&meta.get("profile")?.context("missing worker profile")?)?;
+        ensure!(
+            path.join(worker_marker(profile.dimensions)?).is_file(),
+            "worker marker and embedding width disagree"
+        );
         let progress =
             serde_json::from_slice(&meta.get("progress")?.context("missing worker progress")?)?;
         Self::tables(db, progress, profile)
@@ -206,6 +228,16 @@ impl Package {
         )
     }
 
+    fn checked_vector<'a>(&self, bytes: &'a [u8]) -> Result<&'a [F32]> {
+        let values =
+            <[F32]>::ref_from_bytes(bytes).map_err(|_| anyhow::anyhow!("invalid worker vector"))?;
+        ensure!(
+            values.len() == self.profile.dimensions,
+            "worker vector width differs from profile"
+        );
+        Ok(values)
+    }
+
     fn store_embeddings(
         &mut self,
         rows: impl IntoIterator<Item = (u64, [f32; DIMENSIONS])>,
@@ -218,7 +250,12 @@ impl Package {
                 self.tokens.contains_key(key)? && !self.vectors.contains_key(key)?,
                 "embedding row is not pending"
             );
-            batch.insert(&self.vectors, key, vector.map(F32::new).as_bytes());
+            let raw = vector.map(F32::new);
+            batch.insert(
+                &self.vectors,
+                key,
+                raw[..self.profile.dimensions].as_bytes(),
+            );
             batch.remove(&self.tokens, key);
             progress.embedded += 1;
         }
@@ -346,6 +383,7 @@ pub fn merge(inputs: &[PathBuf], output: &Path) -> Result<Package> {
                 );
                 passage.remap(DocumentId(document_base + passage.resource().0));
                 let vector = source.vectors.get(&key)?.context("missing source vector")?;
+                source.checked_vector(&vector)?;
                 let key = progress.passages.to_be_bytes();
                 batch.insert(&target.passages, key, passage.bytes());
                 batch.insert(&target.vectors, key, vector);

@@ -40,6 +40,9 @@ enum Command {
         output: PathBuf,
         #[arg(long)]
         limit: Option<usize>,
+        /// Store only the first N FP32 dimensions in the worker (256–768; default: 768).
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(256..=768))]
+        truncate: Option<u16>,
         #[command(flatten)]
         model: ModelArgs,
     },
@@ -113,6 +116,27 @@ impl ModelArgs {
         Ok(())
     }
 }
+#[test]
+fn truncate_accepts_only_finalizable_widths() {
+    let parse = |width: &str| {
+        Cli::try_parse_from([
+            "pack",
+            "wikipedia",
+            "--output",
+            "worker",
+            "--truncate",
+            width,
+        ])
+    };
+    for width in [256, 511, 768] {
+        assert!(matches!(parse(&width.to_string()).unwrap().command,
+            Command::Wikipedia { truncate: Some(n), .. } if n == width));
+    }
+    for width in ["0", "255", "769", "invalid"] {
+        assert!(parse(width).is_err());
+    }
+}
+
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Wikipedia {
@@ -122,6 +146,7 @@ fn main() -> Result<()> {
             dataset_revision,
             output,
             limit,
+            truncate,
             model,
         } => {
             ensure!(
@@ -146,7 +171,7 @@ fn main() -> Result<()> {
             let profile = EmbeddingProfile {
                 model: format!("{MODEL}@{MODEL_REVISION}"),
                 files: BTreeMap::new(),
-                dimensions: 768,
+                dimensions: truncate.map_or(omnipotent_embed::DIMENSIONS, usize::from),
                 document_template: DOCUMENT_TEMPLATE.into(),
                 query_template: QUERY_TEMPLATE.into(),
             };

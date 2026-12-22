@@ -1,4 +1,4 @@
-use super::{Package, RawVector};
+use super::Package;
 use anyhow::{Context, Result, ensure};
 use ndarray::{Array2, Array3, ArrayView1, Axis};
 use omnipotent_format::{
@@ -15,15 +15,14 @@ use std::{
     path::Path,
 };
 use zerocopy::{
-    FromBytes, IntoBytes,
+    IntoBytes,
     little_endian::{F32, U32},
 };
 
 const SAMPLE: u64 = 8192;
 
-fn reduce(bytes: &[u8]) -> Result<[f32; DIMENSIONS]> {
-    let raw =
-        RawVector::ref_from_bytes(bytes).map_err(|_| anyhow::anyhow!("invalid worker vector"))?;
+fn reduce(worker: &Package, bytes: &[u8]) -> Result<[f32; DIMENSIONS]> {
+    let raw = worker.checked_vector(bytes)?;
     let values: [f32; DIMENSIONS] = core::array::from_fn(|i| raw[i].get());
     let norm = values.iter().map(|v| v * v).sum::<f32>().sqrt();
     ensure!(norm.is_finite() && norm > 0., "invalid 256d embedding norm");
@@ -54,7 +53,7 @@ fn train(worker: &Package, clusters: usize) -> Result<(Array2<f32>, Pq<f32>)> {
             .vectors
             .get(id.to_be_bytes())?
             .context("missing training vector")?;
-        data.extend(reduce(&vector)?);
+        data.extend(reduce(worker, &vector)?);
     }
     let mut residuals = Array2::from_shape_vec((samples as usize, DIMENSIONS), data)?;
     let mut rng = StdRng::seed_from_u64(42);
@@ -124,7 +123,7 @@ pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
             .vectors
             .get(u64::from(id).to_be_bytes())?
             .context("missing vector")?;
-        let values = reduce(&vector)?;
+        let values = reduce(worker, &vector)?;
         let row = ArrayView1::from(&values);
         let cluster = nearest(&centers, row);
         let code = pq.quantize_vector::<u8, _>(row.to_owned() - centers.row(cluster));
@@ -160,7 +159,7 @@ pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
                 .vectors
                 .get(u64::from(id).to_be_bytes())?
                 .context("missing vector")?;
-            out.write_all(reduce(&vector)?.map(F32::new).as_bytes())?;
+            out.write_all(reduce(worker, &vector)?.map(F32::new).as_bytes())?;
         }
         for &(id, _) in rows.iter().flatten() {
             let reference = worker

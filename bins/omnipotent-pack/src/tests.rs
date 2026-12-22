@@ -14,7 +14,17 @@ fn profile() -> EmbeddingProfile {
 }
 
 fn worker(path: &Path, key: &str, axis: usize) -> Result<()> {
-    let mut package = Package::create(path, &profile())?;
+    worker_width(path, key, axis, DIMENSIONS)
+}
+
+fn worker_width(path: &Path, key: &str, axis: usize, dimensions: usize) -> Result<()> {
+    let mut package = Package::create(
+        path,
+        &EmbeddingProfile {
+            dimensions,
+            ..profile()
+        },
+    )?;
     let article = Article {
         id: ResourceId {
             source: SourceId::new("fixture")?,
@@ -72,7 +82,12 @@ fn worker(path: &Path, key: &str, axis: usize) -> Result<()> {
     assert!(!package.tokens.contains_key(0u64.to_be_bytes())?);
     assert!(package.vectors.contains_key(0u64.to_be_bytes())?);
     assert!(package.tokens.contains_key(1u64.to_be_bytes())?);
+    assert_eq!(package.profile().dimensions, dimensions);
     package.store_embeddings([(1, vector)])?;
+    for id in 0u64..2 {
+        let stored = package.vectors.get(id.to_be_bytes())?.unwrap();
+        assert_eq!(&stored[..], vector.map(F32::new)[..dimensions].as_bytes());
+    }
     package.finish_embedding()
 }
 
@@ -104,6 +119,66 @@ fn merge_remaps_and_exports_searchable_bundle_without_model() -> Result<()> {
     assert_eq!(
         record.excerpt(loc.node(), loc.start(), loc.end())?,
         "Sample text"
+    );
+    Ok(())
+}
+
+#[test]
+fn worker_width_survives_resume_and_merge_without_changing_output() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let mut bundles = vec![];
+    for width in [DIMENSIONS, 256, 511] {
+        let a = root.join(format!("a-{width}"));
+        let b = root.join(format!("b-{width}"));
+        worker_width(&a, "a", 0, width)?;
+        worker_width(&b, "b", 1, width)?;
+        let merged = merge(&[a, b], &root.join(format!("merged-{width}")))?;
+        assert_eq!(merged.profile().dimensions, width);
+        let out = root.join(format!("{width}.bin"));
+        merged.finalize(&out)?;
+        bundles.push(fs::read(out)?);
+    }
+    assert!(bundles.windows(2).all(|pair| pair[0] == pair[1]));
+    assert!(
+        merge(
+            &[root.join("a-256"), root.join("b-511")],
+            &root.join("mixed")
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn refuses_invalid_width_and_malformed_vectors() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("worker");
+    for dimensions in [0, 255, DIMENSIONS + 1] {
+        assert!(
+            Package::create(
+                &path,
+                &EmbeddingProfile {
+                    dimensions,
+                    ..profile()
+                }
+            )
+            .is_err()
+        );
+        assert!(!path.exists());
+    }
+    worker_width(&path, "a", 0, 256)?;
+    assert!(!path.join(WORKER_MARKER).exists());
+    let package = Package::open(&path)?;
+    package
+        .vectors
+        .insert(0u64.to_be_bytes(), vec![0; DIMENSIONS * 4])?;
+    assert!(
+        package
+            .finalize(&dir.path().join("invalid.bin"))
+            .unwrap_err()
+            .to_string()
+            .contains("width")
     );
     Ok(())
 }
