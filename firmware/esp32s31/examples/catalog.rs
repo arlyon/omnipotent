@@ -224,13 +224,29 @@ fn read(offset: usize, page: &mut Aligned<[u8; 4096]>, len: usize) {
     );
 }
 static WORK: ConstStaticCell<Work> = ConstStaticCell::new(Work::NEW);
-static STACK: ConstStaticCell<Stack<114688>> = ConstStaticCell::new(Stack::new());
+const STACK_BYTES: usize = if cfg!(feature = "wifi-search") {
+    96 * 1024
+} else {
+    112 * 1024
+};
+static STACK: ConstStaticCell<Stack<STACK_BYTES>> = ConstStaticCell::new(Stack::new());
 
 #[esp_hal::main]
 fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     // omnipotent-format also exposes allocating APIs; this benchmark uses fixed scratch.
-    const HEAP_BYTES: usize = if cfg!(feature = "http-bench") {
+    #[cfg(feature = "wifi-search")]
+    {
+        use esp_hal::ram;
+        const RECLAIMED: usize = {
+            let range = esp_metadata_generated::memory_range!("DRAM2_UNINIT");
+            range.end - range.start
+        };
+        esp_alloc::heap_allocator!(#[ram(reclaimed)] size: RECLAIMED);
+    }
+    const HEAP_BYTES: usize = if cfg!(feature = "wifi-search") {
+        28 * 1024
+    } else if cfg!(feature = "http-bench") {
         36 * 1024
     } else {
         4096
@@ -276,7 +292,18 @@ fn main() -> ! {
                 block_on(flash::run(memory))
             })
             .expect("core 1");
-        #[cfg(feature = "http-bench")]
+        #[cfg(feature = "wifi-search")]
+        flash::http_bench::start(
+            p.WIFI,
+            esp_hal::usb::usb_serial_jtag::UsbSerialJtag::new(
+                p.USB_DEVICE,
+                p.GPIO34,
+                p.GPIO33,
+                Default::default(),
+            )
+            .unwrap(),
+        );
+        #[cfg(all(feature = "http-bench", not(feature = "wifi-search")))]
         flash::http_bench::start();
         #[cfg(not(feature = "http-bench"))]
         worker::serve()

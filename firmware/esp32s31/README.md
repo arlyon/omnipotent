@@ -39,6 +39,18 @@ Use the same v2 full-bundle fixture and enable this mode separately from `cancel
 
 A TCP FIN alone is not proof the peer has gone away: a client can still receive the response. The server treats loss of the send side and total deadline expiry as cancellation. To run the corresponding Linux socket tests from the repository root, use `cargo test --offline --locked -p omnipotent-linux --test cancellation`.
 
+## Live vector search example
+
+`cargo build --offline --locked --release --example catalog --features wifi-search` selects the live server **instead of** the in-memory HTTP benchmark. Use the full v2 flash fixture and query manifest above, not the ten-slot image. The entire search prefix must fit the 8 MiB tier; passage references use an additional 16 bytes per row in PSRAM. The example stages these before starting Wi-Fi and disables ROM cache preloading. It never writes the library.
+
+On a trusted 2.4 GHz WPA2 LAN, use a USB serial client that does not echo or log secrets. At `READY USB` send `WIFI` followed by LF, then at `SSID READY` send the SSID followed by LF. Only after `MATCH` send the password followed by LF. Credentials are volatile. Read the DHCP address from `IP`. Reset to start over. Before `WIFI`, a single line of query JSON also runs the same search over USB.
+
+```sh
+curl --fail -H 'Content-Type: application/json' --data-binary @query.json "http://$IP/search"
+```
+
+`query.json` contains only `{"embedding":[…]}`: exactly 256 integers from −127 to 127, not all zero. Use the bundle's model and query template, then quantize its first 256 dimensions with `omnipotent_format::bundle::quantize`. Send a Content-Length of at most 2048 bytes. Unknown fields, including text queries, are rejected. The response contains `us` (device search time) and ten ranked `hits` with `row`, `score`, `document`, `node`, `start` and `end` from the mounted bundle. This unauthenticated example has one listener; wait for it to reopen between requests. Do not expose it to the internet.
+
 ## Optional read-only OMNIBIN v3 benchmark
 
 From `firmware/esp32s31`, with Clang and `llvm-ar` on PATH:

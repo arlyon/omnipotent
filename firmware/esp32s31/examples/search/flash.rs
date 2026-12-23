@@ -15,7 +15,8 @@ use omnipotent_index::Storage;
 #[path = "cancel.rs"]
 mod cancel;
 #[cfg(feature = "http-bench")]
-#[path = "http_bench.rs"]
+#[cfg_attr(feature = "wifi-search", path = "live.rs")]
+#[cfg_attr(not(feature = "wifi-search"), path = "http_bench.rs")]
 pub(super) mod http_bench;
 use zerocopy::FromBytes;
 
@@ -336,8 +337,32 @@ pub async fn run(memory: &'static mut [u8]) {
         arena.len()
     );
     validate(meta, length, arena);
-    let offset = steady(arena);
-    throughput(length, arena);
+    #[cfg(feature = "wifi-search")]
+    let (arena, refs, prefix_end) = {
+        // Stage locators before starting the radio. The live example only
+        // accepts a fixture whose entire search prefix fits in the 8 MiB tier.
+        let mut head = [0; 2096];
+        read(BASE, &mut head);
+        let dir = Directory::parse(&head).unwrap();
+        let (cache, rest) = arena.split_at_mut(8 * 1024 * 1024);
+        let refs = &mut rest[..dir.rows.checked_mul(16).unwrap()];
+        let end = usize::try_from(dir.index_end()).unwrap();
+        assert!(end + refs.len() <= length);
+        read(BASE + end, refs);
+        (cache, refs, end)
+    };
+    let offset = if cfg!(feature = "wifi-search") {
+        let mut head = [0; 32];
+        read(BASE, &mut head);
+        Index::prefix_padding(
+            arena,
+            &omnipotent_format::bundle::Header::parse(&head).unwrap(),
+        )
+    } else {
+        let offset = steady(arena);
+        throughput(length, arena);
+        offset
+    };
     let budget = Budget {
         roots: word(meta, 24),
         lists: word(meta, 28),
@@ -375,6 +400,12 @@ pub async fn run(memory: &'static mut [u8]) {
         );
         #[cfg(feature = "http-bench")]
         if kib == 8192 {
+            #[cfg(feature = "wifi-search")]
+            {
+                assert_eq!(io[0].bytes, prefix_end as u64, "index must fit in cache");
+                http_bench::compute(&idx, work, budget, refs).await;
+            }
+            #[cfg(not(feature = "wifi-search"))]
             http_bench::compute(&idx, work, meta, budget).await;
         }
         #[cfg(feature = "cancel-bench")]

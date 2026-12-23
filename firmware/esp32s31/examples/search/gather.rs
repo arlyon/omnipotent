@@ -89,7 +89,13 @@ pub(super) fn scan(
     let addr = codes.as_ptr() as usize;
     let start = addr.next_multiple_of(64);
     let end = (addr + size_of_val(codes)) & !63;
-    if addr >= 0x5000_0000 && end <= 0x5200_0000 && start < end && end - start <= 8192 {
+    // The ROM preload controller is not reserved for us with the radio active.
+    if !cfg!(feature = "wifi-search")
+        && addr >= 0x5000_0000
+        && end <= 0x5200_0000
+        && start < end
+        && end - start <= 8192
+    {
         // SAFETY: bare-metal, exclusive cache controller, bounded PSRAM range.
         // Finish before releasing the page and restore the previous autoload state.
         let previous =
