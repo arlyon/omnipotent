@@ -14,10 +14,13 @@ const FAN: usize = 8;
 const MAX_SOURCES: usize = 32;
 const MAX_ROOTS: usize = MAX_SOURCES * 256 / FAN;
 mod search;
+mod storage;
+pub use search::{Batch, Candidates, Lookup};
+pub use storage::{PAGE, PageLease, ReadCost, Region, Storage};
 const MAX_LISTS: usize = 1024;
 const ROOT: usize = 260;
-const TOP: usize = 100;
-const PAGE: usize = 8192;
+pub const MAX_SHORTLIST: usize = 256;
+
 /// Platform-independent allowance for Work plus the query's bounded lists.
 /// Backing storage, platform stack and optional kernel storage are separate.
 pub const WORK_BYTES: usize = 224 * 1024;
@@ -29,6 +32,7 @@ pub enum Error {
     Invalid,
     Incompatible,
     Io,
+    Cancelled,
 }
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -47,7 +51,7 @@ pub struct Work {
     roots: Vec<Rank, MAX_ROOTS>,
     leaves: BinaryHeap<Rank, Max, MAX_LISTS>,
     spans: Vec<Span, MAX_LISTS>,
-    heap: BinaryHeap<Rank, Max, TOP>,
+    heap: Candidates,
 }
 impl Work {
     pub const NEW: Self = Self {
@@ -58,7 +62,7 @@ impl Work {
         roots: Vec::new(),
         leaves: BinaryHeap::new(),
         spans: Vec::new(),
-        heap: BinaryHeap::new(),
+        heap: Candidates::NEW,
     };
 }
 
@@ -66,17 +70,27 @@ impl Work {
 pub type Tiles = [[[[i8; 16]; 8]; 16]; 32];
 fn transpose(bytes: &mut [u8], reverse: bool) {
     for tile in bytes.as_chunks_mut::<128>().0 {
-        let original = *tile;
-        for j in 0..16 {
-            for d in 0..8 {
-                let (row, col) = (j * 8 + d, d * 16 + j);
-                if reverse {
-                    tile[row] = original[col];
-                } else {
-                    tile[col] = original[row];
-                }
+        transpose_tile(tile, reverse);
+    }
+}
+
+#[inline(always)]
+fn transpose_tile(tile: &mut [u8; 128], reverse: bool) {
+    let original = *tile;
+    let mut j = 0;
+    while j < 16 {
+        let mut d = 0;
+        while d < 8 {
+            let row = j * 8 + d;
+            let col = d * 16 + j;
+            if reverse {
+                tile[row] = original[col];
+            } else {
+                tile[col] = original[row];
             }
+            d += 1;
         }
+        j += 1;
     }
 }
 
@@ -89,8 +103,50 @@ pub enum Phase {
     Rerank,
 }
 
-/// Backends may specialize these two kernels without changing selection or ranking.
+/// Backends may specialize arithmetic and distribute whole pages. A worker
+/// owns its inputs until completion; reset must discard any abandoned query.
 pub trait Kernel {
+    /// Slower targets may poll more often. The driver caps this at 64 KiB.
+    const SCAN_CHECK_PAGES: usize = 64 * 1024 / PAGE;
+
+    fn start_scan(&mut self, _limit: usize) {}
+    fn scan(&mut self, top: &mut Candidates, batch: Batch, lut: &Lut, codes: &[bundle::Code]) {
+        top.score(batch, lut, codes);
+    }
+    /// Borrowed pages may reuse the workspace left by the most recent `prepare`.
+    /// The scratch borrow ends before the next book can replace its contents.
+    fn scan_prepared(
+        &mut self,
+        top: &mut Candidates,
+        batch: Batch,
+        lut: &Lut,
+        _scratch: &[[i32; 256]; 32],
+        codes: &[bundle::Code],
+    ) {
+        self.scan(top, batch, lut, codes);
+    }
+    /// Only immutable, permanent mappings can be queued without a scoped join.
+    fn scan_shared(
+        &mut self,
+        top: &mut Candidates,
+        batch: Batch,
+        lut: &Lut,
+        codes: &'static [bundle::Code],
+    ) {
+        self.scan(top, batch, lut, codes);
+    }
+    fn scan_owned(
+        &mut self,
+        top: &mut Candidates,
+        batch: Batch,
+        lut: &Lut,
+        page: PageLease,
+        bytes: core::ops::Range<usize>,
+    ) {
+        self.scan(top, batch, lut, page[bytes].as_chunks::<32>().0);
+    }
+    /// Join any dispatched work, including when a scan exits early.
+    fn finish_scan(&mut self, _top: &mut Candidates) {}
     fn begin(&mut self, _phase: Phase) {}
     fn dot(&self, a: &Vector, b: &Vector) -> i32 {
         bundle::dot(a, b)
@@ -100,20 +156,62 @@ pub trait Kernel {
         transpose(b.as_mut_bytes(), true);
         bundle::prepare_lut(q, Books::ref_from_bytes(b.as_bytes()).unwrap(), l, s)
     }
+    /// Custom kernels with long-running table preparation should checkpoint
+    /// between subquantizers. The default treats `prepare` as one operation.
+    fn prepare_cancellable(
+        &mut self,
+        q: &Vector,
+        b: &mut Tiles,
+        l: &mut Lut,
+        s: &mut [[i32; 256]; 32],
+        cancelled: impl Fn() -> bool,
+    ) -> Option<i32> {
+        if cancelled() {
+            None
+        } else {
+            Some(self.prepare(q, b, l, s))
+        }
+    }
 }
 pub struct Scalar;
-impl Kernel for Scalar {}
+impl Kernel for Scalar {
+    fn prepare_cancellable(
+        &mut self,
+        q: &Vector,
+        b: &mut Tiles,
+        l: &mut Lut,
+        s: &mut [[i32; 256]; 32],
+        cancelled: impl Fn() -> bool,
+    ) -> Option<i32> {
+        for row in &mut *b {
+            if cancelled() {
+                return None;
+            }
+            transpose(row.as_mut_bytes(), true);
+        }
+        bundle::prepare_lut_cancellable(
+            q,
+            Books::ref_from_bytes(b.as_bytes()).unwrap(),
+            l,
+            s,
+            cancelled,
+        )
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Budget {
     pub roots: usize,
     pub lists: usize,
+    pub shortlist: usize,
     pub scan_bytes: u64,
     pub block_bytes: u32,
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stats {
     pub pq_bytes: u64,
+    pub pq_regions: u32,
+    pub pq_buffered_bytes: u64,
     pub lists: u32,
     pub books: u32,
     pub misses: u32,
@@ -166,6 +264,8 @@ pub struct Index<'a> {
     memory: &'a mut [u8],
     stride: usize,
     slots: usize,
+    // Slot membership masks derived at mount, not part of the serialized cache.
+    same_book: [u32; MAX_SOURCES],
 }
 fn word(data: &[u8]) -> u32 {
     u32::from_le_bytes(data[..4].try_into().unwrap())
@@ -173,9 +273,52 @@ fn word(data: &[u8]) -> u32 {
 fn vector(data: &[u8]) -> &Vector {
     Vector::ref_from_bytes(&data[..256]).unwrap()
 }
-fn coarse_size(h: &Header) -> usize {
-    h.clusters().div_ceil(FAN) * ROOT
+// A slot must retain every coarse root and the complete directory. The
+// optional prefix never extends into passage references or article data.
+fn cache_plan(
+    stride: usize,
+    clusters: usize,
+    directory: usize,
+    extent: u64,
+) -> Option<(usize, usize)> {
+    let overhead = 8 + clusters.div_ceil(FAN) * ROOT;
+    if stride < overhead + directory {
+        return None;
+    }
+    Some((overhead, extent.min((stride - overhead) as u64) as usize))
 }
+fn root_group(clusters: usize, id: usize) -> (usize, usize) {
+    let first = id * FAN;
+    (first, FAN.min(clusters - first))
+}
+
+fn coarse_root(centers: &[Vector]) -> Vector {
+    let mut sum = [0i32; 256];
+    let mut j = 0;
+    while j < centers.len() {
+        let center = &centers[j];
+        let mut i = 0;
+        while i < 256 {
+            sum[i] += i32::from(center[i]);
+            i += 1;
+        }
+        j += 1;
+    }
+    let mut peak = 1;
+    let mut i = 0;
+    while i < 256 {
+        peak = peak.max(sum[i].abs());
+        i += 1;
+    }
+    let mut root = [0i8; 256];
+    i = 0;
+    while i < 256 {
+        root[i] = (sum[i] * 127 / peak) as i8;
+        i += 1;
+    }
+    root
+}
+
 struct Mounted<'a> {
     roots: &'a [u8],
     prefix: &'a [u8],
@@ -191,18 +334,32 @@ impl Mounted<'_> {
         stats: &mut Stats,
         block: u64,
     ) -> Result<(), Error> {
-        let end = addr + dst.len() as u64;
+        if self.account(slot, addr, dst.len(), stats, block)? {
+            dst.copy_from_slice(&self.prefix[addr as usize..][..dst.len()]);
+            Ok(())
+        } else {
+            read_at(io, addr, dst).await
+        }
+    }
+    fn account(
+        &self,
+        slot: usize,
+        addr: u64,
+        len: usize,
+        stats: &mut Stats,
+        block: u64,
+    ) -> Result<bool, Error> {
+        let end = addr.checked_add(len as u64).ok_or(Error::Invalid)?;
         if end > self.dir.index_end() {
             return Err(Error::Invalid);
         }
         if end <= self.prefix.len() as u64 {
-            dst.copy_from_slice(&self.prefix[addr as usize..end as usize]);
-            return Ok(());
+            return Ok(true);
         }
         let start = addr / block * block;
         let stop = end.div_ceil(block) * block;
         stats.misses += 1;
-        stats.read_bytes += dst.len() as u64;
+        stats.read_bytes += len as u64;
         // One retained block at a contiguous or overlapping sector boundary.
         let mut transfer = stop - start;
         if let Some((last_slot, prev)) = stats.last
@@ -217,7 +374,7 @@ impl Mounted<'_> {
         }
         stats.block_bytes += transfer;
         stats.last = Some((slot, stop));
-        read_at(io, addr, dst).await
+        Ok(false)
     }
 }
 async fn read_at(io: &mut (impl Read + Seek), at: u64, out: &mut [u8]) -> Result<(), Error> {
@@ -228,6 +385,13 @@ async fn read_at(io: &mut (impl Read + Seek), at: u64, out: &mut [u8]) -> Result
 }
 
 impl<'a> Index<'a> {
+    /// Bytes (0..=15) to skip before `new` to align the first slot's cached
+    /// prefix to 16 bytes. Optional; replacing a bundle can change its layout.
+    pub fn prefix_padding(memory: &[u8], header: &Header) -> usize {
+        let overhead = 8 + header.clusters().div_ceil(FAN) * ROOT;
+        memory.as_ptr().wrapping_add(overhead).align_offset(16)
+    }
+
     pub fn new(memory: &'a mut [u8], slots: usize) -> Result<Self, Error> {
         if !(1..=MAX_SOURCES).contains(&slots) {
             return Err(Error::Invalid);
@@ -240,6 +404,7 @@ impl<'a> Index<'a> {
             memory,
             stride,
             slots,
+            same_book: [0; MAX_SOURCES],
         };
         for i in 0..slots {
             index.remove(i)?;
@@ -271,6 +436,10 @@ impl<'a> Index<'a> {
             return Err(Error::Invalid);
         }
         self.memory[i * self.stride..][..4].fill(0);
+        for mask in &mut self.same_book {
+            *mask &= !(1u32 << i);
+        }
+        self.same_book[i] = 0;
         Ok(())
     }
     /// Publish the slot only after reading every required byte. A failed I/O
@@ -301,15 +470,13 @@ impl<'a> Index<'a> {
         if io.seek(SeekFrom::End(0)).await.map_err(|_| Error::Io)? < extent {
             return Err(Error::Invalid);
         }
-        let overhead = 8 + coarse_size(&h);
-        if self.stride < overhead + dir_len {
-            return Err(Error::Budget);
-        }
-        let cached = extent.min((self.stride - overhead) as u64) as usize;
+        let (overhead, cached) =
+            cache_plan(self.stride, h.clusters(), dir_len, extent).ok_or(Error::Budget)?;
+        self.remove(i)?;
         let data = &mut self.memory[i * self.stride..][..overhead + cached];
         let (meta, prefix) = data.split_at_mut(overhead);
         meta.fill(0);
-        meta[4..8].copy_from_slice(&(coarse_size(&h) as u32).to_le_bytes());
+        meta[4..8].copy_from_slice(&((overhead - 8) as u32).to_le_bytes());
         prefix[..dir_len].copy_from_slice(&work.page[..dir_len]);
         read_at(io, dir_len as u64, &mut prefix[dir_len..]).await?;
         let book_start = dir_len + h.clusters() * 256;
@@ -320,8 +487,8 @@ impl<'a> Index<'a> {
             );
         }
         for (r, dest) in meta[8..].as_chunks_mut::<ROOT>().0.iter_mut().enumerate() {
-            let count = (h.clusters() - r * FAN).min(FAN);
-            let start = dir_len + r * FAN * 256;
+            let (first, count) = root_group(h.clusters(), r);
+            let start = dir_len + first * 256;
             let stop = start + count * 256;
             let block = if stop <= cached {
                 &prefix[start..stop]
@@ -329,18 +496,35 @@ impl<'a> Index<'a> {
                 read_at(io, start as u64, &mut work.page[..count * 256]).await?;
                 &work.page[..count * 256]
             };
-            let mut sum = [0i32; 256];
-            for center in block.as_chunks::<256>().0 {
-                for (s, &v) in sum.iter_mut().zip(vector(center)) {
-                    *s += i32::from(v);
-                }
-            }
-            let peak = sum.iter().map(|x| x.abs()).max().unwrap().max(1);
-            let root = sum.map(|x| (x * 127 / peak) as i8);
+            let root = coarse_root(<[Vector]>::ref_from_bytes(block).unwrap());
             dest[..4].copy_from_slice(&inverse_norm(&root).to_le_bytes());
             dest[4..].copy_from_slice(root.as_bytes());
         }
         meta[..4].copy_from_slice(&((overhead + cached) as u32).to_le_bytes());
+        // Only share after byte-for-byte comparison. A common model tag alone
+        // does not imply equal codewords. Nonresident books stay independent.
+        let mut members = 1u32 << i;
+        if cached >= book_start + size_of::<Books>() {
+            let book =
+                &self.slot(i)?[overhead + book_start..overhead + book_start + size_of::<Books>()];
+            for j in 0..self.slots {
+                let group = self.same_book[j];
+                if group.trailing_zeros() as usize != j {
+                    continue;
+                }
+                if let Some(m) = self.mounted(j)?
+                    && m.prefix.get(m.dir.books_offset()..m.dir.codes_offset()) == Some(book)
+                {
+                    members |= group;
+                    break;
+                }
+            }
+        }
+        for (j, mask) in self.same_book.iter_mut().enumerate() {
+            if members & (1u32 << j) != 0 {
+                *mask = members;
+            }
+        }
         Ok(())
     }
     /// Canonical compact cache stream. Consumers can compare against a rebuild
@@ -372,11 +556,23 @@ impl<'a> Index<'a> {
 /// In-memory read-only backend for the PSRAM emulator and host tests.
 pub struct Cursor<'a> {
     data: &'a [u8],
+    shared: Option<&'static [u8]>,
     pos: usize,
 }
 impl<'a> Cursor<'a> {
     pub fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+        Self {
+            data,
+            shared: None,
+            pos: 0,
+        }
+    }
+    pub fn shared(data: &'static [u8]) -> Cursor<'static> {
+        Cursor {
+            data,
+            shared: Some(data),
+            pos: 0,
+        }
     }
 }
 impl ErrorType for Cursor<'_> {

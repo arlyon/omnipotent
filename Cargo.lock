@@ -1725,6 +1725,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "omnipotent-core"
+version = "0.1.0"
+
+[[package]]
 name = "omnipotent-embed"
 version = "0.1.0"
 dependencies = [
@@ -1787,11 +1791,13 @@ dependencies = [
  "omnipotent-wikipedia",
  "rand 0.8.8",
  "reductive",
+ "ring",
  "serde",
  "serde_json",
  "tempfile",
  "ureq",
  "zerocopy",
+ "zstd",
 ]
 
 [[package]]

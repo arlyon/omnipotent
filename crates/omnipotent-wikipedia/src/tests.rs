@@ -107,6 +107,40 @@ fn reads_across_parquet_batches_and_returns_conversion_errors() -> Result<()> {
 }
 
 #[test]
+fn null_reference_value_preserves_identity_metadata_and_links() -> Result<()> {
+    let fields = Vec::<FieldRef>::from_type::<source::Row>(TracingOptions::default())?;
+    let mut item = row();
+    let reference = &mut item.references.as_mut().unwrap()[0];
+    reference.text.value = None;
+    reference.text.links.push(source::Link {
+        url: "https://example.org/source".into(),
+        text: Some("Source".into()),
+    });
+    let batch = serde_arrow::to_record_batch(&fields, &[item, row()])?;
+    let file = tempfile::tempfile()?;
+    let mut writer = ArrowWriter::try_new(file.try_clone()?, batch.schema(), None)?;
+    writer.write(&batch)?;
+    writer.close()?;
+    let articles = articles(file)?.collect::<Result<Vec<_>>>()?;
+    assert_eq!(articles.len(), 2);
+    let r = &articles[0].references[0];
+    assert_eq!(r.id.as_str(), "cite_note-1");
+    assert_eq!(r.original.as_ref().unwrap().bytes, b"{}");
+    assert_eq!(r.text.value, "");
+    assert_eq!(r.text.associated.len(), 1);
+    assert_eq!(articles[0].links[0].label.as_deref(), Some("Source"));
+    assert_eq!(articles[1].references[0].text.value, "A source");
+    Ok(())
+}
+
+#[test]
+fn null_section_text_is_still_invalid() {
+    let mut item = row();
+    item.sections = Some(r#"[{"type":"paragraph","value":null}]"#.into());
+    assert!(convert(item).is_err());
+}
+
+#[test]
 fn malformed_json_is_an_error_not_an_empty_article() {
     let mut row = row();
     row.sections = Some("not json".into());

@@ -70,9 +70,9 @@ pub(crate) struct Part {
 }
 
 #[derive(Default, Deserialize, Serialize)]
-pub(crate) struct Text {
+pub(crate) struct Text<V = String> {
     #[serde(default)]
-    pub value: String,
+    pub value: V,
     #[serde(default)]
     pub links: Vec<Link>,
     #[serde(default)]
@@ -123,7 +123,8 @@ fn one() -> std::num::NonZeroU32 {
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Reference {
     pub identifier: String,
-    pub text: Text,
+    // Structured Wikipedia sometimes supplies metadata without display text.
+    pub text: Text<Option<String>>,
     pub metadata: Option<String>,
 }
 

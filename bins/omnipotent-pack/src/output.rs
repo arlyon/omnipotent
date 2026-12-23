@@ -1,5 +1,6 @@
 mod shard;
-use super::{Package, RawVector};
+mod stream;
+use super::Package;
 use anyhow::{Context, Result, ensure};
 use ndarray::{Array2, Array3, ArrayView1, Axis};
 use omnipotent_format::{
@@ -7,24 +8,24 @@ use omnipotent_format::{
         CODEWORDS, Code, DIMENSIONS, Header, SUB_DIM, SUBVECTORS, Vector, inverse_norm, quantize,
     },
     package::PassageRef,
+    v3,
 };
 use rand::{SeedableRng, rngs::StdRng};
 use reductive::{
     kmeans::{KMeans, NIterationsCondition, RandomInstanceCentroids},
     pq::{Pq, QuantizeVector, TrainPq},
 };
-pub use shard::shard;
+pub use shard::{recode, shard};
 use std::{
     io::{BufWriter, Write},
     path::Path,
 };
-use zerocopy::{FromBytes, IntoBytes, little_endian::U32};
+use zerocopy::{FromBytes, IntoBytes};
 
 const SAMPLE: u64 = 8192;
 
-fn reduce(bytes: &[u8]) -> Result<[f32; DIMENSIONS]> {
-    let raw =
-        RawVector::ref_from_bytes(bytes).map_err(|_| anyhow::anyhow!("invalid worker vector"))?;
+fn reduce(worker: &Package, bytes: &[u8]) -> Result<[f32; DIMENSIONS]> {
+    let raw = worker.checked_vector(bytes)?;
     let values: [f32; DIMENSIONS] = core::array::from_fn(|i| raw[i].get());
     let norm = values.iter().map(|v| v * v).sum::<f32>().sqrt();
     ensure!(norm.is_finite() && norm > 0., "invalid 256d embedding norm");
@@ -55,7 +56,7 @@ fn train(worker: &Package, clusters: usize) -> Result<(Array2<f32>, Pq<f32>)> {
             .vectors
             .get(id.to_be_bytes())?
             .context("missing training vector")?;
-        data.extend(reduce(&vector)?);
+        data.extend(reduce(worker, &vector)?);
     }
     let residuals = Array2::from_shape_vec((samples as usize, DIMENSIONS), data)?;
     let mut rng = StdRng::seed_from_u64(42);
@@ -124,41 +125,151 @@ fn scale_bits(values: impl Iterator<Item = f32>) -> u8 {
         .unwrap_or(0)
 }
 
-fn write_index(
+// Random-access sources let both finalization and sharding use exactly the
+// same wire traversal, without retaining every full vector or article in RAM.
+enum Reference {
+    Single(PassageRef),
+    Group(v3::Group),
+}
+
+struct Source<V, P, A> {
+    documents: u32,
+    vector: V,
+    passage: P,
+    article: A,
+}
+
+fn fixed(x: f32, bits: u8) -> i8 {
+    (x * (1u32 << bits) as f32).round() as i8
+}
+
+struct BundleOutput<'a, W, V, P, A> {
+    out: &'a mut W,
+    header: Header,
+    packed: &'a [Vector],
+    pq: &'a Pq<f32>,
+    book_bits: u8,
+    rows: &'a [Vec<(u32, Code)>],
+    source: Source<V, P, A>,
+}
+
+impl<W, V, P, A, B> stream::Output<(u32, Code), anyhow::Error> for BundleOutput<'_, W, V, P, A>
+where
+    W: Write,
+    V: Fn(u32) -> Result<Vector>,
+    P: FnMut(u32) -> Result<Reference>,
+    A: Fn(u32) -> Result<B>,
+    B: AsRef<[u8]>,
+{
+    fn bytes(&mut self, bytes: &[u8]) -> Result<()> {
+        Ok(self.out.write_all(bytes)?)
+    }
+
+    fn header(&mut self) -> Result<()> {
+        Ok(self.out.write_all(self.header.as_bytes())?)
+    }
+
+    fn cluster_len(&self, i: usize) -> Result<u32> {
+        Ok(u32::try_from(self.rows[i].len())?)
+    }
+
+    fn center_norm(&self, i: usize) -> u32 {
+        inverse_norm(&self.packed[i])
+    }
+
+    fn padding(&mut self) -> Result<()> {
+        self.bytes(&[0; 16][..self.header.padding()])
+    }
+
+    fn centers(&mut self) -> Result<()> {
+        self.bytes(self.packed.as_bytes())
+    }
+
+    fn books(&mut self) -> Result<()> {
+        for &f in self.pq.subquantizers() {
+            self.out
+                .write_all(&fixed(f, self.book_bits).to_le_bytes())?;
+        }
+        Ok(())
+    }
+
+    fn code(&mut self, (_, code): &(u32, Code)) -> Result<()> {
+        self.bytes(code)
+    }
+
+    fn vector(&mut self, &(id, _): &(u32, Code)) -> Result<u32> {
+        let vector = (self.source.vector)(id)?;
+        self.bytes(vector.as_bytes())?;
+        Ok(inverse_norm(&vector))
+    }
+
+    fn norms(&mut self, norms: &[[u8; 4]]) -> Result<()> {
+        self.bytes(norms.as_bytes())
+    }
+
+    fn passage(&mut self, &(id, _): &(u32, Code)) -> Result<()> {
+        match (self.source.passage)(id)? {
+            Reference::Single(reference) => {
+                ensure!(
+                    reference.resource().0 < self.source.documents,
+                    "unknown passage document"
+                );
+                self.bytes(reference.bytes())
+            }
+            Reference::Group(group) => self.bytes(&group.encode()),
+        }
+    }
+
+    fn article_len(&self, i: usize) -> Result<u64> {
+        let article = (self.source.article)(u32::try_from(i)?)?;
+        ensure!(!article.as_ref().is_empty(), "empty article");
+        Ok(u64::try_from(article.as_ref().len())?)
+    }
+
+    fn article(&mut self, i: usize) -> Result<()> {
+        self.bytes((self.source.article)(u32::try_from(i)?)?.as_ref())
+    }
+
+    fn overflow(&self, article: bool) -> anyhow::Error {
+        if article {
+            anyhow::anyhow!("article arena overflow")
+        } else {
+            anyhow::anyhow!("too many passages")
+        }
+    }
+}
+
+fn write_bundle<A: AsRef<[u8]>>(
     out: &mut impl Write,
     centers: &Array2<f32>,
     pq: &Pq<f32>,
     rows: &[Vec<(u32, Code)>],
     make_header: impl FnOnce(u8, u8) -> Header,
+    source: Source<
+        impl Fn(u32) -> Result<Vector>,
+        impl FnMut(u32) -> Result<Reference>,
+        impl Fn(u32) -> Result<A>,
+    >,
 ) -> Result<()> {
+    ensure!(centers.nrows() == rows.len(), "cluster count mismatch");
     let center_bits = scale_bits(centers.iter().copied());
     let book_bits = scale_bits(pq.subquantizers().iter().copied());
     let header = make_header(center_bits, book_bits);
-    out.write_all(header.as_bytes())?;
-    let mut offset = 0u32;
-    out.write_all(&offset.to_le_bytes())?;
-    for cluster in rows {
-        offset = offset
-            .checked_add(u32::try_from(cluster.len())?)
-            .context("too many passages")?;
-        out.write_all(&offset.to_le_bytes())?;
-    }
-    let fixed = |x: f32, bits: u8| (x * (1u32 << bits) as f32).round() as i8;
     let packed: Vec<Vector> = centers
         .outer_iter()
         .map(|row| core::array::from_fn(|i| fixed(row[i], center_bits)))
         .collect();
-    for center in &packed {
-        out.write_all(&inverse_norm(center).to_le_bytes())?;
-    }
-    out.write_all(&[0; 16][..header.padding()])?;
-    out.write_all(packed.as_slice().as_bytes())?;
-    for &f in pq.subquantizers() {
-        out.write_all(&fixed(f, book_bits).to_le_bytes())?;
-    }
-    for (_, code) in rows.iter().flatten() {
-        out.write_all(code)?;
-    }
+    let docs = source.documents;
+    let output = BundleOutput {
+        out,
+        header,
+        packed: &packed,
+        pq,
+        book_bits,
+        rows,
+        source,
+    };
+    stream::serialize(rows, docs, output, rows.iter().map(Vec::len).sum())?;
     Ok(())
 }
 
@@ -168,6 +279,23 @@ pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
         "output already exists: {}",
         output.display()
     );
+    let grouped = if worker.hybrid.is_some() {
+        let spans = worker.checked_spans()?;
+        let dict = worker
+            .meta
+            .get("dictionary")?
+            .context("missing dictionary")?;
+        let header = v3::Header {
+            spans,
+            dictionary_bytes: u32::try_from(dict.len())?,
+            dictionary_sha256: ring::digest::digest(&ring::digest::SHA256, &dict)
+                .as_ref()
+                .try_into()?,
+        };
+        Some((header, dict))
+    } else {
+        None
+    };
     let n = u32::try_from(worker.progress.passages)?;
     let docs = worker.progress.documents;
     let clusters = if n == 0 {
@@ -182,7 +310,7 @@ pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
             .vectors
             .get(u64::from(id).to_be_bytes())?
             .context("missing vector")?;
-        let values = reduce(&vector)?;
+        let values = reduce(worker, &vector)?;
         let row = ArrayView1::from(&values);
         let cluster = nearest(&centers, row);
         let code = pq.quantize_vector::<u8, _>(row.to_owned() - centers.row(cluster));
@@ -200,47 +328,68 @@ pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     {
         let mut out = BufWriter::new(file.as_file_mut());
-        write_index(&mut out, &centers, &pq, &rows, |cb, bb| {
-            Header::new(clusters as u32, docs, &worker.profile().model, cb, bb)
-        })?;
-        let mut norms = Vec::with_capacity(n as usize);
-        for &(id, _) in rows.iter().flatten() {
-            let vector = worker
-                .vectors
-                .get(u64::from(id).to_be_bytes())?
-                .context("missing vector")?;
-            let packed = quantize(&reduce(&vector)?)?;
-            out.write_all(packed.as_bytes())?;
-            norms.push(U32::new(inverse_norm(&packed)));
+        if let Some((header, _)) = &grouped {
+            out.write_all(&header.encode())?;
         }
-        out.write_all(norms.as_slice().as_bytes())?;
-        for &(id, _) in rows.iter().flatten() {
-            let reference = worker
-                .passages
-                .get(u64::from(id).to_be_bytes())?
-                .context("missing passage")?;
-            let reference = PassageRef::parse(&reference)?;
-            ensure!(reference.resource().0 < docs, "unknown passage document");
-            out.write_all(reference.bytes())?;
-        }
-        let mut offset = 0u32;
-        out.write_all(U32::new(offset).as_bytes())?;
-        for id in 0..docs {
-            let article = worker
-                .articles
-                .get(id.to_be_bytes())?
-                .context("missing article")?;
-            offset = offset
-                .checked_add(u32::try_from(article.len())?)
-                .context("article arena exceeds 4 GiB")?;
-            out.write_all(U32::new(offset).as_bytes())?;
-        }
-        for id in 0..docs {
-            let article = worker
-                .articles
-                .get(id.to_be_bytes())?
-                .context("missing article")?;
-            out.write_all(&article)?;
+        let mut first = 0u32;
+        write_bundle(
+            &mut out,
+            &centers,
+            &pq,
+            &rows,
+            |cb, bb| Header::new(clusters as u32, docs, &worker.profile().model, cb, bb),
+            Source {
+                documents: docs,
+                vector: |id| {
+                    let vector = worker
+                        .vectors
+                        .get(u64::from(id).to_be_bytes())?
+                        .context("missing vector")?;
+                    Ok(quantize(&reduce(worker, &vector)?)?)
+                },
+                passage: |id| {
+                    let reference = worker
+                        .passages
+                        .get(u64::from(id).to_be_bytes())?
+                        .context("missing passage")?;
+                    if grouped.is_some() {
+                        let document = PassageRef::parse(
+                            reference.first_chunk::<16>().context("empty group")?,
+                        )?
+                        .resource();
+                        let count = u32::try_from(reference.len() / 16)?;
+                        let group = v3::Group {
+                            document,
+                            first,
+                            count,
+                        };
+                        first = first.checked_add(count).context("span offset overflow")?;
+                        Ok(Reference::Group(group))
+                    } else {
+                        Ok(Reference::Single(*PassageRef::parse(&reference)?))
+                    }
+                },
+                article: |id: u32| {
+                    worker
+                        .articles
+                        .get(id.to_be_bytes())?
+                        .context("missing article")
+                },
+            },
+        )?;
+        if let Some((header, dict)) = grouped {
+            ensure!(first == header.spans, "span count changed during export");
+            // Repeat cluster-major order rather than buffering the global span table.
+            for &(id, _) in rows.iter().flatten() {
+                let spans = worker
+                    .passages
+                    .get(u64::from(id).to_be_bytes())?
+                    .context("missing group")?;
+                for span in spans.as_chunks::<16>().0 {
+                    out.write_all(&span[4..])?;
+                }
+            }
+            out.write_all(&dict)?;
         }
         out.flush()?;
     }

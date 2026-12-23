@@ -30,6 +30,9 @@ pub struct Options {
     roots: usize,
     #[arg(long, default_value_t = 64)]
     lists: usize,
+    /// Number of PQ candidates to rerank using the stored INT8 vectors (10..256).
+    #[arg(long, default_value_t = 100)]
+    shortlist: usize,
     #[arg(long, default_value_t = 8388608)]
     scan_bytes: u64,
     #[arg(long, default_value_t = 512)]
@@ -39,7 +42,32 @@ pub struct Options {
     #[arg(long, default_value_t = 500)]
     seek_us: u32,
 }
-struct Source(File);
+// The v3 envelope occupies one 4 KiB page. Search offsets and cache keys
+// remain relative to the v2-compatible search prefix.
+struct Source(File, omnipotent_index::ReadCost, u64);
+impl Source {
+    fn open(path: &PathBuf, cost: omnipotent_index::ReadCost) -> Result<Self> {
+        use omnipotent_format::v3;
+        let mut file = File::open(path)?;
+        let mut head = [0; v3::HEADER_BYTES + 2112];
+        file.read_exact(&mut head[..8])?;
+        let base = if head.starts_with(&v3::MAGIC) {
+            file.read_exact(&mut head[8..])?;
+            v3::Layout::parse(&head, file.metadata()?.len())?
+                .search()
+                .start
+        } else {
+            0
+        };
+        file.seek(std::io::SeekFrom::Start(base))?;
+        Ok(Self(file, cost, base))
+    }
+}
+impl omnipotent_index::Storage for Source {
+    fn cost(&self) -> Option<omnipotent_index::ReadCost> {
+        Some(self.1)
+    }
+}
 impl ErrorType for Source {
     type Error = ErrorKind;
 }
@@ -51,11 +79,17 @@ impl Read for Source {
 impl Seek for Source {
     async fn seek(&mut self, p: SeekFrom) -> Result<u64, ErrorKind> {
         let p = match p {
-            SeekFrom::Start(x) => std::io::SeekFrom::Start(x),
+            SeekFrom::Start(x) => {
+                std::io::SeekFrom::Start(x.checked_add(self.2).ok_or(ErrorKind::InvalidInput)?)
+            }
             SeekFrom::End(x) => std::io::SeekFrom::End(x),
             SeekFrom::Current(x) => std::io::SeekFrom::Current(x),
         };
-        self.0.seek(p).map_err(|_| ErrorKind::Other)
+        self.0
+            .seek(p)
+            .map_err(|_| ErrorKind::Other)?
+            .checked_sub(self.2)
+            .ok_or(ErrorKind::InvalidInput)
     }
 }
 
@@ -75,8 +109,16 @@ pub async fn run(o: Options) -> Result<()> {
     let mut sources = o
         .input
         .iter()
-        .map(|p| File::open(p).map(Source))
-        .collect::<std::io::Result<Vec<_>>>()?;
+        .map(|p| {
+            Source::open(
+                p,
+                omnipotent_index::ReadCost {
+                    mbps: o.mbps,
+                    seek_us: o.seek_us,
+                },
+            )
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut idx = Index::new(&mut memory, sources.len())?;
     let start = Instant::now();
     for (slot, io) in sources.iter_mut().enumerate() {
@@ -123,6 +165,7 @@ pub async fn run(o: Options) -> Result<()> {
     let budget = Budget {
         roots: o.roots,
         lists: o.lists,
+        shortlist: o.shortlist,
         scan_bytes: o.scan_bytes,
         block_bytes: o.block_bytes,
     };
@@ -133,7 +176,7 @@ pub async fn run(o: Options) -> Result<()> {
     // outside the engine RAM budget, as is the emulated storage on the S31.
     for (slot, src) in sources.iter_mut().enumerate() {
         let mut head = [0u8; 2112];
-        src.0.rewind()?;
+        src.0.seek(std::io::SeekFrom::Start(src.2))?;
         src.0.read_exact(&mut head)?;
         let d = Directory::parse(&head)?;
         leaf_count += d.header.clusters();
@@ -143,7 +186,7 @@ pub async fn run(o: Options) -> Result<()> {
             "benchmark fixture exceeds 64 MiB per source"
         );
         let mut data = vec![0u8; size];
-        src.0.rewind()?;
+        src.0.seek(std::io::SeekFrom::Start(src.2))?;
         src.0.read_exact(&mut data)?;
         for (row, v) in data[d.vectors_offset() as usize..d.norms_offset() as usize]
             .as_chunks::<256>()
@@ -248,13 +291,13 @@ pub async fn run(o: Options) -> Result<()> {
             "board expects ten inputs and <=1024 coarse probes"
         );
         // Match the ROM's 24-bit addressing and the benchmark's 2 MiB reserve.
-        let length = 80 + cases.len() + prefixes.iter().map(Vec::len).sum::<usize>();
+        let length = 84 + cases.len() + prefixes.iter().map(Vec::len).sum::<usize>();
         ensure!(
             length <= 15 * 1024 * 1024 && ram <= 30 * 1024 * 1024 - length,
             "fixture and RAM must fit the S31 benchmark's flash and PSRAM windows"
         );
         let mut f = File::create_new(p)?;
-        f.write_all(b"OMNITEN\x01")?;
+        f.write_all(b"OMNITEN\x02")?;
         for x in [ram as u32, o.roots as u32, o.lists as u32, o.block_bytes] {
             f.write_all(&x.to_le_bytes())?;
         }
@@ -263,6 +306,7 @@ pub async fn run(o: Options) -> Result<()> {
         for data in &prefixes {
             f.write_all(&(data.len() as u32).to_le_bytes())?;
         }
+        f.write_all(&(budget.shortlist as u32).to_le_bytes())?;
         f.write_all(&cases)?;
         for data in prefixes {
             f.write_all(&data)?;

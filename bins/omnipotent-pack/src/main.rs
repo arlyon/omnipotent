@@ -27,7 +27,7 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// Ingect wikipedia from its structured export
+    /// Ingest Wikipedia from its structured export.
     Wikipedia {
         #[arg(long)]
         input: Vec<PathBuf>,
@@ -41,6 +41,15 @@ enum Command {
         output: PathBuf,
         #[arg(long)]
         limit: Option<usize>,
+        /// Store only the first N FP32 dimensions in the worker (256–768; default: 768).
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(256..=768))]
+        truncate: Option<u16>,
+        /// Opt in to grouped Hybrid 128 v3 workers with a trained Zstd dictionary.
+        #[arg(long)]
+        hybrid_dictionary: Option<PathBuf>,
+        /// Stop after durable CPU preparation; resume with `embed`.
+        #[arg(long)]
+        prepare_only: bool,
         #[command(flatten)]
         model: ModelArgs,
     },
@@ -50,6 +59,11 @@ enum Command {
         output: PathBuf,
         #[command(flatten)]
         model: ModelArgs,
+    },
+    /// Validate compressed articles, span locators and embedding rows offline.
+    VerifyWorker {
+        #[arg(long)]
+        input: PathBuf,
     },
     /// Take two or more fjall databases and merge them for finalization
     Merge {
@@ -68,6 +82,16 @@ enum Command {
         output: PathBuf,
         #[arg(long, default_value_t = 10)]
         count: usize,
+    },
+    /// Re-encode existing shards with one shared residual codebook, keeping routing fixed.
+    Recode {
+        #[arg(long, required = true, num_args = 1..)]
+        input: Vec<PathBuf>,
+        /// Reuse a compatible bundle's codebook instead of training from the inputs.
+        #[arg(long)]
+        codebook: Option<PathBuf>,
+        #[arg(long)]
+        output: PathBuf,
     },
     /// Export a complete worker as an immutable .bin bundle.
     Finalize {
@@ -88,7 +112,35 @@ struct ModelArgs {
     device: String,
     #[arg(long, default_value_t = 128, value_parser = clap::value_parser!(u16).range(1..=128))]
     batch_size: u16,
+    /// Padded tokens per inference batch (384–32768). Larger values use more memory.
+    #[arg(long, default_value_t = omnipotent_embed::BATCH_TOKENS as u32, value_parser = clap::value_parser!(u32).range(omnipotent_embed::MAX_INPUT_TOKENS as i64..=omnipotent_embed::MAX_BATCH_TOKENS as i64))]
+    batch_tokens: u32,
 }
+fn asset_hashes(directory: &Path) -> Result<BTreeMap<String, String>> {
+    use std::io::Read;
+    let mut hashes = BTreeMap::new();
+    let mut buffer = vec![0; 128 * 1024];
+    for name in ["config.json", "tokenizer.json", "model.safetensors"] {
+        let mut file = File::open(directory.join(name))?;
+        let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
+        loop {
+            let n = file.read(&mut buffer)?;
+            if n == 0 {
+                break;
+            }
+            ctx.update(&buffer[..n]);
+        }
+        let hash = ctx
+            .finish()
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        hashes.insert(name.to_owned(), hash);
+    }
+    Ok(hashes)
+}
+
 impl ModelArgs {
     fn cache(&self) -> PathBuf {
         self.cache
@@ -116,15 +168,61 @@ impl ModelArgs {
             package.profile().model == format!("{MODEL}@{MODEL_REVISION}"),
             "package was prepared for a different embedding model"
         );
+        if !package.profile().files.is_empty() {
+            ensure!(
+                package.profile().files == asset_hashes(directory)?,
+                "model assets changed since preparation"
+            );
+        }
         let start = Instant::now();
         let encoder = Encoder::load(directory, &self.device)?;
         eprintln!("model loading: {:.3}s", start.elapsed().as_secs_f64());
         let start = Instant::now();
-        package.embed(&encoder, self.batch_size as usize)?;
+        package.embed_with_budget(
+            &encoder,
+            self.batch_size as usize,
+            self.batch_tokens as usize,
+        )?;
         eprintln!("inference + commits: {:.3}s", start.elapsed().as_secs_f64());
         Ok(())
     }
 }
+#[test]
+fn truncate_accepts_only_finalizable_widths() {
+    let parse = |width: &str| {
+        Cli::try_parse_from([
+            "pack",
+            "wikipedia",
+            "--output",
+            "worker",
+            "--truncate",
+            width,
+        ])
+    };
+    for width in [256, 511, 768] {
+        assert!(matches!(parse(&width.to_string()).unwrap().command,
+            Command::Wikipedia { truncate: Some(n), .. } if n == width));
+    }
+    for width in ["0", "255", "769", "invalid"] {
+        assert!(parse(width).is_err());
+    }
+}
+
+#[test]
+fn token_budget_applies_to_creation_and_resume() {
+    for command in ["wikipedia", "embed"] {
+        let parse = |n: &str| {
+            Cli::try_parse_from(["pack", command, "--output", "out", "--batch-tokens", n])
+        };
+        for n in ["384", "8192", "32768"] {
+            assert!(parse(n).is_ok());
+        }
+        for n in ["383", "32769"] {
+            assert!(parse(n).is_err());
+        }
+    }
+}
+
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Index(options) => embassy_futures::block_on(index::run(options))?,
@@ -135,6 +233,9 @@ fn main() -> Result<()> {
             dataset_revision,
             output,
             limit,
+            truncate,
+            hybrid_dictionary,
+            prepare_only,
             model,
         } => {
             ensure!(
@@ -158,20 +259,40 @@ fn main() -> Result<()> {
             let chunker = Chunker::load(&directory.join("tokenizer.json"))?;
             let profile = EmbeddingProfile {
                 model: format!("{MODEL}@{MODEL_REVISION}"),
-                files: BTreeMap::new(),
-                dimensions: 768,
+                files: if hybrid_dictionary.is_some() {
+                    asset_hashes(&directory)?
+                } else {
+                    BTreeMap::new()
+                },
+                dimensions: truncate.map_or(omnipotent_embed::DIMENSIONS, usize::from),
                 document_template: DOCUMENT_TEMPLATE.into(),
                 query_template: QUERY_TEMPLATE.into(),
             };
-            let mut package = Package::create(&output, &profile)?;
+            let mut package = if let Some(path) = &hybrid_dictionary {
+                ensure!(
+                    fs::metadata(path)?.len() <= 1024 * 1024,
+                    "dictionary exceeds 1 MiB"
+                );
+                Package::create_hybrid(&output, &profile, &fs::read(path)?)?
+            } else {
+                Package::create(&output, &profile)?
+            };
             let start = Instant::now();
             let mut articles = 0;
             'shards: for path in input {
                 for article in omnipotent_wikipedia::articles(File::open(&path)?)? {
                     let article = article.with_context(|| format!("source {}", path.display()))?;
-                    let passages =
-                        chunker.chunk(ResourceKind::Article, &article, package.next_document())?;
-                    package.add_article(&article, &passages)?;
+                    if hybrid_dictionary.is_some() {
+                        let groups = chunker.hybrid128(&article, package.next_document())?;
+                        package.add_grouped(&article, &groups)?;
+                    } else {
+                        let passages = chunker.chunk(
+                            ResourceKind::Article,
+                            &article,
+                            package.next_document(),
+                        )?;
+                        package.add_article(&article, &passages)?;
+                    }
                     articles += 1;
                     if limit.is_some_and(|n| articles >= n) {
                         break 'shards;
@@ -183,8 +304,12 @@ fn main() -> Result<()> {
                 "prepared {articles} articles in {:.3}s",
                 start.elapsed().as_secs_f64()
             );
-            model.embed(&mut package, &directory)?;
+            package.report_preparation();
+            if !prepare_only {
+                model.embed(&mut package, &directory)?;
+            }
         }
+        Command::VerifyWorker { input } => Package::open(&input)?.verify_hybrid()?,
         Command::Embed { output, model } => {
             let mut package = Package::open(&output)?;
             let directory = model.directory()?;
@@ -198,6 +323,11 @@ fn main() -> Result<()> {
             output,
             count,
         } => omnipotent_pack::shard(&input, &output, count)?,
+        Command::Recode {
+            input,
+            codebook,
+            output,
+        } => omnipotent_pack::recode(&input, codebook.as_deref(), &output)?,
         Command::Finalize { input, output } => Package::open(&input)?.finalize(&output)?,
     }
     Ok(())

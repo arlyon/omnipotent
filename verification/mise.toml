@@ -1,0 +1,7 @@
+[tools]
+lean = "4.36.0"
+rust = { version = "nightly-2026-11-25", profile = "minimal", components = ["rustc-dev", "rust-src", "llvm-tools"] }
+
+[tasks.verify]
+description = "Check format, scoring, ranking and storage proofs"
+run = "bash check.sh"

@@ -14,6 +14,7 @@ pub mod bundle;
 pub mod model;
 pub mod package;
 pub mod record;
+pub mod v3;
 mod validation;
 
 pub use model::*;

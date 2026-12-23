@@ -27,4 +27,9 @@ rand = "0.8"
 reductive = "0.9"
 tempfile = "3"
 zerocopy.workspace = true
+ring = "0.17"
+zstd = { version = "0.13", default-features = false }
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+
+[dev-dependencies]
+zstd = { version = "0.13", default-features = false, features = ["zdict_builder"] }

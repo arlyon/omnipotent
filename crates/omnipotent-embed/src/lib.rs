@@ -9,11 +9,16 @@ use omnipotent_format::{
     Article, DocumentId,
     package::{ResourceKind, SearchEntry},
 };
-use std::{path::Path, sync::Arc};
+use std::{
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokenizers::Tokenizer;
 
 pub const MAX_INPUT_TOKENS: usize = 384;
 pub const BATCH_TOKENS: usize = 2048;
+pub const MAX_BATCH_TOKENS: usize = 32768;
 pub const MAX_BATCH_SIZE: usize = 128;
 pub const DIMENSIONS: usize = 768;
 pub const MODEL: &str = "google/embeddinggemma-2";
@@ -66,6 +71,19 @@ impl Chunker {
 /// Descriptors may be sorted independently of token/text storage. Call after sorting
 /// by (token_count, passage_id); returns the next adjacent-length batch size.
 pub fn batch_len(lengths: impl IntoIterator<Item = usize>, maximum: usize) -> Result<usize> {
+    batch_len_with_budget(lengths, maximum, BATCH_TOKENS)
+}
+
+pub fn batch_len_with_budget(
+    lengths: impl IntoIterator<Item = usize>,
+    maximum: usize,
+    budget: usize,
+) -> Result<usize> {
+    // Every valid pending passage must fit by itself, or a resume could stall.
+    ensure!(
+        (MAX_INPUT_TOKENS..=MAX_BATCH_TOKENS).contains(&budget),
+        "batch tokens must be {MAX_INPUT_TOKENS}..={MAX_BATCH_TOKENS}"
+    );
     ensure!(
         (1..=MAX_BATCH_SIZE).contains(&maximum),
         "batch size must be 1..={MAX_BATCH_SIZE}"
@@ -78,7 +96,7 @@ pub fn batch_len(lengths: impl IntoIterator<Item = usize>, maximum: usize) -> Re
             "prepared input must have 1..={MAX_INPUT_TOKENS} tokens"
         );
         longest = longest.max(length);
-        if (count + 1) * longest > BATCH_TOKENS {
+        if (count + 1) * longest > budget {
             break;
         }
         count += 1;
@@ -90,6 +108,15 @@ enum Backend {
     Cpu(Box<TextModel>),
     #[cfg(feature = "cuda")]
     Cuda(Box<embeddinggemma2::gpu::text::GpuText>),
+}
+
+/// Host wall time; the CUDA forward pass includes transfers and synchronization.
+#[derive(Default)]
+pub struct EmbedTiming {
+    pub inputs: Duration,
+    pub forward: Duration,
+    pub pooling: Duration,
+    pub tokens: u64,
 }
 
 pub struct Encoder {
@@ -165,9 +192,19 @@ impl Encoder {
     /// Uses the backend's public token-input primitives so persisted token rows
     /// are never re-tokenised. The upstream encoder isolates packed sequences.
     pub fn embed(&self, rows: &[Vec<u32>]) -> Result<Vec<[f32; DIMENSIONS]>> {
+        self.embed_timed(rows, BATCH_TOKENS, &mut EmbedTiming::default())
+    }
+
+    pub fn embed_timed(
+        &self,
+        rows: &[Vec<u32>],
+        budget: usize,
+        timing: &mut EmbedTiming,
+    ) -> Result<Vec<[f32; DIMENSIONS]>> {
+        let start = Instant::now();
         ensure!(!rows.is_empty(), "empty inference batch");
         ensure!(
-            batch_len(rows.iter().map(Vec::len), MAX_BATCH_SIZE)? == rows.len(),
+            batch_len_with_budget(rows.iter().map(Vec::len), MAX_BATCH_SIZE, budget)? == rows.len(),
             "batch exceeds passage or padded-token budget"
         );
         let lengths: Vec<_> = rows.iter().map(Vec::len).collect();
@@ -183,6 +220,8 @@ impl Encoder {
             }
             offset += row.len();
         }
+        timing.inputs += start.elapsed();
+        let start = Instant::now();
         let outputs = match &self.backend {
             Backend::Cpu(model) => {
                 ops::run_sized(total, || model.forward_packed(&inputs, &lengths))
@@ -190,8 +229,11 @@ impl Encoder {
             #[cfg(feature = "cuda")]
             Backend::Cuda(model) => model.forward_packed(&inputs, &lengths)?,
         };
+        timing.forward += start.elapsed();
+        let start = Instant::now();
         let mut offset = 0;
-        rows.iter()
+        let vectors = rows
+            .iter()
             .map(|row| {
                 let mut pooled = ops::mean_rows(
                     &outputs[offset * DIMENSIONS..(offset + row.len()) * DIMENSIONS],
@@ -208,6 +250,9 @@ impl Encoder {
                     .try_into()
                     .map_err(|_| anyhow::anyhow!("model returned the wrong dimension"))
             })
-            .collect()
+            .collect::<Result<Vec<_>>>()?;
+        timing.pooling += start.elapsed();
+        timing.tokens += total as u64;
+        Ok(vectors)
     }
 }

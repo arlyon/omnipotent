@@ -124,7 +124,11 @@ fn convert(row: source::Row) -> Result<Article> {
         next_node: 1,
     };
     for reference in row.references.unwrap_or_default() {
-        let text = converter.text(reference.text)?;
+        let text = converter.text(source::Text {
+            value: reference.text.value.unwrap_or_default(),
+            links: reference.text.links,
+            citations: reference.text.citations,
+        })?;
         converter.article.references.push(Reference {
             id: LocalId::new(reference.identifier)?,
             text,

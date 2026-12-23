@@ -10,19 +10,50 @@ pub fn chunk(
     article: &Article,
     document: DocumentId,
 ) -> Result<Vec<PreparedPassage>> {
+    let mut prepared = Vec::new();
+    prepare(chunker, article, document, false, |_, passage| {
+        prepared.push(passage)
+    })?;
+    Ok(prepared)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Peer {
+    Solo,
+    List(NodeId),
+    Field(NodeId),
+    Prose(NodeId),
+}
+
+type Block<'a> = (Option<NodeId>, String, &'a str, Peer);
+
+pub(super) fn prepare(
+    chunker: &Chunker,
+    article: &Article,
+    document: DocumentId,
+    hybrid: bool,
+    mut emit: impl FnMut(Peer, PreparedPassage),
+) -> Result<()> {
     let mut blocks = Vec::new();
     if let Some(text) = &article.abstract_text {
-        blocks.push((None, String::new(), text.value.as_str()));
+        blocks.push((None, String::new(), text.value.as_str(), Peer::Solo));
     }
-    walk(&article.parts, "", &mut blocks);
-    let mut prepared = Vec::new();
-    for (node, heading, text) in blocks {
+    walk(&article.parts, "", None, Peer::Solo, &mut blocks);
+    for (node, heading, text, mut peer) in blocks {
         let context = if heading.is_empty() {
             String::new()
         } else {
             format!("{heading}\n\n")
         };
-        let prefix = format!("title: {} | text: {context}", article.title);
+        let mut prefix = format!("title: {} | text: {context}", article.title);
+        // Preserve the complete source metadata. Only the model prompt is shortened.
+        if hybrid
+            && prefix.len() > MAX_INPUT_TOKENS / 2
+            && chunker.tokens(&prefix)?.len() > MAX_INPUT_TOKENS - 32
+        {
+            peer = Peer::Solo;
+            prefix = bounded_prefix(chunker, &article.title, &heading)?;
+        }
         let mut start = 0;
         while start < text.len() {
             if text[start..].trim().is_empty() {
@@ -69,26 +100,56 @@ pub fn chunk(
                     .context("empty passage")?
                     .0;
             };
-            prepared.push(PreparedPassage {
-                entry: SearchEntry {
-                    resource: document,
-                    location: SearchLocation::Article {
-                        node,
-                        start: start.try_into()?,
-                        end: end.try_into()?,
+            emit(
+                peer,
+                PreparedPassage {
+                    entry: SearchEntry {
+                        resource: document,
+                        location: SearchLocation::Article {
+                            node,
+                            start: start.try_into()?,
+                            end: end.try_into()?,
+                        },
+                        heading: heading.clone(),
+                        text: text[start..end].into(),
                     },
-                    heading: heading.clone(),
-                    text: text[start..end].into(),
+                    tokens,
                 },
-                tokens,
-            });
+            );
             start = end;
         }
     }
-    Ok(prepared)
+    Ok(())
 }
 
-fn walk<'a>(nodes: &'a [Node], heading: &str, blocks: &mut Vec<(Option<NodeId>, String, &'a str)>) {
+fn bounded_prefix(chunker: &Chunker, title: &str, heading: &str) -> Result<String> {
+    let mut title = title;
+    let mut heading = heading;
+    loop {
+        let prefix = format!("title: {title} | text: {heading}\n\n");
+        if chunker.tokens(&prefix)?.len() <= MAX_INPUT_TOKENS - 32 {
+            return Ok(prefix);
+        }
+        ensure!(
+            !heading.is_empty() || !title.is_empty(),
+            "document template exceeds context budget"
+        );
+        if heading.len() > title.len() {
+            // Keep the most specific end of the section path.
+            heading = &heading[heading.ceil_char_boundary(heading.len().div_ceil(2))..];
+        } else {
+            title = &title[..title.floor_char_boundary(title.len() / 2)];
+        }
+    }
+}
+
+fn walk<'a>(
+    nodes: &'a [Node],
+    heading: &str,
+    parent: Option<NodeId>,
+    peer: Peer,
+    blocks: &mut Vec<Block<'a>>,
+) {
     let join = |name: &str| {
         if heading.is_empty() {
             name.to_owned()
@@ -110,15 +171,31 @@ fn walk<'a>(nodes: &'a [Node], heading: &str, blocks: &mut Vec<(Option<NodeId>, 
             } => walk(
                 children,
                 &join(name.as_ref().map(|t| t.value.as_str()).unwrap_or("")),
+                Some(node.id),
+                if matches!(node.content, Part::Section { .. }) {
+                    Peer::Prose(node.id)
+                } else {
+                    Peer::Solo
+                },
                 blocks,
             ),
-            Part::Field { label, children } => walk(children, &join(&label.value), blocks),
-            Part::Paragraph(text) => blocks.push((Some(node.id), heading.into(), &text.value)),
+            Part::Field { label, children } => walk(
+                children,
+                &join(&label.value),
+                Some(node.id),
+                parent.map_or(Peer::Solo, Peer::Field),
+                blocks,
+            ),
+            Part::Paragraph(text) => {
+                blocks.push((Some(node.id), heading.into(), &text.value, peer))
+            }
             Part::List { items, .. } => {
                 for item in items {
                     walk(
                         &item.children,
                         &join(item.label.as_ref().map(|t| t.value.as_str()).unwrap_or("")),
+                        Some(node.id),
+                        Peer::List(node.id),
                         blocks,
                     );
                 }
