@@ -15,7 +15,7 @@ test = false
 bench = false
 
 [dependencies]
-omnipotent-serve = { path = "../../crates/omnipotent-serve" }
+omnipotent-nanofish = { path = "../../crates/omnipotent-nanofish" }
 embassy-executor = "=0.10.0"
 embassy-net = { version = "=0.9.1", features = ["dhcpv4", "medium-ethernet", "tcp", "proto-ipv4"] }
 embassy-time = "0.5"

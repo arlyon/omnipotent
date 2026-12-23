@@ -17,6 +17,8 @@ use esp_radio::wifi::{
 };
 use static_cell::StaticCell;
 
+mod http;
+
 esp_bootloader_esp_idf::esp_app_desc!();
 
 // These values are baked into the image. Never print them.
@@ -107,12 +109,11 @@ async fn http(stack: Stack<'static>) {
             let _ = with_timeout(Duration::from_secs(1), socket.flush()).await;
             continue;
         };
-        let result = with_timeout(
-            Duration::from_secs(30),
-            omnipotent_serve::serve_connection(&mut socket, &omnipotent_serve::sample::FILES),
-        )
-        .await;
-        if matches!(result, Ok(Ok(()))) {
+        let mut files = omnipotent_nanofish::Files(&omnipotent_nanofish::sample::FILES);
+        if http::serve_handler(&mut socket, &mut files, Duration::from_secs(30))
+            .await
+            .is_ok()
+        {
             socket.close();
             let _ = with_timeout(Duration::from_secs(2), socket.flush()).await;
         }

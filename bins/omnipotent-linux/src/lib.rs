@@ -6,11 +6,11 @@
 use std::{cell::RefCell, fs::File, io, path::Path, rc::Rc, time::Duration};
 
 use embedded_io_adapters::tokio_1::FromTokio;
-use embedded_io_async::{Read, Seek, SeekFrom};
+use embedded_io_async::{ErrorType, Read, Seek, SeekFrom, Write};
 use nanofish::Error;
-use omnipotent_serve::{FileStat, FileStore, file_uri_path};
+use omnipotent_nanofish::{FileStat, FileStore, file_uri_path};
 use rustix::fs::{Mode, OFlags, ResolveFlags, open, openat2};
-use tokio::{net::TcpStream, sync::Mutex};
+use tokio::{io::Interest, net::TcpStream, sync::Mutex};
 
 mod bundle;
 
@@ -46,7 +46,9 @@ impl SourceMount {
         match &self.0 {
             Source::Directory(mount) => serve_socket(socket, mount, deadline).await,
             Source::Bundle(mount) => serve_files(socket, &mount.files(), deadline).await,
-            Source::Sample => serve_files(socket, &omnipotent_serve::sample::FILES, deadline).await,
+            Source::Sample => {
+                serve_files(socket, &omnipotent_nanofish::sample::FILES, deadline).await
+            }
         }
     }
 }
@@ -239,12 +241,67 @@ async fn serve_files<F: FileStore>(
     files: &F,
     deadline: Duration,
 ) -> io::Result<()> {
-    let mut socket = FromTokio::new(socket);
-    tokio::time::timeout(
-        deadline,
-        omnipotent_serve::serve_connection(&mut socket, files),
-    )
-    .await
-    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connection deadline exceeded"))?
-    .map_err(|e| io::Error::other(format!("HTTP connection: {e:?}")))
+    serve_handler(socket, &mut omnipotent_nanofish::Files(files), deadline).await
+}
+
+// Borrow the same descriptor as the error watcher. Never peek at or drain
+// application bytes: Nanofish exclusively owns the read side of the stream.
+struct Socket<'a>(&'a TcpStream);
+impl ErrorType for Socket<'_> {
+    type Error = io::Error;
+}
+impl Read for Socket<'_> {
+    async fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        if dst.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            self.0.readable().await?;
+            match self.0.try_read(dst) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                result => return result,
+            }
+        }
+    }
+}
+impl Write for Socket<'_> {
+    async fn write(&mut self, src: &[u8]) -> io::Result<usize> {
+        if src.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            self.0.writable().await?;
+            match self.0.try_write(src) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                result => return result,
+            }
+        }
+    }
+    async fn flush(&mut self) -> io::Result<()> {
+        Ok(()) // Unbuffered TCP writes.
+    }
+}
+
+/// Serve one Nanofish request. Timeout, socket failure or dropping this
+/// future drops the in-flight handler future, including any job owner it holds.
+/// A TCP FIN alone is a legal request half-close, not proof of abandonment.
+/// A silent peer is bounded by the total connection deadline.
+pub async fn serve_handler(
+    socket: TcpStream,
+    handler: &mut impl nanofish::StreamingHandler,
+    deadline: Duration,
+) -> io::Result<()> {
+    let mut stream = Socket(&socket);
+    tokio::select! {
+        biased;
+        _ = tokio::time::sleep(deadline) => Err(io::Error::new(io::ErrorKind::TimedOut, "connection deadline exceeded")),
+        // Linux reports TCP resets via EPOLLERR even when the handler is
+        // awaiting computation and is not reading or writing the socket.
+        error = socket.async_io(Interest::ERROR, || {
+            socket.take_error()?.ok_or_else(|| io::Error::from(io::ErrorKind::WouldBlock))
+        }) => Err(error?),
+        result = nanofish::handle_http_stream_connection_with_sizes::<_, _, 4096, 1024>(&mut stream, handler) => {
+            result.map_err(|e| io::Error::other(format!("HTTP connection: {e:?}")))
+        }
+    }
 }

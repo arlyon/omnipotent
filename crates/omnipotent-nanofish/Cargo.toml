@@ -1,5 +1,5 @@
 [package]
-name = "omnipotent-serve"
+name = "omnipotent-nanofish"
 version = "0.1.0"
 description = "Portable bounded HTTP file serving over embedded-io-async"
 edition.workspace = true
@@ -7,6 +7,7 @@ rust-version = "1.91"
 publish.workspace = true
 
 [dependencies]
+omnipotent-core = { path = "../omnipotent-core" }
 embedded-io-async = { version = "0.7", default-features = false }
 nanofish = { version = "=0.17.1", default-features = false }
 

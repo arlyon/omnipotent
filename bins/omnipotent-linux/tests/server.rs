@@ -1,5 +1,5 @@
 use omnipotent_linux::{FileMount, serve_socket};
-use omnipotent_serve::FileStore;
+use omnipotent_nanofish::FileStore;
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -267,7 +267,7 @@ fn finalized_bundle_streams_article_and_metadata() {
         .unwrap()
         .article_bytes(DocumentId(0))
         .unwrap();
-    assert!(expected.len() > omnipotent_serve::STREAM_BUFFER_SIZE);
+    assert!(expected.len() > omnipotent_nanofish::STREAM_BUFFER_SIZE);
     {
         let server = Server::start(&path);
         let response = server.request("GET", "/resources/0");
@@ -320,7 +320,7 @@ fn embedded_opds2_sample_lists_and_downloads_an_epub_over_loopback() {
         head.to_ascii_lowercase()
             .contains("content-type: application/opds+json")
     );
-    assert_eq!(body, omnipotent_serve::sample::CATALOG);
+    assert_eq!(body, omnipotent_nanofish::sample::CATALOG);
     let feed: serde_json::Value = serde_json::from_slice(body).unwrap();
     let publications = feed["publications"].as_array().unwrap();
     assert_eq!(publications.len(), 1);
@@ -334,7 +334,7 @@ fn embedded_opds2_sample_lists_and_downloads_an_epub_over_loopback() {
             .contains("content-type: application/epub+zip")
     );
     assert!(!head.to_ascii_lowercase().contains("content-encoding:"));
-    assert_eq!(body, omnipotent_serve::sample::BOOK);
+    assert_eq!(body, omnipotent_nanofish::sample::BOOK);
     let head = server.request("HEAD", "/books/connection-check.epub");
     assert!(split(&head).1.is_empty());
     let missing = server.request("GET", "/books/missing.epub");

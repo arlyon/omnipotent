@@ -1,6 +1,12 @@
 use core::convert::Infallible;
 use embedded_io_async::{ErrorType, Read, Write};
-use omnipotent_serve::{FileStat, FileStore, STREAM_BUFFER_SIZE, file_uri_path, serve_connection};
+use nanofish::{
+    BodyLength, BodyReader, Error, HttpRequest, ResponseWriter, StatusCode, StreamingHandler,
+};
+use omnipotent_nanofish::{
+    FileStat, FileStore, Outcome, Route, STREAM_BUFFER_SIZE, file_uri_path, serve_connection,
+    try_handle,
+};
 use std::cell::Cell;
 
 struct Stream {
@@ -31,12 +37,14 @@ impl Write for Stream {
 }
 struct Store {
     body: Vec<u8>,
+    stats: Cell<usize>,
     largest: Cell<usize>,
     reads: Cell<usize>,
     fail: bool,
 }
 impl FileStore for Store {
     fn stat(&self, path: &str) -> Option<FileStat<'_>> {
+        self.stats.set(self.stats.get() + 1);
         (path == "/article.html").then_some(FileStat {
             len: self.body.len(),
             etag: Some("\"fixture\""),
@@ -66,6 +74,7 @@ impl FileStore for Store {
 fn store() -> Store {
     Store {
         body: (0..150_003).map(|n| (n % 251) as u8).collect(),
+        stats: Cell::new(0),
         largest: Cell::new(0),
         reads: Cell::new(0),
         fail: false,
@@ -87,6 +96,111 @@ fn split(response: &[u8]) -> (&str, &[u8]) {
         &response[end + 4..],
     )
 }
+struct Mixed<'a>(&'a Store);
+impl StreamingHandler for Mixed<'_> {
+    async fn handle<S: Read + Write, const N: usize>(
+        &mut self,
+        request: &HttpRequest<'_>,
+        body: &mut BodyReader<'_>,
+        response: &mut ResponseWriter<'_, S, N>,
+    ) -> Result<(), Error> {
+        let routes = [Route::mount("/library"), Route::exact("/opds")];
+        match try_handle(&routes, self.0, request, response).await? {
+            Outcome::Handled => Ok(()),
+            Outcome::Unhandled => {
+                assert!(!response.head_sent());
+                let bytes = body.all(response).await?;
+                response
+                    .send_head(StatusCode::Ok, &[], BodyLength::Known(bytes.len()))
+                    .await?;
+                response.write(bytes).await
+            }
+        }
+    }
+}
+
+fn mixed(request: &str, store: &Store) -> (Result<(), Error>, Vec<u8>) {
+    let mut io = Stream {
+        input: request.as_bytes().to_vec(),
+        position: 0,
+        output: Vec::new(),
+    };
+    let result =
+        futures_lite::future::block_on(nanofish::handle_http_stream_connection_with_sizes::<
+            _,
+            _,
+            4096,
+            1024,
+        >(&mut io, &mut Mixed(store)));
+    (result, io.output)
+}
+
+#[test]
+fn fallthrough_leaves_the_body_and_store_untouched() {
+    let store = store();
+    for path in [
+        "/article.html",
+        "/settings?next=/library",
+        "/library-old",
+        "/library%2Farticle.html",
+        "/opds/items",
+    ] {
+        let (result, bytes) = mixed(
+            &format!("POST {path} HTTP/1.1\r\nHost: local\r\nContent-Length: 7\r\n\r\npayload"),
+            &store,
+        );
+        result.unwrap();
+        assert_eq!(split(&bytes).1, b"payload");
+    }
+    assert_eq!(store.stats.get(), 0);
+    assert_eq!(store.reads.get(), 0);
+}
+
+#[test]
+fn mounted_routes_keep_ownership_and_streaming_semantics() {
+    for (method, path, extra, status) in [
+        ("GET", "/library/article.html?x=1", "", 200),
+        ("HEAD", "/library/article.html", "", 200),
+        (
+            "GET",
+            "/library/article.html",
+            "If-None-Match: \"fixture\"\r\n",
+            304,
+        ),
+        (
+            "POST",
+            "/library/article.html",
+            "Content-Length: 0\r\n",
+            405,
+        ),
+        ("GET", "/opds", "", 404),
+        ("GET", "/library/missing", "", 404),
+        ("GET", "/library/%2e%2e/article.html", "", 404),
+    ] {
+        let store = store();
+        let (result, bytes) = mixed(
+            &format!("{method} {path} HTTP/1.1\r\nHost: local\r\n{extra}\r\n"),
+            &store,
+        );
+        result.unwrap();
+        let (head, body) = split(&bytes);
+        assert!(head.starts_with(&format!("HTTP/1.1 {status}")), "{head}");
+        if status == 200 && method == "GET" {
+            assert_eq!(body, store.body);
+        } else {
+            assert_eq!(store.reads.get(), 0);
+        }
+    }
+    let mut broken = store();
+    broken.fail = true;
+    let (result, bytes) = mixed(
+        "GET /library/article.html HTTP/1.1\r\nHost: local\r\n\r\n",
+        &broken,
+    );
+    assert!(result.is_err());
+    assert_eq!(bytes.windows(8).filter(|w| *w == b"HTTP/1.1").count(), 1);
+}
+
 #[test]
 fn streams_native_bytes_with_partial_io_and_bounded_buffers() {
     let store = store();
@@ -187,7 +301,7 @@ fn local_file_uri_decoding_and_rejection() {
 
 #[test]
 fn flash_sample_catalog_and_epub_use_the_same_portable_streaming_path() {
-    use omnipotent_serve::sample;
+    use omnipotent_nanofish::sample;
     for path in ["/", "/opds"] {
         let (result, response) = exchange(
             &format!(

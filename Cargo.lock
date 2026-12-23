@@ -1765,14 +1765,27 @@ dependencies = [
  "embedded-io-adapters",
  "embedded-io-async",
  "nanofish",
+ "omnipotent-core",
  "omnipotent-format",
+ "omnipotent-index",
+ "omnipotent-nanofish",
  "omnipotent-pack",
- "omnipotent-serve",
  "rustix",
  "serde_json",
  "tempfile",
  "tokenizers 0.22.2",
  "tokio",
+ "zerocopy",
+]
+
+[[package]]
+name = "omnipotent-nanofish"
+version = "0.1.0"
+dependencies = [
+ "embedded-io-async",
+ "futures-lite",
+ "nanofish",
+ "omnipotent-core",
 ]
 
 [[package]]
@@ -1798,15 +1811,6 @@ dependencies = [
  "ureq",
  "zerocopy",
  "zstd",
-]
-
-[[package]]
-name = "omnipotent-serve"
-version = "0.1.0"
-dependencies = [
- "embedded-io-async",
- "futures-lite",
- "nanofish",
 ]
 
 [[package]]

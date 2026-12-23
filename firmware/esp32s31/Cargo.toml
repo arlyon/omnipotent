@@ -6,6 +6,13 @@ resolver = "3"
 publish = false
 
 [workspace]
+members = ["decoder"]
+default-members = ["."]
+
+[features]
+article-bench = ["dep:omnipotent-decoder"]
+cancel-bench = []
+http-bench = []
 
 [[bin]]
 name = "omnipotent-esp32s31"
@@ -14,7 +21,11 @@ test = false
 bench = false
 
 [dependencies]
-omnipotent-serve = { path = "../../crates/omnipotent-serve" }
+embedded-io-async = { version = "0.7", default-features = false }
+embassy-futures = "0.1.2"
+nanofish = { version = "=0.17.1", default-features = false }
+omnipotent-decoder = { path = "decoder", optional = true }
+omnipotent-nanofish = { path = "../../crates/omnipotent-nanofish" }
 embassy-executor = "=0.10.0"
 embassy-net = { version = "=0.9.1", features = ["dhcpv4", "medium-ethernet", "tcp", "proto-ipv4"] }
 embassy-time = "0.5"
@@ -32,10 +43,9 @@ esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal.git", rev = 
 esp-metadata-generated = { git = "https://github.com/esp-rs/esp-hal.git", rev = "b02e9333840e8d1b8fd9895b7e92b6dff88f2890", features = ["esp32s31"] }
 
 [dev-dependencies]
+omnipotent-core = { path = "../../crates/omnipotent-core" }
 omnipotent-index = { path = "../../crates/omnipotent-index" }
 omnipotent-format = { path = "../../crates/omnipotent-format" }
-embedded-io-async = { version = "0.7", default-features = false }
-embassy-futures = "0.1.2"
 zerocopy = { version = "0.8.63", default-features = false }
 
 [profile.release]

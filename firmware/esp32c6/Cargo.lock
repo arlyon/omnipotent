@@ -1240,6 +1240,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "omnipotent-core"
+version = "0.1.0"
+
+[[package]]
 name = "omnipotent-esp32c6"
 version = "0.1.0"
 dependencies = [
@@ -1253,16 +1257,17 @@ dependencies = [
  "esp-println",
  "esp-radio",
  "esp-rtos",
- "omnipotent-serve",
+ "omnipotent-nanofish",
  "static_cell",
 ]
 
 [[package]]
-name = "omnipotent-serve"
+name = "omnipotent-nanofish"
 version = "0.1.0"
 dependencies = [
  "embedded-io-async 0.7.0",
  "nanofish",
+ "omnipotent-core",
 ]
 
 [[package]]

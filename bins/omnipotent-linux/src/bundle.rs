@@ -6,7 +6,7 @@ use omnipotent_format::{
     bundle::Bundle,
     package::{ARTICLE_MEDIA_TYPE, ObjectRef, Resource, ResourceKind},
 };
-use omnipotent_serve::{FileStat, FileStore};
+use omnipotent_nanofish::{FileStat, FileStore};
 
 #[derive(Clone)]
 pub(crate) struct BundleMount(Arc<[u8]>);

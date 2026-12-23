@@ -16,11 +16,24 @@ pub fn simd(a: &Vector, b: &Vector) -> i32 {
 }
 
 pub fn prepare(q: &Vector, tiles: &Tiles, lut: &mut Lut, scratch: &mut [[i32; 256]; 32]) -> i32 {
+    prepare_cancellable(q, tiles, lut, scratch, || false).unwrap()
+}
+
+pub fn prepare_cancellable(
+    q: &Vector,
+    tiles: &Tiles,
+    lut: &mut Lut,
+    scratch: &mut [[i32; 256]; 32],
+    cancelled: impl Fn() -> bool,
+) -> Option<i32> {
     assert_eq!(
         (tiles.as_ptr() as usize | scratch.as_ptr() as usize) & 15,
         0
     );
     for ((sub, blocks), row) in q.as_chunks::<8>().0.iter().zip(tiles).zip(&mut *scratch) {
+        if cancelled() {
+            return None;
+        }
         // XEspV 2.2: broadcast eight query bytes against 16 transposed words.
         // SAFETY: core 1 exclusively owns PIE. Both tile and output start on
         // 16-byte boundaries. Each iteration consumes 128 bytes and writes 64.
@@ -45,24 +58,29 @@ pub fn prepare(q: &Vector, tiles: &Tiles, lut: &mut Lut, scratch: &mut [[i32; 25
             );
         }
     }
-    let values = scratch.as_flattened();
+
     // The generic imafc target lowers abs/max to a branch per word. The S31
     // has Zbb: track both extrema with min/max and take the magnitude once.
     let mut low = 0i32;
     let mut high = 0i32;
-    for &[a, b, c, d] in values.as_chunks::<4>().0 {
-        // SAFETY: register-only Zbb instructions on the S31.
-        unsafe {
-            asm!(
-                ".option push", ".option arch, +zbb",
-                "min {lo},{lo},{a}", "max {hi},{hi},{a}",
-                "min {lo},{lo},{b}", "max {hi},{hi},{b}",
-                "min {lo},{lo},{c}", "max {hi},{hi},{c}",
-                "min {lo},{lo},{d}", "max {hi},{hi},{d}",
-                ".option pop", lo=inout(reg) low, hi=inout(reg) high,
-                a=in(reg) a, b=in(reg) b, c=in(reg) c, d=in(reg) d,
-                options(pure,nomem,nostack),
-            );
+    for row in &*scratch {
+        if cancelled() {
+            return None;
+        }
+        for &[a, b, c, d] in row.as_chunks::<4>().0 {
+            // SAFETY: register-only Zbb instructions on the S31.
+            unsafe {
+                asm!(
+                    ".option push", ".option arch, +zbb",
+                    "min {lo},{lo},{a}", "max {hi},{hi},{a}",
+                    "min {lo},{lo},{b}", "max {hi},{hi},{b}",
+                    "min {lo},{lo},{c}", "max {hi},{hi},{c}",
+                    "min {lo},{lo},{d}", "max {hi},{hi},{d}",
+                    ".option pop", lo=inout(reg) low, hi=inout(reg) high,
+                    a=in(reg) a, b=in(reg) b, c=in(reg) c, d=in(reg) d,
+                    options(pure,nomem,nostack),
+                );
+            }
         }
     }
     let peak = high.max(-low);
@@ -70,26 +88,31 @@ pub fn prepare(q: &Vector, tiles: &Tiles, lut: &mut Lut, scratch: &mut [[i32; 25
     // Shift into a nonnegative range to preserve Euclidean rounding for negatives.
     // For n <= 264k and step <= 1033, reciprocal error n/2^32 < 1/step,
     // so the high product gives the exact floor, including at multiples.
-    let out = lut.as_mut_bytes();
-    if step == 1 {
-        for (dst, &v) in out.iter_mut().zip(values) {
-            *dst = v as u8;
+    for (out, values) in lut.iter_mut().zip(&*scratch) {
+        if cancelled() {
+            return None;
         }
-    } else {
-        let reciprocal = u32::MAX / (step as u32) + 1;
-        let offset = 127 * step + step / 2;
-        let scale = |v: i32| {
-            let n = (v + offset) as u32;
-            (((u64::from(n) * u64::from(reciprocal)) >> 32) as u8).wrapping_sub(127)
-        };
-        for (dst, &[a, b, c, d]) in out
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(values.as_chunks::<4>().0)
-        {
-            *dst = [scale(a), scale(b), scale(c), scale(d)];
+        let out = out.as_mut_bytes();
+        if step == 1 {
+            for (dst, &v) in out.iter_mut().zip(values) {
+                *dst = v as u8;
+            }
+        } else {
+            let reciprocal = u32::MAX / (step as u32) + 1;
+            let offset = 127 * step + step / 2;
+            let scale = |v: i32| {
+                let n = (v + offset) as u32;
+                (((u64::from(n) * u64::from(reciprocal)) >> 32) as u8).wrapping_sub(127)
+            };
+            for (dst, &[a, b, c, d]) in out
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(values.as_chunks::<4>().0)
+            {
+                *dst = [scale(a), scale(b), scale(c), scale(d)];
+            }
         }
     }
-    step
+    Some(step)
 }

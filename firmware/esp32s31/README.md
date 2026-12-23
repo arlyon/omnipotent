@@ -17,6 +17,41 @@ espflash flash --chip esp32s31 --monitor target/riscv32imafc-unknown-none-elf/re
 
 Run Cargo from this directory so it picks up the target and linker config. Select the board's serial port if prompted. Expect `Omnipotent S31: booted`, then `Wi-Fi disabled`. If flashing works but the boot log is missing, check the board's USB/serial console and reset it with the monitor open.
 
+## Optional cross-core cancellation benchmark
+
+From `firmware/esp32s31`, build the `catalog` example for the [full-bundle flash fixture](../../verification/README.md#s31-full-bundle-flash-benchmark):
+
+```sh
+CARGO_PROFILE_RELEASE_OPT_LEVEL=3 cargo build --offline --locked --release --example catalog --features cancel-bench
+```
+
+This does not flash the board. At 256 KiB and 8 MiB, core 0 drops the request during routing, table preparation, scanning and reranking. Core 1 must return `Error::Cancelled`, release the worker guard and successfully replay the same query on the same workspace after each injection. `ack_us` measures from just before drop through guard release, not network latency. `phases` records where cancellation was observed (0–3 in the order above); `time` contains unchecked, checked, checked, unchecked search times in microseconds. Require both `cancel PASS` markers and the final `S31 flash PASS`.
+
+The portable scan ceiling is eight 8 KiB windows. PIE checks every window because two windows exceeded 1 ms under concurrent HTTP traffic. For cancellable NOR reads, pass the same worker token to the flash reader and `search_cancellable`; the reader checks between 2 KiB bursts. These are work bounds, not hard real-time guarantees.
+
+## Optional HTTP cancellation benchmark
+
+```sh
+CARGO_PROFILE_RELEASE_OPT_LEVEL=3 cargo build --offline --locked --release --example catalog --features http-bench
+```
+
+Use the same v2 full-bundle fixture and enable this mode separately from `cancel-bench`. Two Embassy TCP stacks on core 0 exchange Ethernet frames in memory; there is no live radio, external listener, or Wi-Fi credential. The fixture-only `/search` handler submits the current manifest vector to core 1 and owns its job until completion or cancellation. The worker checks all ten hits and scores on successful searches. The test runs 32 sequences of reset (0), replay (3), deadline (1), and client write-half-close (2), sharing one job slot and one search workspace. Require `S31 HTTP PASS`. Times are microseconds: `stop` is the interval from the server driver returning to worker acknowledgement, `reset` includes TCP reset propagation from the client's abort. Neither measures Wi-Fi latency.
+
+A TCP FIN alone is not proof the peer has gone away: a client can still receive the response. The server treats loss of the send side and total deadline expiry as cancellation. To run the corresponding Linux socket tests from the repository root, use `cargo test --offline --locked -p omnipotent-linux --test cancellation`.
+
+## Optional read-only OMNIBIN v3 benchmark
+
+From `firmware/esp32s31`, with Clang and `llvm-ar` on PATH:
+
+```sh
+cargo test --locked -p omnipotent-decoder --target x86_64-unknown-linux-gnu
+OMNIPOTENT_V3_BYTES=871428 sh decoder/build.sh
+```
+
+Set `OMNIPOTENT_V3_BYTES` to the **exact byte length** of the v3 file (871428 is the 100-article test file, not a universal value). The build enables `article-bench` for the `catalog` example only. It does not flash anything. On a board with a v3 bundle at `0x100000`, the example reads at most 64 articles from alternating ends of the file. The file must fit the 31 MiB benchmark partition. Existing v2 and ten-slot fixtures still select their original benchmarks. This measures onboard NOR, not SDMMC.
+
+The decoder uses a caller-owned PSRAM arena (`OMNIPOTENT_ARENA_BYTES`, default 2097152, maximum 8388608). The dictionary, static Zstd contexts, compressed input and decoded output share this limit. Oversized articles are reported separately, never truncated. Mount includes dictionary SHA-256 validation. Per-article `io_us` covers the boundary pair and compressed frame; `decode_parse_us` covers the remaining time, including validation. The Zstd implementation is an external codec, not part of the Lean proofs.
+
 ## 2. Join Wi-Fi and download the sample
 
 Use a WPA2-Personal test network with DHCP. The HTTP server is unauthenticated, so use a trusted LAN and do not forward its port. From the same directory, enter the network details without putting them in shell history (Bash):
@@ -37,7 +72,7 @@ After a successful build, rerun the flash command above. Credentials are embedde
 base=http://192.0.2.1
 curl --fail --show-error --max-time 10 --include "$base/opds"
 curl --fail --show-error --max-time 30 --output connection-check.epub "$base/books/connection-check.epub"
-cmp connection-check.epub ../../crates/omnipotent-serve/sample/connection-check.epub
+cmp connection-check.epub ../../crates/omnipotent-nanofish/sample/connection-check.epub
 ```
 
 The feed should return `200 OK` with media type `application/opds+json`; `cmp` should exit successfully with no output. To check recovery, disconnect and restore the test access point, wait for a fresh `OPDS ready` line, and repeat the requests.

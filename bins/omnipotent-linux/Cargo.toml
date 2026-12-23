@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 embedded-io-adapters = { version = "0.7", features = ["tokio-1"] }
 embedded-io-async = "0.7"
-omnipotent-serve = { path = "../../crates/omnipotent-serve" }
+omnipotent-nanofish = { path = "../../crates/omnipotent-nanofish" }
 omnipotent-format = { path = "../../crates/omnipotent-format" }
 serde_json = "1"
 nanofish = { version = "=0.17.1", default-features = false }
@@ -17,6 +17,9 @@ rustix = { version = "1", features = ["fs"] }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "fs", "io-util", "sync", "time", "signal", "macros"] }
 
 [dev-dependencies]
+zerocopy.workspace = true
+omnipotent-core = { path = "../../crates/omnipotent-core" }
+omnipotent-index = { path = "../../crates/omnipotent-index" }
 tempfile = "3"
 omnipotent-pack = { path = "../omnipotent-pack" }
 tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }

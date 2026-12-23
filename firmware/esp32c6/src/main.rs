@@ -68,7 +68,7 @@ async fn main(spawner: Spawner) -> ! {
         }
         let result = with_timeout(
             Duration::from_secs(30),
-            omnipotent_serve::serve_connection(&mut socket, &omnipotent_serve::sample::FILES),
+            omnipotent_nanofish::serve_connection(&mut socket, &omnipotent_nanofish::sample::FILES),
         )
         .await;
         if matches!(result, Ok(Ok(()))) {

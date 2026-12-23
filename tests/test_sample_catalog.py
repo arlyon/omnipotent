@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SAMPLE = ROOT / "crates/omnipotent-serve/sample"
+SAMPLE = ROOT / "crates/omnipotent-nanofish/sample"
 
 
 def parse_fixture_xml(payload: bytes) -> ET.Element:
