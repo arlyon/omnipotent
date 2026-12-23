@@ -9,12 +9,16 @@ publish.workspace = true
 [features]
 default = ["cuda"]
 cuda = ["omnipotent-embed/cuda"]
+vulkan = ["omnipotent-embed/vulkan"]
 
 [dependencies]
+omnipotent-sync = { path = "../../crates/omnipotent-sync" }
 omnipotent-index = { path = "../../crates/omnipotent-index" }
 embedded-io-async = { version = "0.7", default-features = false }
 embassy-futures = "0.1.2"
 anyhow = "1"
+flate2 = "1"
+fs2 = "0.4"
 clap = { version = "4.6", features = ["derive"] }
 omnipotent-embed = { path = "../../crates/omnipotent-embed" }
 omnipotent-format = { path = "../../crates/omnipotent-format" }

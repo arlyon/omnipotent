@@ -14,6 +14,7 @@ article-bench = ["dep:omnipotent-decoder"]
 cancel-bench = []
 http-bench = []
 wifi-search = ["http-bench", "dep:serde", "dep:serde_json"]
+sync = ["dep:omnipotent-sync", "dep:serde_json"]
 
 [[bin]]
 name = "omnipotent-esp32s31"
@@ -22,6 +23,7 @@ test = false
 bench = false
 
 [dependencies]
+omnipotent-sync = { path = "../../crates/omnipotent-sync", optional = true }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
 serde_json = { version = "1", default-features = false, features = ["alloc"], optional = true }
 embedded-io-async = { version = "0.7", default-features = false }

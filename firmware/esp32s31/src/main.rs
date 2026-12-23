@@ -18,6 +18,10 @@ use esp_radio::wifi::{
 use static_cell::StaticCell;
 
 mod http;
+#[cfg(feature = "sync")]
+extern crate alloc;
+#[cfg(feature = "sync")]
+mod sync;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -76,6 +80,10 @@ async fn main(spawner: Spawner) -> ! {
     println!("Omnipotent S31: joining Wi-Fi");
     spawner.spawn(connection(controller).expect("Wi-Fi task allocation failed"));
     spawner.spawn(network(runner).expect("Network task allocation failed"));
+    #[cfg(feature = "sync")]
+    if let Some(config) = option_env!("OMNIPOTENT_SYNC_CONFIG") {
+        spawner.spawn(sync::watch(stack, config).expect("Sync task allocation failed"));
+    }
 
     // Two active connections plus one accepted backlog slot, as on C6.
     for _ in 0..3 {

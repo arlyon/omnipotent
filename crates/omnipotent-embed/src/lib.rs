@@ -2,6 +2,8 @@
 pub mod chunkers;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "vulkan")]
+mod vulkan;
 
 use anyhow::{Context, Result, ensure};
 use embeddinggemma2::{config::ModelConfig, ops, text::TextModel, weights::Weights};
@@ -106,6 +108,8 @@ pub fn batch_len_with_budget(
 
 enum Backend {
     Cpu(Box<TextModel>),
+    #[cfg(feature = "vulkan")]
+    Vulkan(Box<vulkan::Model>),
     #[cfg(feature = "cuda")]
     Cuda(Box<embeddinggemma2::gpu::text::GpuText>),
 }
@@ -128,8 +132,9 @@ impl Encoder {
     /// an inference failure is returned to the caller, never retried on CPU.
     pub fn load(directory: &Path, device: &str) -> Result<Self> {
         ensure!(
-            ["auto", "cpu", "cuda"].contains(&device),
-            "device must be auto, cpu or cuda (Metal is not supported)"
+            ["auto", "cpu", "cuda"].contains(&device)
+                || (cfg!(feature = "vulkan") && device == "vulkan"),
+            "unsupported device or backend not compiled: {device}"
         );
         let config = ModelConfig::load(directory)?;
         ensure!(
@@ -138,6 +143,14 @@ impl Encoder {
         );
         let hidden = config.text_config.hidden_size;
         let weights = Arc::new(Weights::open(&directory.join("model.safetensors"))?);
+        #[cfg(feature = "vulkan")]
+        if device == "vulkan" {
+            let model = vulkan::Model::load(&config.text_config, weights)?;
+            return Ok(Self {
+                backend: Backend::Vulkan(Box::new(model)),
+                hidden,
+            });
+        }
         let text = TextModel::load(&config.text_config, Arc::clone(&weights))
             .context("loading text backbone")?;
         if device != "cpu" {
@@ -215,6 +228,8 @@ impl Encoder {
             let destination = &mut inputs[offset * self.hidden..(offset + row.len()) * self.hidden];
             match &self.backend {
                 Backend::Cpu(model) => model.embed_tokens(row, destination)?,
+                #[cfg(feature = "vulkan")]
+                Backend::Vulkan(model) => model.embed_tokens(row, destination)?,
                 #[cfg(feature = "cuda")]
                 Backend::Cuda(model) => model.embed_tokens(row, destination)?,
             }
@@ -228,6 +243,8 @@ impl Encoder {
             }
             #[cfg(feature = "cuda")]
             Backend::Cuda(model) => model.forward_packed(&inputs, &lengths)?,
+            #[cfg(feature = "vulkan")]
+            Backend::Vulkan(model) => model.forward(&inputs, &lengths)?,
         };
         timing.forward += start.elapsed();
         let start = Instant::now();

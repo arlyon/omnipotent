@@ -11,8 +11,10 @@
 extern crate alloc;
 
 pub mod bundle;
+pub mod geo;
 pub mod model;
 pub mod package;
+pub mod pmtiles;
 pub mod record;
 pub mod v3;
 mod validation;

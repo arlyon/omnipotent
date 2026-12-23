@@ -13,6 +13,7 @@ use zerocopy::{FromBytes, IntoBytes};
 const FAN: usize = 8;
 const MAX_SOURCES: usize = 32;
 const MAX_ROOTS: usize = MAX_SOURCES * 256 / FAN;
+pub mod geo;
 mod search;
 mod storage;
 pub use search::{Batch, Candidates, Lookup};

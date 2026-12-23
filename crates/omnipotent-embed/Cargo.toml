@@ -9,9 +9,13 @@ publish.workspace = true
 [features]
 default = []
 cuda = ["embeddinggemma2/cuda"]
+vulkan = ["dep:wgpu", "dep:bytemuck", "dep:futures-lite"]
 
 [dependencies]
 anyhow = "1"
+wgpu = { version = "27.0.1", default-features = false, features = ["std", "vulkan", "wgsl"], optional = true }
+bytemuck = { version = "1", optional = true }
+futures-lite = { version = "2", optional = true }
 embeddinggemma2 = { git = "https://github.com/Dalailalama/embeddinggemma2-rust", rev = "ece9edc6ccbfd2593c40c179a32d3167ee94f04f", default-features = false }
 omnipotent-format = { path = "../omnipotent-format" }
 tokenizers = { version = "0.23.2", default-features = false, features = ["onig"] }

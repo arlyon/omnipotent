@@ -44,8 +44,18 @@ pub struct Options {
 }
 // The v3 envelope occupies one 4 KiB page. Search offsets and cache keys
 // remain relative to the v2-compatible search prefix.
-struct Source(File, omnipotent_index::ReadCost, u64);
+pub(crate) struct Source(File, omnipotent_index::ReadCost, u64);
 impl Source {
+    pub(crate) fn plain(file: File) -> Self {
+        Self(
+            file,
+            omnipotent_index::ReadCost {
+                mbps: 1,
+                seek_us: 0,
+            },
+            0,
+        )
+    }
     fn open(path: &PathBuf, cost: omnipotent_index::ReadCost) -> Result<Self> {
         use omnipotent_format::v3;
         let mut file = File::open(path)?;

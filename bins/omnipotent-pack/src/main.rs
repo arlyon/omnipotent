@@ -1,4 +1,6 @@
+mod geography;
 mod index;
+mod registry;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use omnipotent_embed::{
@@ -27,6 +29,21 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Stage signed release indexes or check subscriptions against static origins.
+    Registry(registry::Options),
+    /// Build and query geographic indexes or inspect map coverage.
+    Geo(geography::Options),
+    /// Ingest a local text snapshot produced by mediawiki.py.
+    Mediawiki {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        prepare_only: bool,
+        #[command(flatten)]
+        model: ModelArgs,
+    },
     /// Ingest Wikipedia from its structured export.
     Wikipedia {
         #[arg(long)]
@@ -108,7 +125,8 @@ struct ModelArgs {
     model_dir: Option<PathBuf>,
     #[arg(long)]
     cache: Option<PathBuf>,
-    #[arg(long, default_value = "auto", value_parser = ["auto", "cpu", "cuda"])]
+    #[cfg_attr(feature = "vulkan", arg(long, default_value = "auto", value_parser = ["auto", "cpu", "cuda", "vulkan"]))]
+    #[cfg_attr(not(feature = "vulkan"), arg(long, default_value = "auto", value_parser = ["auto", "cpu", "cuda"]))]
     device: String,
     #[arg(long, default_value_t = 128, value_parser = clap::value_parser!(u16).range(1..=128))]
     batch_size: u16,
@@ -226,6 +244,54 @@ fn token_budget_applies_to_creation_and_resume() {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Index(options) => embassy_futures::block_on(index::run(options))?,
+        Command::Geo(options) => geography::run(options)?,
+        Command::Registry(options) => registry::run(options)?,
+        Command::Mediawiki {
+            input,
+            output,
+            prepare_only,
+            model,
+        } => {
+            use std::io::{BufRead, BufReader};
+            ensure!(!output.exists(), "output exists");
+            let directory = model.directory()?;
+            let chunker = Chunker::load(&directory.join("tokenizer.json"))?;
+            let lines = BufReader::new(File::open(input)?).lines();
+            let profile = EmbeddingProfile {
+                model: format!("{MODEL}@{MODEL_REVISION}"),
+                files: BTreeMap::new(),
+                dimensions: omnipotent_embed::DIMENSIONS,
+                document_template: DOCUMENT_TEMPLATE.into(),
+                query_template: QUERY_TEMPLATE.into(),
+            };
+            let mut package = Package::create(&output, &profile)?;
+            let mut source = None;
+            for (i, line) in lines.enumerate() {
+                let article: omnipotent_format::Article = serde_json::from_str(&line?)
+                    .with_context(|| format!("invalid article at line {}", i + 1))?;
+                let site = article.id.source.as_str();
+                ensure!(
+                    matches!(site, "wikibooks:en" | "appropedia")
+                        && source.get_or_insert_with(|| site.to_owned()) == site,
+                    "expected a single supported MediaWiki source"
+                );
+                ensure!(
+                    article.provenance.revision.is_some()
+                        && article.provenance.origin_uri.is_some()
+                        && !article.provenance.licenses.is_empty(),
+                    "missing source provenance"
+                );
+                let passages =
+                    chunker.chunk(ResourceKind::Article, &article, package.next_document())?;
+                package.add_article(&article, &passages)?;
+            }
+            ensure!(source.is_some(), "empty MediaWiki snapshot");
+            package.finish_preparation()?;
+            package.report_preparation();
+            if !prepare_only {
+                model.embed(&mut package, &directory)?;
+            }
+        }
         Command::Wikipedia {
             mut input,
             shards,

@@ -1,0 +1,172 @@
+use ed25519_dalek::{Signer, SigningKey};
+use embassy_futures::block_on;
+use embedded_io_async::{ErrorKind, ErrorType, Read, Write};
+use omnipotent_sync::{
+    Active, Error, Hash, Index, Release, Result, SLOT, SignedIndex, Store, Subscription, Watch,
+    hex, install, lan::Lan, sha256,
+};
+
+struct Socket<'a> {
+    bytes: &'a [u8],
+    sent: &'a mut Vec<u8>,
+    chunk: usize,
+}
+impl ErrorType for Socket<'_> {
+    type Error = ErrorKind;
+}
+impl Read for Socket<'_> {
+    async fn read(&mut self, out: &mut [u8]) -> core::result::Result<usize, ErrorKind> {
+        let n = out.len().min(self.chunk).min(self.bytes.len());
+        out[..n].copy_from_slice(&self.bytes[..n]);
+        self.bytes = &self.bytes[n..];
+        Ok(n)
+    }
+}
+impl Write for Socket<'_> {
+    async fn flush(&mut self) -> core::result::Result<(), ErrorKind> {
+        Ok(())
+    }
+    async fn write(&mut self, data: &[u8]) -> core::result::Result<usize, ErrorKind> {
+        self.sent.extend_from_slice(data);
+        Ok(data.len())
+    }
+}
+fn lan<'a>(bytes: &'a [u8], sent: &'a mut Vec<u8>, chunk: usize) -> Lan<Socket<'a>> {
+    Lan::new(
+        Socket { bytes, sent, chunk },
+        "192.168.1.3:8000".parse().unwrap(),
+    )
+    .unwrap()
+}
+struct Card {
+    free: u64,
+    part: Vec<u8>,
+    object: Vec<u8>,
+    slots: [[u8; SLOT]; 2],
+}
+impl Store for Card {
+    fn slots(&mut self, _: &Hash) -> Result<[[u8; SLOT]; 2]> {
+        Ok(self.slots)
+    }
+    fn available(&self) -> Result<u64> {
+        Ok(self.free)
+    }
+    fn staged_len(&self, _: &Hash) -> Result<u64> {
+        Ok(self.part.len() as u64)
+    }
+    fn read(&mut self, _: &Hash, offset: u64, dst: &mut [u8]) -> Result<usize> {
+        dst.copy_from_slice(&self.part[offset as usize..][..dst.len()]);
+        Ok(dst.len())
+    }
+    fn append(&mut self, _: &Hash, offset: u64, bytes: &[u8]) -> Result<()> {
+        assert_eq!(self.part.len() as u64, offset);
+        self.part.extend_from_slice(bytes);
+        Ok(())
+    }
+    fn discard_staging(&mut self, _: &Hash) -> Result<()> {
+        self.part.clear();
+        Ok(())
+    }
+    fn promote(&mut self, d: &Hash) -> Result<()> {
+        assert_eq!(&sha256(&self.part), d);
+        self.object = core::mem::take(&mut self.part);
+        Ok(())
+    }
+    fn commit(&mut self, _: &Hash, slot: usize, data: &[u8; SLOT]) -> Result<()> {
+        assert!(!self.object.is_empty());
+        self.slots[slot] = *data;
+        Ok(())
+    }
+}
+#[test]
+fn embedded_http_to_pointer() {
+    let key = SigningKey::from_bytes(&[17; 32]);
+    let pin = key.verifying_key().to_bytes();
+    let sub = Subscription {
+        publisher: hex(&pin),
+        id: "map".into(),
+        pinned: None,
+    };
+    let mut object = [0; 256];
+    object[..8].copy_from_slice(b"PMTiles\x03");
+    object[8] = 127;
+    object[16] = 5;
+    object[56] = 132;
+    object[64] = 124;
+    object[97..102].copy_from_slice(&[1, 1, 1, 0, 1]);
+    let index = Index {
+        version: 1,
+        publisher: hex(&pin),
+        sequence: 1,
+        collections: vec![Release {
+            id: sub.id.clone(),
+            generation: 1,
+            bytes: 256,
+            sha256: hex(&sha256(&object)),
+            format: "pmtiles-v3".into(),
+            model_tag: None,
+        }],
+    };
+    let signature = hex(&key.sign(&index.message().unwrap()).to_bytes());
+    let body = serde_json::to_vec(&SignedIndex { index, signature }).unwrap();
+    let mut reply = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"v1\"\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    reply.extend(body);
+    let mut watch = Watch::default();
+    let mut sent = vec![];
+    let index = block_on(lan(&reply, &mut sent, 1).poll(&pin, &mut watch, 4096)).unwrap();
+    sent.clear();
+    assert_eq!(
+        block_on(lan(b"HTTP/1.1 304 Same\r\n\r\n", &mut sent, 256).poll(&pin, &mut watch, 4096))
+            .unwrap(),
+        index
+    );
+    assert!(
+        String::from_utf8(sent)
+            .unwrap()
+            .contains("If-None-Match: \"v1\"")
+    );
+    let mut card = Card {
+        free: 0,
+        part: vec![],
+        object: vec![],
+        slots: [[0; SLOT]; 2],
+    };
+    let attempt = |card: &mut Card, bytes: &[u8]| {
+        let mut sent = vec![];
+        let result = block_on(install(
+            card,
+            &mut lan(bytes, &mut sent, 256),
+            &sub,
+            &index,
+            &[0; 8],
+            &mut [0; 128],
+        ));
+        (result, String::from_utf8(sent).unwrap())
+    };
+    assert_eq!(attempt(&mut card, b""), (Err(Error::Space), String::new()));
+    card.free = 512;
+    let mut partial = b"HTTP/1.1 200 OK\r\nContent-Length: 256\r\n\r\n".to_vec();
+    partial.extend(&object[..100]);
+    assert_eq!(attempt(&mut card, &partial).0, Err(Error::Interrupted));
+    assert_eq!(card.part.len(), 100);
+    assert_eq!(attempt(&mut card, &partial).0, Err(Error::Invalid));
+    assert_eq!(card.slots, [[0; SLOT]; 2]);
+    let mut rest =
+        b"HTTP/1.1 206 Partial\r\nContent-Length: 156\r\nContent-Range: bytes 100-255/256\r\n\r\n"
+            .to_vec();
+    rest.extend(&object[100..]);
+    let (result, request) = attempt(&mut card, &rest);
+    assert_eq!(result, Ok(true));
+    assert!(request.contains("Range: bytes=100-"));
+    assert_eq!(
+        Active::recover(&sub.scope().unwrap(), &card.slots)
+            .unwrap()
+            .digest,
+        sha256(&object)
+    );
+    assert_eq!(attempt(&mut card, b""), (Ok(false), String::new()));
+}

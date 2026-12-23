@@ -9,6 +9,7 @@ omnipotent-format = { path = "../omnipotent-format" }
 embedded-io-async = { version = "0.7", default-features = false }
 heapless = { version = "0.9", default-features = false }
 zerocopy.workspace = true
+libm = "0.2"
 
 [dev-dependencies]
 embassy-futures = "0.1.2"

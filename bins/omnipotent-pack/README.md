@@ -16,6 +16,18 @@ Resume an interrupted embedding stage with `omnipotent-pack embed --output en-00
 
 The final timing line covers only this invocation. `sort_ms` includes scanning pending descriptors, `read_ms` includes batch planning and token reads, `inputs_ms` covers input preparation, `forward_ms` includes backend transfers and synchronization, `pooling_ms` includes normalization, and `commit_ms` covers storing each batch. These are host wall times, not GPU event timings.
 
+### Local Vulkan inference
+
+Build the opt-in FP32 text backend and check the actual GPU against the CPU reference before a long run. `$MODEL_DIR` must point to the pinned EmbeddingGemma 2 snapshot. `auto` retains its existing CUDA/CPU behavior; `--device vulkan` requires a hardware Vulkan adapter and never falls back to CPU inference.
+
+```sh
+cargo build --locked --release --no-default-features -p omnipotent-pack -p omnipotent-embed --features vulkan --bin omnipotent-pack --example check_vulkan
+target/release/examples/check_vulkan "$MODEL_DIR"
+target/release/omnipotent-pack mediawiki --input selected.jsonl --output books-worker --model-dir "$MODEL_DIR" --device vulkan --batch-tokens 384 --batch-size 16
+```
+
+Use `embed` with the same device and batch flags to resume a prepared worker. Vulkan uses GPU projections, normalization, rotation, attention and gates; token gathers and final pooling run on the host. Limit Vulkan batches to 2,048 tokens or fewer. Start at 384 on a shared desktop GPU; large submissions can trigger driver resets. The hardware check covers packed and single-sequence inputs, including the 384-token boundary, at 256 and 768 dimensions (cosine threshold 0.9999).
+
 ## Output
 
 Legacy workers produce OMNIBIN v2. Compressed Hybrid 128 workers produce OMNIBIN v3, using the same integer PQ8 search prefix. A worker database is staging data, not a mountable bundle.
@@ -32,6 +44,74 @@ $pack index --input range.bin --bench
 Use a trained Zstd dictionary (at most 1 MiB). Preparation stores it once per worker and compresses each article in an independent checksummed frame. Only embedding is resumable. `merge` requires matching embedding profiles and identical dictionaries, and rejects mixing grouped and legacy workers. Use distinct output paths. Finalization validates the worker and copies the compressed frames without recompressing them.
 
 The v3 file starts with a 4 KiB envelope and the search prefix. Each search row then has a 12-byte group descriptor (document, first span, span count). A table of relative 64-bit boundaries addresses the compressed frames, followed by the global 12-byte span array (node, start, end) and the dictionary. `omnipotent_pack::grouped::Reader` reads locators without decompressing any article; `article` decodes only the requested record. `omnipotent_format::v3::Layout` provides the checked offsets without a decoder. The v2-only `shard` and `recode` fixture commands do not support v3.
+
+## Wikibooks and Appropedia
+
+Run from the repository root with Python 3.10+ and the local model revision used by `omnipotent-embed` in `$MODEL_DIR`. Use fresh paths. These examples fetch **samples**, not the entire library.
+
+```sh
+cargo build --release --locked -p omnipotent-pack --bin omnipotent-pack --example search_snapshot
+pack=target/release/omnipotent-pack
+python3 -B bins/omnipotent-pack/mediawiki.py wikibooks:en books.jsonl --limit 3
+python3 -B bins/omnipotent-pack/mediawiki.py appropedia appro.jsonl --title 'Rainwater harvesting' --title 'Basic rainwater collection calculations'
+for name in books appro; do
+  "$pack" mediawiki --input "$name.jsonl" --output "$name-worker" --model-dir "$MODEL_DIR" --device cpu
+  "$pack" finalize --input "$name-worker" --output "$name.bin"
+done
+target/release/examples/search_snapshot "$MODEL_DIR" 'airway first aid' books.bin appro.bin
+```
+
+The collector checks the curated 30 English [Completed books](https://en.wikibooks.org/wiki/Category:Completed_books) page IDs, then enumerates each selected root and its non-redirect title subpages, skipping print compilations. `--book 126301` selects First Aid; `--title` bypasses category selection for an explicit title. Without `--limit`, `--book` or `--title`, Wikibooks processes all 30 selections and Appropedia enumerates English-marked main-namespace non-redirect pages. These are long network jobs; check the upstream access policies before bulk use. Each request is paced. On failure, repeat the same command with `--resume` to reuse complete rows in the `.partial` file. Start a new snapshot if the selection changed. The saved JSONL is the reproducible input; live pages and transcluded templates can change. `--prepare-only` on the Rust importer allows later `embed` as above.
+
+This is a **local review** pipeline. Page IDs, revision links, contributor attribution and site-default rights are retained. Check [Wikibooks](https://en.wikibooks.org/wiki/Wikibooks:Copyrights) and [Appropedia](https://www.appropedia.org/Appropedia:Copyrights) exceptions per revision before redistribution. Extracted text omits tables, figures and media and may lose meaning. It is not reviewed medical guidance. The search example is limited to 256 MiB per v2 file and returns the best passage's article per file.
+
+## Signed static registry and firmware sync
+
+`registry` is separate from the disposable search cache (`index`) and the unsigned geo experiment. **One immutable object per collection generation**, either a complete OMNIBIN v2 file or a native vector PMTiles v3 archive. No companion files. Other formats, including Hybrid v3, are not accepted in this registry version.
+
+```sh
+pack=target/release/omnipotent-pack
+"$pack" registry stage --root ./public --key "$SIGNING_KEY" --id wikibooks-en --input books.bin
+"$pack" registry stage --root ./public --key "$SIGNING_KEY" --id appropedia-en --input appro.bin
+python3 -m http.server 8080 --bind 127.0.0.1 --directory ./public
+```
+
+Use a private, backed-up Ed25519 PKCS#8 DER key **outside** the public tree. Stage is local only. For a static mirror copy `objects/sha256/<first-two-hex>/<sha256>` first, then `collections/<id>/releases/<generation>.json` (immutable signed snapshot), then replace `index.json` last. Never publish the key, temporary files, or writer lock. Keep the prior snapshots and objects; this implementation does not delete them. Re-staging identical current content is a no-op. Each signed entry contains a byte length, SHA-256, format and optional model tag. The signature covers `omnipotent-index-v1` followed by LF and compact `Index` JSON in the declared field order. Publisher is the lowercase hex Ed25519 public key. Provision the pin through a trusted channel, not from a downloaded index.
+
+Example `watch.json` (substitute the publisher printed by your local stage):
+
+```json
+{
+  "indexes": [{"url":"http://127.0.0.1:8080","publisher":"<public-key-hex>"}],
+  "subscriptions": [{"publisher":"<public-key-hex>","id":"wikibooks-en"}]
+}
+```
+
+```sh
+"$pack" registry sync --config watch.json --store ./device
+"$pack" registry sync --config watch.json --store ./device --apply
+```
+
+The first command only discovers updates and caches signed indexes/ETags. `--apply` streams selected objects, resumes `.part` files via exact HTTP 206 ranges, re-reads and verifies stored bytes, then activates the new digest in the alternate checksummed slot. Use a range-capable static server for resume. The host accepts HTTPS or loopback HTTP. Mirror selection uses the highest advertised generation for the same key and collection ID. Optional `pinned` selects only that generation when advertised; automatic downgrade is refused. Removal from a feed never deletes local data. The cache and active slots require trusted local storage.
+
+The S31 `sync` feature reads `OMNIPOTENT_SYNC_CONFIG` at compile time (the JSON itself, not a path). Use one to three private LAN `http://IPv4:port` mirrors with signed roots up to 4096 bytes and Content-Length, and at most 32 subscriptions. `cargo build --locked --release --features sync` from `firmware/esp32s31` uses existing Wi-Fi configuration. The task checks every 15 minutes, caches ETags in RAM and reports new advertisements over serial. It does not automatically write flash or an SD card. The shared `omnipotent-sync` transaction accepts a fresh connected `Lan` socket and a board-specific `Store`; the production S31 writable store and direct cloud TLS transport are not wired yet. `cargo test --locked -p omnipotent-sync -p omnipotent-pack --test firmware --test registry` exercises embedded transport, interruption, signatures, generations and pointer recovery without a board.
+
+## Geo and native Protomaps
+
+Use the `places.csv`, `places.geojson` and `firenze.pmtiles` inputs in [the Florence walkthrough](../../verification/geo.md). These are local immutable files. Retain © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and the applicable basemap notices. No map is required to search coordinates.
+
+```sh
+gen=$(sha256sum places.geojson | cut -d' ' -f1)
+"$pack" geo build places.csv places.geo --generation "$gen"
+"$pack" geo near places.geo --generation "$gen" --at geo:43.7731,11.2560 --metres 5000
+"$pack" geo viewport places.geo --generation "$gen" --bbox 11.22 43.74 11.29 43.79
+"$pack" geo map firenze.pmtiles --at geo:43.7800010,11.2500000 --output florence.mvt
+"$pack" geo catalog books.bin appro.bin places.geojson places.geo firenze.pmtiles > index.json
+```
+
+`geo build` accepts headerless `document_id,latitude,longitude` in WGS84. Use **one primary point per generation-local document ID**, never passage IDs. Supply the SHA-256 of the exact parent artifact, not the sidecar. The builder trusts the supplied ID mapping. Points are stored as signed E7 integers (latitude first), sorted in Hilbert order. Reader: `omnipotent_index::geo::Spatial` over async read/seek. `near` returns at most ten nearest results in metres; `viewport` streams inclusive matches in tree order. `geo:` links use decimal latitude,longitude without altitude or parameters. Bboxes use west,south,east,north, wrapping at the date line when west > east.
+
+`geo map` without `--at` prints coverage. With multiple archives, the highest available zoom up to `--zoom` wins, breaking ties in argument order. Missing tiles fall back; corrupt blocks fail. Supports raw/gzip PMTiles v3 MVT, up to four directory levels and 8 MiB per encoded or decoded block. This extracts native vector tiles, not rendered images. `geo catalog` streams SHA-256 over local files, inspects headers, requires a matching parent for each `.geo`, and uses relative basenames (keep files beside `index.json`). It does not authenticate files or clear publication rights. No upload is performed.
 
 ## Ten-bundle routing benchmark
 
