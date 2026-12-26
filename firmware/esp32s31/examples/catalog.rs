@@ -12,9 +12,8 @@ use esp_hal::{
     time::Instant,
 };
 use esp_println::println;
-use omnipotent_format::bundle::{Code, Lut, Vector};
-use omnipotent_index::PageLease;
-use omnipotent_index::{Batch, Candidates};
+use omnipotent_format::bundle::{Lut, Vector};
+use omnipotent_index::{Batch, Candidates, Codes};
 use omnipotent_index::{Budget, Cursor, Index, Kernel, Phase, Tiles, WORK_BYTES, Work};
 use static_cell::ConstStaticCell;
 use zerocopy::{FromBytes, IntoBytes};
@@ -49,8 +48,9 @@ struct Pie {
     phase: Phase,
     start: u64,
     times: [u64; 4],
+    // Core 1 always uses PIE. Delegation trades queue/copy costs for overlap
+    // with the scalar-only core 0; it never changes core 1's scorer.
     dual: bool,
-    gather: bool,
     delegated: usize,
     local: usize,
     jobs: usize,
@@ -66,7 +66,6 @@ impl Pie {
             start: 0,
             times: [0; 4],
             dual,
-            gather: false,
             delegated: 0,
             local: 0,
             jobs: 0,
@@ -99,13 +98,7 @@ impl Kernel for Pie {
         lut::simd(a, &aligned.0)
     }
     fn prepare(&mut self, q: &Vector, b: &mut Tiles, l: &mut Lut, s: &mut [[i32; 256]; 32]) -> i32 {
-        let scale = lut::prepare(q, b, l, s);
-        if self.dual {
-            worker::table(l);
-        } else if self.gather {
-            gather::expand(l, s);
-        }
-        scale
+        self.prepare_cancellable(q, b, l, s, || false).unwrap()
     }
     fn prepare_cancellable(
         &mut self,
@@ -116,10 +109,9 @@ impl Kernel for Pie {
         cancelled: impl Fn() -> bool,
     ) -> Option<i32> {
         let scale = lut::prepare_cancellable(q, b, l, s, &cancelled)?;
+        gather::expand_cancellable(l, s, cancelled)?;
         if self.dual {
             worker::table(l);
-        } else if self.gather {
-            gather::expand_cancellable(l, s, cancelled)?;
         }
         Some(scale)
     }
@@ -130,63 +122,40 @@ impl Kernel for Pie {
             worker::start(limit);
         }
     }
-    fn scan_prepared(
+    fn scan(
         &mut self,
         top: &mut Candidates,
         batch: Batch,
         lut: &Lut,
         scratch: &gather::Expanded,
-        codes: &[Code],
+        page: Codes<'_>,
     ) {
-        if self.gather && !self.dual {
-            self.local += codes.len();
-            gather::scan(top, batch, lut, scratch, codes);
+        let rows = page.rows().len();
+        let page = if self.dual && self.delegated <= self.local {
+            match page {
+                Codes::Owned(lease, bytes) => {
+                    worker::owned(batch, lease, bytes);
+                    None
+                }
+                Codes::Shared(codes) if worker::mapped(batch, codes) => None,
+                Codes::Borrowed(codes) if let Some(mut lease) = worker::lease() => {
+                    let bytes = codes.as_bytes();
+                    lease[..bytes.len()].copy_from_slice(bytes);
+                    self.copies += bytes.len();
+                    worker::owned(batch, lease, 0..bytes.len());
+                    None
+                }
+                local => Some(local),
+            }
         } else {
-            self.scan(top, batch, lut, codes);
-        }
-    }
-    fn scan(&mut self, top: &mut Candidates, batch: Batch, lut: &Lut, codes: &[Code]) {
-        if self.dual
-            && let Some(mut page) = worker::lease()
-        {
-            let n = codes.as_bytes().len();
-            page[..n].copy_from_slice(codes.as_bytes());
-            self.copies += n;
-            self.scan_owned(top, batch, lut, page, 0..n);
+            Some(page)
+        };
+        if let Some(local) = page {
+            self.local += rows;
+            gather::scan(top, batch, lut, scratch, local.rows());
         } else {
-            self.local += codes.len();
-            top.score(batch, lut, codes);
-        }
-    }
-    fn scan_owned(
-        &mut self,
-        top: &mut Candidates,
-        batch: Batch,
-        lut: &Lut,
-        page: PageLease,
-        bytes: core::ops::Range<usize>,
-    ) {
-        if self.dual {
             self.jobs += 1;
-            self.delegated += bytes.len() / 32;
-            worker::owned(batch, page, bytes);
-        } else {
-            top.score(batch, lut, page[bytes].as_chunks::<32>().0);
-        }
-    }
-    fn scan_shared(
-        &mut self,
-        top: &mut Candidates,
-        batch: Batch,
-        lut: &Lut,
-        codes: &'static [Code],
-    ) {
-        if self.dual && self.delegated <= self.local && worker::mapped(batch, codes) {
-            self.jobs += 1;
-            self.delegated += codes.len();
-        } else {
-            self.local += codes.len();
-            top.score(batch, lut, codes);
+            self.delegated += rows;
         }
     }
     fn finish_scan(&mut self, top: &mut Candidates) {
@@ -314,12 +283,20 @@ fn main() -> ! {
         length = length.checked_add(word(&page.0, 40 + i * 4)).unwrap();
     }
     assert!(!ptr.is_null() && length <= 0x1000000 - BASE && length + 2 * 1024 * 1024 < cap);
-    let ram_bytes = (cap - length - 2 * 1024 * 1024) & !1023;
+    // OMNITEN's header is not 16-byte aligned. Align the first mapped shard
+    // and the separate PSRAM sweep arena, not the container's first byte.
+    let pad = ptr.wrapping_add(DATA).align_offset(16);
+    let end = (length + pad).next_multiple_of(64);
+    let ram_bytes = cap
+        .checked_sub(end + 2 * 1024 * 1024)
+        .expect("aligned fixture exceeds PSRAM")
+        & !1023;
     println!("PSRAM={} source={} auto_ram={}", cap, length, ram_bytes);
     // SAFETY: exclusive PSRAM mapping, no allocator, initialized before borrowing.
-    unsafe { ptr.write_bytes(0, length + ram_bytes) };
-    let memory = unsafe { core::slice::from_raw_parts_mut(ptr, length + ram_bytes) };
-    let (source, arena) = memory.split_at_mut(length);
+    unsafe { ptr.write_bytes(0, end + ram_bytes) };
+    let memory = unsafe { core::slice::from_raw_parts_mut(ptr, end + ram_bytes) };
+    let (source, arena) = memory.split_at_mut(end);
+    let source = &mut source[pad..pad + length];
     for (i, chunk) in source.chunks_mut(4096).enumerate() {
         read(i * 4096, &mut page, chunk.len());
         chunk.copy_from_slice(&page.0[..chunk.len()]);

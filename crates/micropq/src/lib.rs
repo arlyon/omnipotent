@@ -117,6 +117,23 @@ pub enum Phase {
     Rerank,
 }
 
+/// One scoring contract for every storage path. Only a shared mapping or the
+/// final use of an owned page can be sent to another core without copying.
+pub enum Codes<'a> {
+    Borrowed(&'a [bundle::Code]),
+    Shared(&'static [bundle::Code]),
+    Owned(PageLease, core::ops::Range<usize>),
+}
+impl Codes<'_> {
+    pub fn rows(&self) -> &[bundle::Code] {
+        match self {
+            Self::Borrowed(rows) => rows,
+            Self::Shared(rows) => rows,
+            Self::Owned(page, range) => page[range.clone()].as_chunks::<32>().0,
+        }
+    }
+}
+
 /// Backends may specialize arithmetic and distribute whole pages. A worker
 /// owns its inputs until completion; reset must discard any abandoned query.
 pub trait Kernel {
@@ -124,40 +141,16 @@ pub trait Kernel {
     const SCAN_CHECK_PAGES: usize = 64 * 1024 / PAGE;
 
     fn start_scan(&mut self, _limit: usize) {}
-    fn scan(&mut self, top: &mut Candidates, batch: Batch, lut: &Lut, codes: &[bundle::Code]) {
-        top.score(batch, lut, codes);
-    }
-    /// Borrowed pages may reuse the workspace left by the most recent `prepare`.
-    /// The scratch borrow ends before the next book can replace its contents.
-    fn scan_prepared(
+    /// The scratch borrow from the current table ends before the next book.
+    fn scan(
         &mut self,
         top: &mut Candidates,
         batch: Batch,
         lut: &Lut,
         _scratch: &[[i32; 256]; 32],
-        codes: &[bundle::Code],
+        codes: Codes<'_>,
     ) {
-        self.scan(top, batch, lut, codes);
-    }
-    /// Only immutable, permanent mappings can be queued without a scoped join.
-    fn scan_shared(
-        &mut self,
-        top: &mut Candidates,
-        batch: Batch,
-        lut: &Lut,
-        codes: &'static [bundle::Code],
-    ) {
-        self.scan(top, batch, lut, codes);
-    }
-    fn scan_owned(
-        &mut self,
-        top: &mut Candidates,
-        batch: Batch,
-        lut: &Lut,
-        page: PageLease,
-        bytes: core::ops::Range<usize>,
-    ) {
-        self.scan(top, batch, lut, page[bytes].as_chunks::<32>().0);
+        top.score(batch, lut, codes.rows());
     }
     /// Join any dispatched work, including when a scan exits early.
     fn finish_scan(&mut self, _top: &mut Candidates) {}

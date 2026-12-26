@@ -108,7 +108,6 @@ pub(super) async fn compute(idx: &Index<'_>, work: &mut Work, budget: Budget, re
         let token = w.token();
         let q = Aligned(q);
         let mut pie = Pie::new(false);
-        pie.gather = true;
         // Use the buffered &mut R adapter: a Cursor by value advertises an
         // empty mapping that would take precedence over cached PQ codes.
         // A cache miss fails without accessing ROM flash after Wi-Fi starts.

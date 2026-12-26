@@ -356,7 +356,9 @@ pub async fn run(memory: &'static mut [u8]) {
         read(BASE, &mut head);
         Index::prefix_padding(
             arena,
-            omnipotent_format::bundle::Header::parse(&head).unwrap().clusters(),
+            omnipotent_format::bundle::Header::parse(&head)
+                .unwrap()
+                .clusters(),
         )
     } else {
         let offset = steady(arena);
@@ -414,7 +416,6 @@ pub async fn run(memory: &'static mut [u8]) {
         }
         for dual in [false, true] {
             let mut pie = Pie::new(dual);
-            pie.gather = !dual;
             let mut times = [0; CASES];
             let mut pq = 0;
             let mut misses = 0;

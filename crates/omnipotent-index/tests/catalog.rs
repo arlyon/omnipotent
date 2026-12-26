@@ -1,6 +1,6 @@
 use embassy_futures::block_on;
 use omnipotent_format::bundle::{Bundle, Header, inverse_norm};
-use omnipotent_index::{Budget, Cursor, Error, Index, Scalar, Work};
+use omnipotent_index::{Budget, Codes, Cursor, Error, Index, Scalar, Work};
 use zerocopy::IntoBytes;
 
 // Nine leaves exercise a partial last page. Varying codebooks and binary
@@ -104,7 +104,15 @@ fn mapped_cancellation_bounds_work_and_joins_the_scan() {
         joined: bool,
     }
     impl Kernel for Probe<'_> {
-        fn scan(&mut self, top: &mut Candidates, batch: Batch, lut: &Lut, codes: &[Code]) {
+        fn scan(
+            &mut self,
+            top: &mut Candidates,
+            batch: Batch,
+            lut: &Lut,
+            _: &[[i32; 256]; 32],
+            page: Codes<'_>,
+        ) {
+            let codes: &[Code] = page.rows();
             self.bytes.set(self.bytes.get() + size_of_val(codes));
             top.score(batch, lut, codes);
         }
@@ -261,7 +269,15 @@ fn partial_routing_matches_global_sort_across_cache_boundaries() {
 
     struct Trace(Vec<(u8, u8)>);
     impl Kernel for Trace {
-        fn scan(&mut self, top: &mut Candidates, batch: Batch, lut: &Lut, codes: &[Code]) {
+        fn scan(
+            &mut self,
+            top: &mut Candidates,
+            batch: Batch,
+            lut: &Lut,
+            _: &[[i32; 256]; 32],
+            page: Codes<'_>,
+        ) {
+            let codes: &[Code] = page.rows();
             self.0.extend(codes.iter().map(|code| (code[31], code[0])));
             top.score(batch, lut, codes);
         }
@@ -424,7 +440,15 @@ fn merging_alternate_pages_preserves_ties_across_slots_and_queries() {
             self.local.reset(limit);
             self.page = 0;
         }
-        fn scan(&mut self, top: &mut Candidates, batch: Batch, lut: &Lut, codes: &[Code]) {
+        fn scan(
+            &mut self,
+            top: &mut Candidates,
+            batch: Batch,
+            lut: &Lut,
+            _: &[[i32; 256]; 32],
+            page: Codes<'_>,
+        ) {
+            let codes: &[Code] = page.rows();
             let dst = if self.page.is_multiple_of(2) {
                 &mut self.local
             } else {
@@ -679,6 +703,70 @@ fn coalescing_skips_gaps_and_recycles_owned_pages_even_after_io_errors() {
         assert!(join.0);
         assert!(POOL.lock().unwrap().is_some());
         device[0].2 = false;
+
+        // The S31 needs the expanded LUT on every page, including the last
+        // slice of a coalesced read. Ownership must never bypass preparation.
+        #[derive(Default)]
+        struct Prepared {
+            borrowed: usize,
+            shared: usize,
+            owned: usize,
+        }
+        impl omnipotent_index::Kernel for Prepared {
+            fn prepare(
+                &mut self,
+                q: &omnipotent_format::bundle::Vector,
+                books: &mut omnipotent_index::Tiles,
+                lut: &mut omnipotent_format::bundle::Lut,
+                scratch: &mut [[i32; 256]; 32],
+            ) -> i32 {
+                let step = Scalar.prepare(q, books, lut, scratch);
+                for (row, src) in scratch.iter_mut().zip(lut) {
+                    *row = src.map(i32::from);
+                }
+                step
+            }
+            fn scan(
+                &mut self,
+                top: &mut omnipotent_index::Candidates,
+                batch: omnipotent_index::Batch,
+                lut: &omnipotent_format::bundle::Lut,
+                scratch: &[[i32; 256]; 32],
+                page: Codes<'_>,
+            ) {
+                for (row, src) in scratch.iter().zip(lut) {
+                    assert_eq!(*row, src.map(i32::from));
+                }
+                let count = page.rows().len();
+                match &page {
+                    Codes::Shared(_) => self.shared += count,
+                    Codes::Owned(..) => self.owned += count,
+                    Codes::Borrowed(_) => self.borrowed += count,
+                }
+                top.score(batch, lut, page.rows());
+            }
+        }
+        let mut prepared = Prepared::default();
+        let expected = index
+            .search(&mut mapped, &mut work, &mut Scalar, &q, ALL)
+            .await
+            .unwrap();
+        let shared = index
+            .search(&mut mapped, &mut work, &mut prepared, &q, ALL)
+            .await
+            .unwrap();
+        assert_eq!(expected.hits, shared.hits);
+        assert_eq!(prepared.shared as u64 * 32, shared.stats.pq_bytes);
+        let leased = index
+            .search(&mut device, &mut work, &mut prepared, &q, ALL)
+            .await
+            .unwrap();
+        assert_eq!(expected.hits, leased.hits);
+        assert!(prepared.owned > 0 && prepared.borrowed > 0);
+        assert_eq!(
+            (prepared.owned + prepared.borrowed) as u64 * 32,
+            leased.stats.pq_bytes
+        );
         for (lists, scan_bytes) in [(2, 1024), (9, 1337), (9, u64::MAX)] {
             let budget = Budget {
                 lists,
@@ -760,7 +848,15 @@ fn paged_scan_matches_selected_rows_and_full_vector_rerank() {
     }
     struct Trace(Vec<u32>);
     impl Kernel for Trace {
-        fn scan(&mut self, top: &mut Candidates, batch: Batch, lut: &Lut, codes: &[Code]) {
+        fn scan(
+            &mut self,
+            top: &mut Candidates,
+            batch: Batch,
+            lut: &Lut,
+            _: &[[i32; 256]; 32],
+            page: Codes<'_>,
+        ) {
+            let codes: &[Code] = page.rows();
             for code in codes {
                 self.0
                     .push(u32::from_le_bytes(code[..4].try_into().unwrap()));

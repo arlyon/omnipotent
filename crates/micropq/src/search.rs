@@ -614,30 +614,19 @@ impl Index<'_> {
                     &mut |batch, bytes, more| {
                         let kernel = &mut *scan.kernel;
                         let heap = &mut *scan.heap;
-                        if more {
+                        let codes = if more {
                             let data = window.as_ref().unwrap().as_ref();
-                            kernel.scan_prepared(
-                                heap,
-                                batch,
-                                lut,
-                                scratch,
-                                data[bytes].as_chunks::<32>().0,
-                            );
-                            return;
-                        }
-                        match window.take().unwrap() {
-                            Region::Shared(b) => {
-                                kernel.scan_shared(heap, batch, lut, b[bytes].as_chunks::<32>().0)
+                            Codes::Borrowed(data[bytes].as_chunks::<32>().0)
+                        } else {
+                            match window.take().unwrap() {
+                                Region::Shared(b) => Codes::Shared(b[bytes].as_chunks::<32>().0),
+                                Region::Owned(p, _) => Codes::Owned(p, bytes),
+                                Region::Borrowed(b) => {
+                                    Codes::Borrowed(b[bytes].as_chunks::<32>().0)
+                                }
                             }
-                            Region::Owned(p, _) => kernel.scan_owned(heap, batch, lut, p, bytes),
-                            Region::Borrowed(b) => kernel.scan_prepared(
-                                heap,
-                                batch,
-                                lut,
-                                scratch,
-                                b[bytes].as_chunks::<32>().0,
-                            ),
-                        }
+                        };
+                        kernel.scan(heap, batch, lut, scratch, codes);
                     },
                 );
                 stats.pq_bytes += u64::from(rows) * 32;

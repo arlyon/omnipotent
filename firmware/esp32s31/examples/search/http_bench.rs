@@ -114,7 +114,6 @@ pub(super) async fn compute(idx: &Index<'_>, work: &mut Work, meta: &[u8], budge
         let case = &meta[40 + job.seq * CASE_SIZE..][..CASE_SIZE];
         let q = Aligned(Vector::read_from_bytes(&case[..256]).unwrap());
         let mut pie = Pie::new(false);
-        pie.gather = true;
         pie.start = now();
         let mut io = [Flash {
             token: Some(token),

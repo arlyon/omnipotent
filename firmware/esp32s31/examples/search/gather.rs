@@ -39,10 +39,16 @@ struct Gather<'a>(&'a Expanded);
 
 impl Lookup for Gather<'_> {
     #[inline(always)]
-    fn sum(&self, lut: &Lut, code: &Code) -> i32 {
-        if code.as_ptr().align_offset(16) != 0 {
-            return Scalar.sum(lut, code);
-        }
+    fn sum(&self, _lut: &Lut, code: &Code) -> i32 {
+        // A packed shard can start at an arbitrary address. Realign just that
+        // row rather than silently switching an entire shard to scalar scoring.
+        let aligned;
+        let code = if code.as_ptr().align_offset(16) == 0 {
+            code
+        } else {
+            aligned = Aligned(*code);
+            &aligned.0
+        };
         let sum: i32;
         // SAFETY: the two code loads and three operand loads are aligned and
         // in bounds. Each LDXQ.32 reads one aligned word at index 0..8191.

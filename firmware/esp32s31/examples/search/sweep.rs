@@ -115,6 +115,10 @@ pub fn run(bundle: &[u8], arena: &'static mut [u8]) {
             (state >> 24) as i8
         })
     });
+    // As in a real query, prepare the lookup once, outside the timed scan.
+    let mut table = [[0; 256]; 32];
+    gather::expand(&lut, &mut table);
+    gather::check(&lut, &table, sample.as_chunks::<32>().0);
     let mut scratch = Aligned([0u8; PAGE]);
     let mut reference = Candidates::NEW;
     let mut top = Candidates::NEW;
@@ -159,31 +163,21 @@ pub fn run(bundle: &[u8], arena: &'static mut [u8]) {
                             let n = list.min(PAGE);
                             let src = &data[i * stride + j..][..n];
                             let batch = Batch::unscaled(((i * list + j) / 32) as u32);
-                            match mode {
-                                Mode::Mapped => {
-                                    pie.scan_shared(&mut top, batch, &lut, src.as_chunks::<32>().0)
-                                }
+                            // Vary ownership and transfer costs, never the scoring kernel.
+                            let codes = match mode {
+                                Mode::Mapped => Codes::Shared(src.as_chunks::<32>().0),
                                 Mode::Direct if dual && let Some(mut page) = worker::lease() => {
                                     page[..n].copy_from_slice(src);
                                     pie.copies += n;
-                                    pie.scan_owned(&mut top, batch, &lut, page, 0..n);
+                                    Codes::Owned(page, 0..n)
                                 }
-                                Mode::Direct => {
+                                Mode::Direct | Mode::Staged => {
                                     scratch.0[..n].copy_from_slice(src);
                                     pie.copies += n;
-                                    top.score(batch, &lut, scratch.0[..n].as_chunks::<32>().0);
+                                    Codes::Borrowed(scratch.0[..n].as_chunks::<32>().0)
                                 }
-                                Mode::Staged => {
-                                    scratch.0[..n].copy_from_slice(src);
-                                    pie.copies += n;
-                                    pie.scan(
-                                        &mut top,
-                                        batch,
-                                        &lut,
-                                        scratch.0[..n].as_chunks::<32>().0,
-                                    );
-                                }
-                            }
+                            };
+                            pie.scan(&mut top, batch, &lut, &table, codes);
                         }
                     }
                     pie.finish_scan(&mut top);

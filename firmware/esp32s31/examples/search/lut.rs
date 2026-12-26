@@ -15,10 +15,6 @@ pub fn simd(a: &Vector, b: &Vector) -> i32 {
     result
 }
 
-pub fn prepare(q: &Vector, tiles: &Tiles, lut: &mut Lut, scratch: &mut [[i32; 256]; 32]) -> i32 {
-    prepare_cancellable(q, tiles, lut, scratch, || false).unwrap()
-}
-
 pub fn prepare_cancellable(
     q: &Vector,
     tiles: &Tiles,

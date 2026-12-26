@@ -43,7 +43,6 @@ pub(super) async fn measure(
     {
         let q = Aligned(Vector::read_from_bytes(&case[..256]).unwrap());
         let mut pie = Pie::new(false);
-        pie.gather = true;
         let mut times = [0; 4];
         let mut phases = [0; 4];
         let mut latencies = [0; 4];

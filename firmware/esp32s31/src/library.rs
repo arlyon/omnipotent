@@ -232,6 +232,8 @@ pub async fn run(stack: Stack<'static>, flash: FLASH<'static>) -> Result<()> {
             static_cell::ConstStaticCell::new(Work::NEW);
         let mut cache = vec![0; 512 * 1024];
         let mut arena = vec![0; 2 * 1024 * 1024];
+        // This writable server runs on core 0 (no PIE). HighBank requires the
+        // PIE-capable core 1 to stay stopped, so the shared app uses Scalar.
         let handler = App::new(
             &device,
             Search::embedded(WORK.take(), &mut cache, &mut arena, || {

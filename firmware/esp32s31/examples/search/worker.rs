@@ -1,4 +1,6 @@
 //! FIFO ordering keeps each descriptor paired with the correct lookup table.
+//! Core 0 has no PIE. Delegation trades transfers and queueing for parallel
+//! scalar work; the PIE-capable core 1 always uses the prepared gather kernel.
 use embassy_futures::block_on;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use omnipotent_format::bundle::{Code, Lut};

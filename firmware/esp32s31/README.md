@@ -17,6 +17,10 @@ espflash flash --chip esp32s31 --monitor target/riscv32imafc-unknown-none-elf/re
 
 Run Cargo from this directory so it picks up the target and linker config. Select the board's serial port if prompted. Expect `Omnipotent S31: booted`, then `Wi-Fi disabled`. If flashing works but the boot log is missing, check the board's USB/serial console and reset it with the monitor open.
 
+## Search execution
+
+Use `catalog` for S31 search benchmarks. Core 1 always uses PIE gather for local scoring, including shared mappings, borrowed slices and owned pages. Dual-core measurements trade queue and copy costs for extra scalar throughput on core 0, which lacks PIE. The Wi-Fi search example keeps gather but cannot take exclusive control of cache preloading while the radio is active. The writable `flash-library` server runs on core 0 because high-bank flash writes require core 1 to remain stopped. Do not extrapolate a kernel scan rate to that server, storage bandwidth or full-query latency.
+
 ## Optional cross-core cancellation benchmark
 
 From `firmware/esp32s31`, build the `catalog` example for the [full-bundle flash fixture](../../verification/README.md#s31-full-bundle-flash-benchmark):
