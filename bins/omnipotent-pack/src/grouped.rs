@@ -5,7 +5,7 @@ use anyhow::{Result, ensure};
 use omnipotent_format::{
     DocumentId, Record,
     package::{MAX_ARTICLE_BYTES, PassageRef},
-    v3::{self, Layout},
+    v1::{self, Layout},
 };
 use std::io::{Read, Seek, SeekFrom};
 
@@ -18,7 +18,7 @@ impl<R: Read + Seek> Reader<R> {
     pub fn open(mut file: R) -> Result<Self> {
         let len = file.seek(SeekFrom::End(0))?;
         file.rewind()?;
-        let mut prefix = [0; v3::DIRECTORY_PREFIX_BYTES];
+        let mut prefix = [0; v1::DIRECTORY_PREFIX_BYTES];
         file.read_exact(&mut prefix)?;
         let layout = Layout::parse(&prefix, len)?;
         // The final boundary ties the advertised frame arena to the actual file length.
@@ -41,7 +41,7 @@ impl<R: Read + Seek> Reader<R> {
         self.file.read_exact(&mut buf)?;
         Ok(buf)
     }
-    pub fn group(&mut self, row: u32) -> Result<v3::Group> {
+    pub fn group(&mut self, row: u32) -> Result<v1::Group> {
         let raw = self.at(self.layout.group_offset(row)?)?;
         Ok(self.layout.group(&raw)?.0)
     }
@@ -55,7 +55,7 @@ impl<R: Read + Seek> Reader<R> {
         let (group, range) = self.layout.group(&raw)?;
         self.file.seek(SeekFrom::Start(range.start))?;
         for _ in 0..group.count {
-            let mut raw = [0; v3::ENTRY_BYTES];
+            let mut raw = [0; v1::ENTRY_BYTES];
             self.file.read_exact(&mut raw)?;
             visit(group.span(&raw)?)?;
         }

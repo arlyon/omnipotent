@@ -1,9 +1,9 @@
-//! Ordered, bounded OMNIBIN v3 export from immutable worker inputs.
+//! Ordered, bounded OMNIBIN v1 export from immutable worker inputs.
 use super::{Package, SAMPLE, fixed, normalize, reduce, scale_bits, train_samples};
 use crate::Stage;
 use anyhow::{Context, Result, ensure};
 use ndarray::{Array2, ArrayView1, ArrayViewMut1, linalg::general_mat_vec_mul};
-use omnipotent_format::{bundle, v3};
+use omnipotent_format::{bundle, v1};
 use reductive::pq::Pq;
 use std::{
     collections::HashSet,
@@ -184,7 +184,7 @@ impl Column {
         self.file.flush()?;
         let file = self.file.get_mut();
         let mut span_base = 0u32;
-        let mut groups = [0; v3::ENTRY_BYTES * 1024];
+        let mut groups = [0; v1::ENTRY_BYTES * 1024];
         for (cluster, ranges) in self.ranges.iter().enumerate() {
             for range in ranges {
                 file.seek(SeekFrom::Start(range.start))?;
@@ -193,7 +193,7 @@ impl Column {
                     while left > 0 {
                         let n = left.min(groups.len() as u64) as usize;
                         file.read_exact(&mut groups[..n])?;
-                        for group in groups[..n].as_chunks_mut::<{ v3::ENTRY_BYTES }>().0 {
+                        for group in groups[..n].as_chunks_mut::<{ v1::ENTRY_BYTES }>().0 {
                             let local = u32::from_le_bytes(group[4..8].try_into()?);
                             group[4..8].copy_from_slice(
                                 &span_base
@@ -271,7 +271,7 @@ impl Scratch {
             vectors.extend_from_slice(encoded.vector.as_bytes());
             norms.extend(bundle::inverse_norm(&encoded.vector).to_le_bytes());
             groups.extend(
-                v3::Group {
+                v1::Group {
                     document: omnipotent_format::DocumentId(row.doc),
                     first: self.spans[i],
                     count,
@@ -523,7 +523,7 @@ pub fn finalize_grouped_workers(inputs: &[PathBuf], output: &Path, threads: usiz
     {
         let mut out = BufWriter::with_capacity(1024 * 1024, file.as_file_mut());
         out.write_all(
-            &v3::Header {
+            &v1::Header {
                 spans,
                 dictionary_bytes: dictionary.len().try_into()?,
                 dictionary_sha256: omnipotent_sync::sha256(&dictionary),

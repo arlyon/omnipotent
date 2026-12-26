@@ -1,5 +1,5 @@
 //! Platform-independent catalogue wire contract and release policy.
-use crate::{Release, hex};
+use crate::Release;
 use alloc::string::String;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
@@ -163,12 +163,7 @@ pub fn advertised(
     model: &[u8; 8],
     reserved: &str,
 ) -> Available {
-    let compatible = release.id != reserved
-        && match release.format.as_str() {
-            "omnibin" => release.model_tag.as_deref() == Some(hex(model).as_str()),
-            "pmtiles-v3" | omnipotent_format::pmtiles::TERRARIUM => release.model_tag.is_none(),
-            _ => false,
-        };
+    let compatible = release.id != reserved && release.compatible(model);
     Available {
         publisher: publisher.into(),
         release: release.clone(),

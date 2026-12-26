@@ -94,6 +94,7 @@ fn firmware_does_not_install_superseded_text_layouts() {
         sha256: hex(&[0; 32]),
         format: "omnibin-v2".into(),
         model_tag: Some(hex(&model)),
+        summary: None,
     };
     let mut card = Card {
         free: release.bytes,
@@ -123,19 +124,27 @@ fn embedded_http_to_pointer() {
     object[56] = 132;
     object[64] = 124;
     object[97..102].copy_from_slice(&[1, 1, 1, 0, 1]);
-    let index = Index {
+    let mut wrapped =
+        omnipotent_format::pmtiles::wrap("map", &object, object.len() as u64, false).unwrap();
+    wrapped.extend(object);
+    let object = wrapped;
+    let size = object.len();
+    let mut index = Index {
         version: 1,
         publisher: hex(&pin),
         sequence: 1,
         collections: vec![Release {
             id: sub.id.clone(),
             generation: 1,
-            bytes: 256,
+            bytes: size as u64,
             sha256: hex(&sha256(&object)),
             format: "pmtiles-v3".into(),
             model_tag: None,
+            summary: omnipotent_sync::CollectionSummary::from_page("map", &object).unwrap(),
         }],
     };
+    assert_eq!(index.message(), Err(Error::Unsupported));
+    index.collections[0].format = "omnibin".into();
     let signature = hex(&key.sign(&index.message().unwrap()).to_bytes());
     let body = serde_json::to_vec(&SignedIndex { index, signature }).unwrap();
     let mut reply = format!(
@@ -204,16 +213,19 @@ fn embedded_http_to_pointer() {
         (result, String::from_utf8(sent).unwrap())
     };
     assert_eq!(attempt(&mut card, b""), (Err(Error::Space), String::new()));
-    card.free = 512;
-    let mut partial = b"HTTP/1.1 200 OK\r\nContent-Length: 256\r\n\r\n".to_vec();
+    card.free = size as u64;
+    let mut partial = format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n").into_bytes();
     partial.extend(&object[..100]);
     assert_eq!(attempt(&mut card, &partial).0, Err(Error::Interrupted));
     assert_eq!(card.part.len(), 100);
     assert_eq!(attempt(&mut card, &partial).0, Err(Error::Invalid));
     assert_eq!(card.slots, [[0; SLOT]; 2]);
-    let mut rest =
-        b"HTTP/1.1 206 Partial\r\nContent-Length: 156\r\nContent-Range: bytes 100-255/256\r\n\r\n"
-            .to_vec();
+    let mut rest = format!(
+        "HTTP/1.1 206 Partial\r\nContent-Length: {}\r\nContent-Range: bytes 100-{}/{size}\r\n\r\n",
+        size - 100,
+        size - 1
+    )
+    .into_bytes();
     rest.extend(&object[100..]);
     let (result, request) = attempt(&mut card, &rest);
     assert_eq!(result, Ok(true));
@@ -225,4 +237,33 @@ fn embedded_http_to_pointer() {
         sha256(&object)
     );
     assert_eq!(attempt(&mut card, b""), (Ok(false), String::new()));
+
+    // Even a valid publisher signature cannot substitute different catalogue
+    // metadata for the manifest in a verified object.
+    let mut wrong = index.into_index();
+    wrong.collections[0].summary.as_mut().unwrap().title = "Other".into();
+    let signature = hex(&key.sign(&wrong.message().unwrap()).to_bytes());
+    let signed = SignedIndex {
+        index: wrong,
+        signature,
+    };
+    let wrong = SignedIndex::verify(&serde_json::to_vec(&signed).unwrap(), &pin).unwrap();
+    let mut fresh = Card {
+        free: size as u64,
+        part: object,
+        object: vec![],
+        slots: [[0; SLOT]; 2],
+    };
+    let mut sent = vec![];
+    let result = block_on(install(
+        &mut fresh,
+        &mut lan(&[], &mut sent, 256),
+        &sub,
+        &wrong,
+        &[0; 8],
+        &mut [0; 128],
+    ));
+    assert_eq!(result, Err(Error::Conflict));
+    assert!(fresh.part.is_empty() && fresh.object.is_empty());
+    assert_eq!(fresh.slots, [[0; SLOT]; 2]);
 }

@@ -1,6 +1,10 @@
 //! Static release publisher and host adapter for the same sync transaction as firmware.
 use anyhow::{Context, Result, bail, ensure};
-use omnipotent_format::{DocumentId, bundle, pmtiles, v3};
+use omnipotent_format::{
+    Collection, DocumentId, bundle,
+    package::{MAX_RECORD_BYTES, ResourceKind},
+    pmtiles, stations, v1,
+};
 use omnipotent_sync::{
     self as sync, Error, Hash, Index, MAX_INDEX, Release, SLOT, SignedIndex, Store, Watch, decode,
     hex,
@@ -89,7 +93,7 @@ fn lock(dir: &Path) -> Result<File> {
     f.try_lock().context("another writer is active")?;
     Ok(f)
 }
-fn hash_copy(input: &mut File, mut output: impl Write) -> Result<String> {
+fn hash_copy(input: &mut impl Read, mut output: impl Write) -> Result<String> {
     let mut hash = digest::Context::new(&digest::SHA256);
     let mut buf = vec![0; 128 * 1024];
     loop {
@@ -124,36 +128,71 @@ fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> 
         }
     };
     let mut temp = NamedTempFile::new_in(root)?;
-    let sha256 = hash_copy(&mut File::open(input)?, &mut temp)?;
+    let mut source = File::open(input)?;
+    let mut head = [0; 127];
+    source.read_exact(&mut head)?;
+    source.rewind()?;
+    let wrap = if terrarium || head.starts_with(b"PMTiles") {
+        pmtiles::wrap(&id, &head, source.metadata()?.len(), terrarium)?
+    } else {
+        Vec::new()
+    };
+    let sha256 = hash_copy(&mut wrap.as_slice().chain(source), &mut temp)?;
     let bytes = temp.as_file().metadata()?.len();
     temp.rewind()?;
-    let mut head = [0; 127];
-    temp.read_exact(&mut head)?;
-    let (format, model_tag) = if terrarium || head.starts_with(b"PMTiles") {
-        let format = if terrarium {
-            pmtiles::TERRARIUM
-        } else {
-            "pmtiles-v3"
-        };
-        pmtiles::Header::parse_format(&head, bytes, format)?;
-        (format, None)
-    } else if head.starts_with(&v3::MAGIC) {
-        temp.seek(SeekFrom::Start(v3::HEADER_BYTES as u64))?;
-        temp.read_exact(&mut head)?;
-        let header = bundle::Header::parse(&head)?;
-        let mut reader = crate::grouped::Reader::open(temp.as_file_mut())?;
-        let rows = reader.layout.rows();
-        let documents = reader.layout.articles();
-        ensure!(rows > 0 && documents > 0, "empty grouped bundle");
-        for row in [0, rows - 1] {
-            reader.group(row)?;
+    let mut prefix = vec![0; v1::HEADER_BYTES];
+    temp.read_exact(&mut prefix)?;
+    let summary = sync::CollectionSummary::from_page(&id, &prefix)
+        .context("invalid collection manifest or mismatched collection id")?;
+    prefix.resize(Collection::prefix_bytes(&prefix, bytes)?, 0);
+    temp.read_exact(&mut prefix[v1::HEADER_BYTES..])?;
+    let model_tag = match Collection::parse(&prefix, bytes)? {
+        Collection::Resources(directory) => {
+            directory.validate()?;
+            for i in 0..directory.count() {
+                let item = directory.item(i)?;
+                let length = item.range.end - item.range.start;
+                temp.seek(SeekFrom::Start(item.range.start))?;
+                match item.kind {
+                    ResourceKind::Map => {
+                        let encoding =
+                            pmtiles::encoding(item.media_type).context("unknown map encoding")?;
+                        ensure!(length >= 127, "short map");
+                        temp.read_exact(&mut head)?;
+                        pmtiles::Header::parse_format(&head, length, encoding)?;
+                    }
+                    ResourceKind::TideStations | ResourceKind::Article => {
+                        ensure!(length <= MAX_RECORD_BYTES as u64, "oversize record");
+                        let mut raw = vec![0; length as usize];
+                        temp.read_exact(&mut raw)?;
+                        if item.kind == ResourceKind::TideStations {
+                            stations::Stations::parse(&raw)?;
+                        } else {
+                            ensure!(
+                                omnipotent_format::Record::parse(&raw)?.resource_id()? == item.id,
+                                "article identity mismatch"
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
         }
-        for id in [0, documents - 1] {
-            reader.article(DocumentId(id))?;
+        Collection::ArticleSearch(_) => {
+            let header = bundle::Header::parse(&prefix[v1::HEADER_BYTES..])?;
+            let mut reader = crate::grouped::Reader::open(temp.as_file_mut())?;
+            let rows = reader.layout.rows();
+            let documents = reader.layout.articles();
+            ensure!(rows > 0 && documents > 0, "empty grouped bundle");
+            for row in [0, rows - 1] {
+                reader.group(row)?;
+            }
+            for id in [0, documents - 1] {
+                reader.article(DocumentId(id))?;
+            }
+            Some(hex(&header.model_tag()))
         }
-        ("omnibin", Some(hex(&header.model_tag())))
-    } else {
-        bail!("expected an OMNIBIN collection or a native PMTiles archive");
     };
     let old = index.collections.iter().find(|v| v.id == id);
     let generation = old
@@ -163,8 +202,9 @@ fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> 
     let unchanged = old.is_some_and(|r| r.sha256 == sha256);
     let r = Release {
         id: id.clone(),
-        format: format.into(),
+        format: "omnibin".into(),
         model_tag,
+        summary,
         generation,
         bytes,
         sha256,

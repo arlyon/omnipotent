@@ -1,6 +1,6 @@
 use omnipotent_format::{
-    Article, Collection, LocalId, Provenance, ResourceId, ResourceKey, Revision, RevisionId,
-    SourceId,
+    Article, Collection, LocalId, Manifest, Provenance, ResourceId, ResourceKey, Revision,
+    RevisionId, SourceId,
     geo::Point,
     package::{ARTICLE_MEDIA_TYPE, ObjectRef, Resource, ResourceKind, TIDE_STATIONS_MEDIA_TYPE},
     record, resources,
@@ -31,6 +31,92 @@ fn resource(key: &str, kind: ResourceKind, media: &str, length: u64) -> Resource
             extra: Default::default(),
         },
     }
+}
+
+#[test]
+fn first_page_manifest_preserves_native_payload_and_provenance() {
+    let native = resource("model", ResourceKind::Data, "application/octet-stream", 3);
+    let mut file = resources::encode_directory(core::slice::from_ref(&native)).unwrap();
+    file.extend([1, 2, 3]);
+    let original = file.clone();
+    assert_eq!(Manifest::read(&file).unwrap(), None);
+    let mut manifest = Manifest {
+        id: "example-model".into(),
+        title: "Modèle".into(),
+        kind: "custom-model".into(),
+        description: Some("An offline model".into()),
+        creator: Some("Example".into()),
+        provenance: native.provenance.clone(),
+        tags: vec!["local".into(), "local".into()],
+    };
+    manifest.provenance.extra.insert(
+        LocalId::new("params").unwrap(),
+        omnipotent_format::OpaqueData {
+            media_type: "application/octet-stream".into(),
+            bytes: vec![0, 255],
+        },
+    );
+    manifest.write(&mut file).unwrap();
+    assert_eq!(&file[..64], &original[..64]);
+    assert_eq!(&file[4096..], &original[4096..]);
+    assert_eq!(
+        Manifest::read(&file[..4096]).unwrap(),
+        Some(manifest.clone())
+    );
+    resources::validate(&file).unwrap();
+    manifest.description = None;
+    manifest.write(&mut file).unwrap();
+    let mut clean = original;
+    manifest.write(&mut clean).unwrap();
+    assert_eq!(file, clean);
+
+    let len = u32::from_le_bytes(file[64..68].try_into().unwrap()) as usize;
+    file[68 + len] = 1;
+    assert!(Manifest::read(&file).is_err());
+    file[68 + len] = 0;
+    // The last root reference (tags) must not point into the resource directory.
+    file[68 + len - 8..68 + len - 4].copy_from_slice(&4096u32.to_le_bytes());
+    assert!(Manifest::read(&file).is_err());
+    assert!(resources::validate(&file).is_err());
+}
+
+#[test]
+fn manifest_bounds_and_failed_writes_are_atomic() {
+    use omnipotent_format::v1::{Header, MAX_MANIFEST_BYTES};
+    let mut page = Header {
+        spans: 1,
+        dictionary_bytes: 1,
+        dictionary_sha256: [0; 32],
+    }
+    .encode();
+    let mut m = Manifest {
+        id: "wiki".into(),
+        title: "Wikipedia".into(),
+        kind: "encyclopedia".into(),
+        description: Some(String::new()),
+        creator: None,
+        provenance: Provenance::default(),
+        tags: vec![],
+    };
+    m.write(&mut page).unwrap();
+    let used = u32::from_le_bytes(page[64..68].try_into().unwrap()) as usize;
+    m.description = Some("a".repeat(MAX_MANIFEST_BYTES - used));
+    m.write(&mut page).unwrap();
+    assert_eq!(Manifest::read(&page).unwrap().as_ref(), Some(&m));
+    assert_eq!(Header::parse(&page).unwrap().spans, 1);
+    let full = page;
+    m.description.as_mut().unwrap().push('!');
+    assert!(m.write(&mut page).is_err());
+    m.description = None;
+    m.tags = vec!["a".repeat(1024); 32];
+    assert!(m.write(&mut page).is_err());
+    m.tags.clear();
+    m.id = "../bad".into();
+    assert!(m.write(&mut page).is_err());
+    assert_eq!(page, full);
+    assert!(Manifest::read(&page[..4095]).is_err());
+    page[64..68].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(Manifest::read(&page).is_err());
 }
 
 fn station_table() -> Vec<u8> {
@@ -74,7 +160,7 @@ fn two_stations_are_one_resource_without_a_search_index() {
         &((prefix + table.len()) as u64).to_le_bytes()
     );
     assert!(file[64..4096].iter().all(|&b| b == 0));
-    assert!(omnipotent_format::v3::Header::parse(&file).is_err());
+    assert!(omnipotent_format::v1::Header::parse(&file).is_err());
     file.extend(&table);
     resources::validate(&file).unwrap();
     let total = file.len() as u64;

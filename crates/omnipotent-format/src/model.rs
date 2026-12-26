@@ -220,7 +220,28 @@ pub struct OpaqueData {
     pub bytes: Vec<u8>,
 }
 
+/// A collection's immutable catalogue description, independent of its distributor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub kind: String,
+    pub creator: Option<String>,
+    pub provenance: Provenance,
+    pub tags: Vec<String>,
+}
+
+pub fn valid_collection_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id.as_bytes()[0].is_ascii_lowercase()
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Provenance {

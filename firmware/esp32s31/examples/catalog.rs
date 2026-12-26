@@ -257,7 +257,7 @@ fn main() -> ! {
     let mut page = Aligned([0; 4096]);
     read(0, &mut page, HEADER);
     #[cfg(feature = "article-bench")]
-    if page.0.starts_with(&omnipotent_format::v3::MAGIC) {
+    if page.0.starts_with(&omnipotent_format::v1::MAGIC) {
         let bytes = article::arena_bytes();
         assert!(!ptr.is_null() && bytes <= cap);
         // SAFETY: before starting the other core, exclusively initialize and
@@ -268,7 +268,7 @@ fn main() -> ! {
         };
         article::run(arena);
     }
-    if &page.0[..8] == b"OMNIBIN\x02" {
+    if &page.0[..8] == b"OMNIPQ8\0" {
         assert!(!ptr.is_null() && cap >= 32 * 1024 * 1024);
         // SAFETY: the PSRAM mapping is exclusive for the lifetime of this
         // benchmark. Initialize it before forming a mutable slice.

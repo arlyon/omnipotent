@@ -14,7 +14,7 @@ use omnipotent_decoder::{Decoder, Error as DecodeError};
 use omnipotent_format::{
     ArticleLocator, ArticleTarget, DocumentId, LinkTarget, Record,
     bundle::{Header, Vector},
-    v3,
+    v1,
 };
 use omnipotent_index::{Budget, Index, Scalar, Work};
 #[cfg(test)]
@@ -40,12 +40,21 @@ impl<R: ReadAt> Mount<R> {
         }
         self.source.read_at(at, buf)
     }
+    pub(crate) fn resource_prefix(&self) -> Result<Option<Vec<u8>>> {
+        let bytes = crate::prefix(self.bytes, |at, buf| self.read(at, buf))?;
+        match omnipotent_format::Collection::parse(&bytes, self.bytes)
+            .map_err(|_| Error::Integrity)?
+        {
+            omnipotent_format::Collection::Resources(_) => Ok(Some(bytes)),
+            omnipotent_format::Collection::ArticleSearch(_) => Ok(None),
+        }
+    }
     fn decode_read(&self, at: u64, buf: &mut [u8]) -> core::result::Result<(), DecodeError> {
         self.read(at, buf).map_err(|_| DecodeError::Io)
     }
     fn decoder<'a>(&self, arena: &'a mut [u8], model: &[u8; 8]) -> Result<Decoder<'a>> {
         let mut header = [0; 32];
-        self.read(v3::HEADER_BYTES as u64, &mut header)?;
+        self.read(v1::HEADER_BYTES as u64, &mut header)?;
         if Header::parse(&header)
             .map_err(|_| Error::Invalid)?
             .model_tag()
@@ -77,7 +86,7 @@ impl<R: ReadAt> Read for Cursor<'_, R> {
     async fn read(&mut self, buf: &mut [u8]) -> core::result::Result<usize, ErrorKind> {
         let n = (self.length - self.position).min(buf.len() as u64) as usize;
         self.mount
-            .read(v3::HEADER_BYTES as u64 + self.position, &mut buf[..n])
+            .read(v1::HEADER_BYTES as u64 + self.position, &mut buf[..n])
             .map_err(|_| ErrorKind::Other)?;
         self.position += n as u64;
         Ok(n)
@@ -211,42 +220,6 @@ fn checked_vector(q: SearchQuery) -> Result<Vector> {
     Ok(v)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn match_titles_only_within_their_source() {
-        let mut titles = Titles::default();
-        titles.insert("wikipedia:en", "France", 0);
-        titles.insert("wikibooks:en", "France", 2);
-        assert_eq!(titles.resolve("wikipedia:en", "France"), Some(0));
-        assert_eq!(titles.resolve("wikipedia:de", "France"), None);
-        titles.insert("wikipedia:en", "France", 1);
-        assert_eq!(titles.resolve("wikipedia:en", "France"), None);
-        assert_eq!(titles.resolve("wikibooks:en", "France"), Some(2));
-    }
-
-    #[test]
-    fn vector_only_query() {
-        for (length, value) in [(256, 0), (255, 1), (256, -128), (257, 1)] {
-            assert!(
-                vector(
-                    &serde_json::to_vec(&json!({"embedding":alloc::vec![value;length]})).unwrap()
-                )
-                .is_err()
-            );
-        }
-        let mut body = json!({"embedding":alloc::vec![1;256]});
-        assert_eq!(
-            vector(&serde_json::to_vec(&body).unwrap()).unwrap(),
-            [1; 256]
-        );
-        body["query"] = json!("not transmitted");
-        assert!(vector(&serde_json::to_vec(&body).unwrap()).is_err());
-    }
-}
-
 pub struct App<'a, B> {
     pub backend: B,
     scratch: Search<'a>,
@@ -276,10 +249,10 @@ impl<'a, B: Backend> App<'a, B> {
     pub fn usage(&mut self) -> Result<crate::api::LibraryUsage> {
         let mut bundles = Vec::new();
         for mount in self.backend.mounts("omnibin")? {
-            let n = mount.bytes.min(v3::DIRECTORY_PREFIX_BYTES as u64) as usize;
+            let n = mount.bytes.min(v1::DIRECTORY_PREFIX_BYTES as u64) as usize;
             let prefix = self.scratch.arena.get_mut(..n).ok_or(Error::Space)?;
             mount.read(0, prefix)?;
-            let Ok((layout, sections)) = v3::Layout::inspect(prefix, mount.bytes) else {
+            let Ok((layout, sections)) = v1::Layout::inspect(prefix, mount.bytes) else {
                 continue;
             };
             bundles.push(crate::api::BundleUsage {
@@ -304,6 +277,9 @@ impl<'a, B: Backend> App<'a, B> {
         let start = (s.clock)();
         let mut hits = Vec::new();
         for m in self.backend.mounts("omnibin")? {
+            if m.resource_prefix()?.is_some() {
+                continue;
+            }
             let mut decoder = m.decoder(s.arena, &self.backend.model())?;
             let region = decoder.layout().search();
             let length = region.end - region.start;
@@ -333,7 +309,7 @@ impl<'a, B: Backend> App<'a, B> {
             let mut seen = Vec::new();
             for hit in result.hits {
                 let layout = decoder.layout();
-                let mut buf = [0; v3::ENTRY_BYTES];
+                let mut buf = [0; v1::ENTRY_BYTES];
                 m.read(
                     layout.group_offset(hit.row).map_err(|_| Error::Invalid)?,
                     &mut buf,
@@ -387,6 +363,9 @@ impl<'a, B: Backend> App<'a, B> {
         else {
             return Ok(None);
         };
+        if m.resource_prefix()?.is_some() {
+            return Ok(None);
+        }
         let mut decoder = m.decoder(self.scratch.arena, &self.backend.model())?;
         if document.0 >= decoder.articles() {
             return Ok(None);
@@ -437,5 +416,60 @@ impl<'a, B: Backend> App<'a, B> {
             links,
             extra,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_maps_are_not_mountable_as_collections() {
+        struct Raw;
+        impl ReadAt for Raw {
+            fn read_at(&self, at: u64, dst: &mut [u8]) -> Result<()> {
+                assert_eq!(at, 0);
+                dst[..8].copy_from_slice(b"PMTiles\x03");
+                Ok(())
+            }
+        }
+        let m = Mount {
+            id: "map".into(),
+            generation: 1,
+            bytes: 8192,
+            source: Raw,
+        };
+        assert_eq!(m.resource_prefix(), Err(Error::Unsupported));
+    }
+
+    #[test]
+    fn match_titles_only_within_their_source() {
+        let mut titles = Titles::default();
+        titles.insert("wikipedia:en", "France", 0);
+        titles.insert("wikibooks:en", "France", 2);
+        assert_eq!(titles.resolve("wikipedia:en", "France"), Some(0));
+        assert_eq!(titles.resolve("wikipedia:de", "France"), None);
+        titles.insert("wikipedia:en", "France", 1);
+        assert_eq!(titles.resolve("wikipedia:en", "France"), None);
+        assert_eq!(titles.resolve("wikibooks:en", "France"), Some(2));
+    }
+
+    #[test]
+    fn vector_only_query() {
+        for (length, value) in [(256, 0), (255, 1), (256, -128), (257, 1)] {
+            assert!(
+                vector(
+                    &serde_json::to_vec(&json!({"embedding":alloc::vec![value;length]})).unwrap()
+                )
+                .is_err()
+            );
+        }
+        let mut body = json!({"embedding":alloc::vec![1;256]});
+        assert_eq!(
+            vector(&serde_json::to_vec(&body).unwrap()).unwrap(),
+            [1; 256]
+        );
+        body["query"] = json!("not transmitted");
+        assert!(vector(&serde_json::to_vec(&body).unwrap()).is_err());
     }
 }

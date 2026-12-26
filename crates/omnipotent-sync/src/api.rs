@@ -31,7 +31,7 @@ pub struct BundleUsage {
     pub bytes: u64,
     pub articles: u32,
     pub rows: u32,
-    pub sections: omnipotent_format::v3::SectionBytes,
+    pub sections: omnipotent_format::v1::SectionBytes,
 }
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Serialize)]

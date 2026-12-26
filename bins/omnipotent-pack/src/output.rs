@@ -10,7 +10,7 @@ use omnipotent_format::{
         CODEWORDS, Code, DIMENSIONS, Header, SUB_DIM, SUBVECTORS, Vector, inverse_norm, quantize,
     },
     package::PassageRef,
-    v3,
+    v1,
 };
 use rand::{SeedableRng, rngs::StdRng, seq::index};
 use reductive::{
@@ -197,7 +197,7 @@ fn scale_bits(values: impl Iterator<Item = f32>) -> u8 {
 // same wire traversal, without retaining every full vector or article in RAM.
 enum Reference {
     Single(PassageRef),
-    Group(v3::Group),
+    Group(v1::Group),
 }
 
 struct Source<V, P, A> {
@@ -353,7 +353,7 @@ pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
             .meta
             .get("dictionary")?
             .context("missing dictionary")?;
-        let header = v3::Header {
+        let header = v1::Header {
             spans,
             dictionary_bytes: u32::try_from(dict.len())?,
             dictionary_sha256: ring::digest::digest(&ring::digest::SHA256, &dict)
@@ -426,7 +426,7 @@ pub(super) fn write(worker: &Package, output: &Path) -> Result<()> {
                         )?
                         .resource();
                         let count = u32::try_from(reference.len() / 16)?;
-                        let group = v3::Group {
+                        let group = v1::Group {
                             document,
                             first,
                             count,

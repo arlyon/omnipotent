@@ -68,7 +68,7 @@ enum Command {
         /// Store only the first N FP32 dimensions in the worker (256–768; default: 768).
         #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(256..=768))]
         truncate: Option<u16>,
-        /// Opt in to grouped Hybrid 128 v3 workers with a trained Zstd dictionary.
+        /// Build a grouped Hybrid 128 worker for OMNIBIN v1 using a trained Zstd dictionary.
         #[arg(long)]
         hybrid_dictionary: Option<PathBuf>,
         /// Stop after durable CPU preparation; resume with `embed`.
@@ -96,9 +96,9 @@ enum Command {
         #[arg(long)]
         output: PathBuf,
     },
-    /// Build, verify or benchmark a combined routing cache from ordered v2 bundles.
+    /// Build, verify or benchmark a combined routing cache from ordered OMNIBIN v1 or OMNIPQ8 inputs.
     Index(index::Options),
-    /// Regroup a v2 bundle into independent two-level benchmark shards.
+    /// Regroup a standalone OMNIPQ8 bundle into independent two-level benchmark shards.
     Shard {
         #[arg(long)]
         input: PathBuf,

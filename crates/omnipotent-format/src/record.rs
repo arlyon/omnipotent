@@ -11,6 +11,7 @@ use core::{cell::Cell as BudgetCell, fmt, mem::size_of, num::NonZeroU32};
 use zerocopy::{
     FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned, byteorder::little_endian::U32,
 };
+pub(crate) mod manifest;
 pub mod resources;
 #[path = "record/schema.rs"]
 mod schema;

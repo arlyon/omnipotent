@@ -69,7 +69,7 @@ there is no deduplication policy or general asset installation pipeline.
 
 Finalisation is independent of sources, token rows and model files. `reductive`
 trains IVF centroids and PQ codebooks from a bounded sample of 256d Matryoshka
-prefixes, L2-normalised **after** truncation. OMNIBIN v2 stores INT8 centroids
+prefixes, L2-normalised **after** truncation. The OMNIPQ8 search prefix stores INT8 centroids
 and residual codebooks with separate binary scales. Each passage has a 32-byte
 PQ code, a 256d INT8 vector and a Q30 reciprocal norm. Search accepts a nonzero
 256d INT8 query, builds an INT8 lookup table and reranks candidates with integer

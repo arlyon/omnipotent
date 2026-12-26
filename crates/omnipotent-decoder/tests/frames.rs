@@ -1,6 +1,6 @@
 use omnipotent_decoder::{Decoder, Error};
 use omnipotent_format::{
-    Article, DocumentId, Provenance, ResourceId, ResourceKey, SourceId, Text, bundle, record, v3,
+    Article, DocumentId, Provenance, ResourceId, ResourceKey, SourceId, Text, bundle, record, v1,
 };
 use sha2::{Digest, Sha256};
 use zstd::bulk::Compressor;
@@ -19,7 +19,7 @@ fn fixture() -> Fixture {
     let dictionary = zstd::dict::from_samples(&samples, 1024).unwrap();
     let mut enc = Compressor::with_dictionary(15, &dictionary).unwrap();
     enc.include_checksum(true).unwrap();
-    let header = v3::Header {
+    let header = v1::Header {
         spans: 0,
         dictionary_bytes: dictionary.len() as u32,
         dictionary_sha256: Sha256::digest(&dictionary).into(),
@@ -33,7 +33,7 @@ fn fixture() -> Fixture {
     head[24..28].copy_from_slice(b"PQ8I");
     head[28..31].copy_from_slice(&[7, 8, 8]);
     file.extend(head);
-    file.resize(v3::HEADER_BYTES + h.directory_len() + 65536, 0);
+    file.resize(v1::HEADER_BYTES + h.directory_len() + 65536, 0);
     let mut records = Vec::new();
     let mut frames = Vec::new();
     for i in 0..2 {

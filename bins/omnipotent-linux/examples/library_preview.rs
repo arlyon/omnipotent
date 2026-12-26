@@ -1,7 +1,7 @@
 //! Linux adapters for the shared OMNIBIN library. Registry mode requires no fixture.
 use anyhow::{Result, ensure};
 use omnipotent_embed::{MODEL, MODEL_REVISION};
-use omnipotent_format::{bundle, v3};
+use omnipotent_format::{bundle, v1};
 use omnipotent_index::{Budget, Work};
 use omnipotent_pack::registry::desktop::Desktop;
 use omnipotent_sync::{
@@ -266,11 +266,11 @@ async fn main() -> Result<()> {
     } else {
         let file = Arc::new(File::open(&args[0])?);
         let bytes = file.metadata()?.len();
-        let mut prefix = [0; v3::DIRECTORY_PREFIX_BYTES];
+        let mut prefix = [0; v1::DIRECTORY_PREFIX_BYTES];
         file.read_exact_at(&mut prefix, 0)?;
-        let articles = v3::Layout::parse(&prefix, bytes)?.articles();
+        let articles = v1::Layout::parse(&prefix, bytes)?.articles();
         ensure!(
-            bundle::Header::parse(&prefix[v3::HEADER_BYTES..])?.model_tag() == model,
+            bundle::Header::parse(&prefix[v1::HEADER_BYTES..])?.model_tag() == model,
             "preview and query model disagree"
         );
         Some(Local {

@@ -89,13 +89,22 @@ impl Net {
             bytes[130] = webp.len() as u8;
             bytes[132..132 + webp.len()].copy_from_slice(webp);
         }
+        let terrain = format == omnipotent_format::pmtiles::TERRARIUM;
+        let mut declared = bytes[..127].to_vec();
+        declared[99] = if terrain { 4 } else { 1 };
+        let mut wrapped =
+            omnipotent_format::pmtiles::wrap("world", &declared, size as u64, terrain).unwrap();
+        wrapped.extend(bytes);
+        let bytes = wrapped;
+        let size = bytes.len();
         let release = Release {
             id: "world".into(),
             generation,
             bytes: size as u64,
             sha256: hex(&sha256(&bytes)),
-            format: format.into(),
+            format: "omnibin".into(),
             model_tag: None,
+            summary: omnipotent_sync::CollectionSummary::from_page("world", &bytes).unwrap(),
         };
         let index = Index {
             version: 1,
@@ -241,7 +250,8 @@ fn terrain_is_explicit_and_mismatched_tile_kinds_never_activate() {
     let split = bytes.windows(4).position(|s| s == b"\r\n\r\n").unwrap() + 4;
     let headers = std::str::from_utf8(&bytes[..split]).unwrap().to_lowercase();
     assert!(headers.contains("image/webp") && !headers.contains("content-encoding"));
-    assert_eq!(&bytes[split..], &net.object[132..184]);
+    let map = net.object.len() - 4096;
+    assert_eq!(&bytes[split..], &net.object[map + 132..map + 184]);
     for (generation, format, kind) in [(2, TERRARIUM, 1), (3, "pmtiles-v3", 4)] {
         let mut bad = Net::archive(generation, 4096, format, kind);
         refresh(&device, &mut bad);
@@ -510,10 +520,14 @@ fn managed_pause_reboot_resume_and_cancel_protect_the_installed_release() {
     let mut next = Net::new(2, 100_001);
     refresh(&d, &mut next);
     let state = http(&d, "GET /library", Value::Null, 200);
-    assert_eq!(state["available"][0]["required"], 25 * SECTOR);
+    assert_eq!(
+        state["available"][0]["required"],
+        next.object.len().div_ceil(SECTOR) * SECTOR
+    );
     assert_eq!(state["busy"], "world");
     // Poll real worker futures between network reads and during verification.
     let interrupt = |device: &Device<Nor>, net: &mut Net, phase: &str, action: &str| {
+        let expected = net.object.len();
         let mut job = std::pin::pin!(device.work(net));
         let mut cx = Context::from_waker(Waker::noop());
         loop {
@@ -521,7 +535,7 @@ fn managed_pause_reboot_resume_and_cancel_protect_the_installed_release() {
             let state = http(device, "GET /library", Value::Null, 200);
             let t = &state["transfer"];
             assert_eq!(state["installed"][0]["release"]["generation"], 1);
-            assert_eq!(t["total"], 100_001);
+            assert_eq!(t["total"], expected);
             assert_eq!(t["generation"], 2);
             if t["phase"] == phase && t["bytes"].as_u64().unwrap() > 8192 {
                 http(

@@ -42,8 +42,8 @@ pub struct Options {
     #[arg(long, default_value_t = 500)]
     seek_us: u32,
 }
-// The v3 envelope occupies one 4 KiB page. Search offsets and cache keys
-// remain relative to the v2-compatible search prefix.
+// The OMNIBIN v1 envelope occupies one 4 KiB page. Search offsets and cache keys
+// remain relative to the OMNIPQ8 search prefix.
 pub(crate) struct Source(File, omnipotent_index::ReadCost, u64);
 impl Source {
     pub(crate) fn plain(file: File) -> Self {
@@ -57,13 +57,13 @@ impl Source {
         )
     }
     fn open(path: &PathBuf, cost: omnipotent_index::ReadCost) -> Result<Self> {
-        use omnipotent_format::v3;
+        use omnipotent_format::v1;
         let mut file = File::open(path)?;
-        let mut head = [0; v3::HEADER_BYTES + 2112];
+        let mut head = [0; v1::HEADER_BYTES + 2112];
         file.read_exact(&mut head[..8])?;
-        let base = if head.starts_with(&v3::MAGIC) {
+        let base = if head.starts_with(&v1::MAGIC) {
             file.read_exact(&mut head[8..])?;
-            v3::Layout::parse(&head, file.metadata()?.len())?
+            v1::Layout::parse(&head, file.metadata()?.len())?
                 .search()
                 .start
         } else {

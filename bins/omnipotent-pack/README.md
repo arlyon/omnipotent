@@ -30,7 +30,7 @@ Use `embed` with the same device and batch flags to resume a prepared worker. Vu
 
 ## Output
 
-Legacy workers produce OMNIBIN v2. Compressed Hybrid 128 workers produce OMNIBIN v3, using the same integer PQ8 search prefix. A worker database is staging data, not a mountable bundle.
+Legacy workers produce standalone OMNIPQ8 bundles. Compressed Hybrid 128 workers produce OMNIBIN v1 collections with the same integer PQ8 search prefix. A worker database is staging data, not a mountable bundle.
 
 ```sh
 pack=target/release/omnipotent-pack
@@ -43,7 +43,7 @@ $pack index --input range.bin --bench
 
 Use a trained Zstd dictionary (at most 1 MiB). Preparation stores it once per worker and compresses each article in an independent checksummed frame. Only embedding is resumable. `merge` requires matching embedding profiles and identical dictionaries, and rejects mixing grouped and legacy workers. Use distinct output paths. Finalization validates the worker and copies the compressed frames without recompressing them. To assemble several compatible v3 workers, repeat `--input` on `finalize` instead of merging first: `finalize --input a.worker --input b.worker --output preview.bin`. The inputs are checked in the given order; the first copy of a repeated article wins and its later copies' passage rows are omitted. Scratch columns are temporary and the only release artifact is the bundle.
 
-The v3 file starts with a 4 KiB envelope and the search prefix. Each search row then has a 12-byte group descriptor (document, first span, span count). A table of relative 64-bit boundaries addresses the compressed frames, followed by the global 12-byte span array (node, start, end) and the dictionary. `omnipotent_pack::grouped::Reader` reads locators without decompressing any article; `article` decodes only the requested record. `omnipotent_format::v3::Layout` provides the checked offsets without a decoder. The v2-only `shard` and `recode` fixture commands do not support v3.
+The OMNIBIN v1 file starts with a 4 KiB envelope and the search prefix. Each search row then has a 12-byte group descriptor (document, first span, span count). A table of relative 64-bit boundaries addresses the compressed frames, followed by the global 12-byte span array (node, start, end) and the dictionary. `omnipotent_pack::grouped::Reader` reads locators without decompressing any article; `article` decodes only the requested record. `omnipotent_format::v1::Layout` provides the checked offsets without a decoder. The `shard` and `recode` fixture commands require standalone OMNIPQ8 bundles, not OMNIBIN collections.
 
 ## Wikibooks and Appropedia
 
@@ -63,11 +63,11 @@ target/release/examples/search_snapshot "$MODEL_DIR" 'airway first aid' books.bi
 
 The collector checks the curated 30 English [Completed books](https://en.wikibooks.org/wiki/Category:Completed_books) page IDs, then enumerates each selected root and its non-redirect title subpages, skipping print compilations. `--book 126301` selects First Aid; `--title` bypasses category selection for an explicit title. Without `--limit`, `--book` or `--title`, Wikibooks processes all 30 selections and Appropedia enumerates English-marked main-namespace non-redirect pages. These are long network jobs; check the upstream access policies before bulk use. Each request is paced. On failure, repeat the same command with `--resume` to reuse complete rows in the `.partial` file. Start a new snapshot if the selection changed. The saved JSONL is the reproducible input; live pages and transcluded templates can change. `--prepare-only` on the Rust importer allows later `embed` as above.
 
-This is a **local review** pipeline. Page IDs, revision links, contributor attribution and site-default rights are retained. Check [Wikibooks](https://en.wikibooks.org/wiki/Wikibooks:Copyrights) and [Appropedia](https://www.appropedia.org/Appropedia:Copyrights) exceptions per revision before redistribution. Extracted text omits tables, figures and media and may lose meaning. It is not reviewed medical guidance. The search example is limited to 256 MiB per v2 file and returns the best passage's article per file.
+This is a **local review** pipeline. Page IDs, revision links, contributor attribution and site-default rights are retained. Check [Wikibooks](https://en.wikibooks.org/wiki/Wikibooks:Copyrights) and [Appropedia](https://www.appropedia.org/Appropedia:Copyrights) exceptions per revision before redistribution. Extracted text omits tables, figures and media and may lose meaning. It is not reviewed medical guidance. The search example is limited to 256 MiB per standalone OMNIPQ8 file and returns the best passage's article per file.
 
 ## Signed static registry and firmware sync
 
-`registry` is separate from the disposable search cache (`index`) and the unsigned geo experiment. **One immutable object per collection generation**: a complete OMNIBIN v2 or v3 file, or a native vector PMTiles v3 archive. No companion files. Use a separate preview index for OMNIBIN v3: `omnipotent-pack registry sync` can install it on a desktop, but firmware does not support it.
+`registry` is separate from the disposable search cache (`index`) and the unsigned geo experiment. **One immutable OMNIBIN v1 object per collection generation.** `registry stage` wraps native PMTiles archives without altering their bytes. For 512px Terrarium DEMs specify `--terrarium`. Resource directories have no model tag. Only indexed article collections require a matching embedding model. Publish complete signed snapshots, never raw PMTiles entries.
 
 ```sh
 pack=target/release/omnipotent-pack
@@ -115,7 +115,7 @@ gen=$(sha256sum places.geojson | cut -d' ' -f1)
 
 ## Ten-bundle routing benchmark
 
-From the repository root, with a finalized v2 `wikipedia.bin` using 64-bit article boundaries. Header byte 30 must be 8. Regenerate older bundles and derived caches before running the current reader.
+From the repository root, with a standalone OMNIPQ8 `wikipedia.bin` using 64-bit article boundaries. Header byte 30 must be 8. Regenerate older bundles and derived caches before running the current reader.
 
 ```sh
 cargo build --release --locked --no-default-features -p omnipotent-pack
@@ -126,9 +126,9 @@ $pack index --input shards/*.bin --ram-kib 2048 --verify catalog.idx
 $pack index --input shards/*.bin --ram-kib 256 --bench --roots 32 --lists 64 --scan-bytes 8388608 --block-bytes 512 --mbps 20 --seek-us 500
 ```
 
-Use new output paths. `shard` is an offline fixture generator: it groups complete articles, reuses the integer vectors, trains independent residual codebooks and lays out eight groups of eight leaf lists per shard. Each needs at least 256 rows. It materializes the input on the host. Existing v2 files also mount, but consecutive groups of eight centroids need not be semantically related without this preparation.
+Use new output paths. `shard` is an offline fixture generator: it groups complete articles, reuses the integer vectors, trains independent residual codebooks and lays out eight groups of eight leaf lists per shard. Each needs at least 256 rows. It materializes the input on the host. Existing OMNIPQ8 files also mount, but consecutive groups of eight centroids need not be semantically related without this preparation.
 
-`index` mounts ordered, immutable sources (up to 32). It rejects mixed model tags. `--ram-kib` includes a fixed 224 KiB algorithm workspace allowance; the rest is divided into equal cache slots. Platform stacks, file buffers and benchmark ground truth are separate. Each slot must hold the v2 directory and one root per page. It then caches fine centroids, tiled codebooks and the rest of the search prefix in file order; misses read from the original bundle. `--output` serializes the populated slots. `--verify` rebuilds and compares those bytes, not the uncached article data. This is a disposable cache, not an archive. Keep source order stable; remount a changed source before searching.
+`index` mounts ordered, immutable sources (up to 32). It rejects mixed model tags. `--ram-kib` includes a fixed 224 KiB algorithm workspace allowance; the rest is divided into equal cache slots. Platform stacks, file buffers and benchmark ground truth are separate. Each slot must hold the OMNIPQ8 directory and one root per page. It then caches fine centroids, tiled codebooks and the rest of the search prefix in file order; misses read from the original bundle. `--output` serializes the populated slots. `--verify` rebuilds and compares those bytes, not the uncached article data. This is a disposable cache, not an archive. Keep source order stable; remount a changed source before searching.
 
 To compare shared and independent codebooks, reuse the same input shards. `recode` preserves centroids, row order, vectors and article data. It trains a common quantizer on a reservoir of up to 32,768 residuals, or accepts `--codebook wikipedia.bin` to reuse a compatible donor's words. Each output remains standalone. Fully cached identical books share a query table across consecutive selected slots after byte comparison at mount time. Uncached books are evaluated separately.
 

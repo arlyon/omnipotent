@@ -1,7 +1,7 @@
 //! Portable, typed resource collections (`no_std + alloc`).
 //!
 //! OMNIBIN v1 supports both a [`resources`] directory of native payloads and
-//! the original [`v3`] article-search layout.
+//! the [`v1`] article-search layout.
 //!
 //! [`model`] contains owned construction types. [`record`] is their one stored
 //! representation: a self-contained buffer with a directly borrowed node array.
@@ -19,7 +19,7 @@ pub mod model;
 pub mod package;
 pub mod pmtiles;
 pub mod record;
-pub mod v3;
+pub mod v1;
 mod validation;
 
 pub use model::*;
@@ -29,7 +29,7 @@ pub use validation::{ModelError, ModelLimits};
 /// Mounted OMNIBIN directory. A resource collection needs no search model,
 /// dictionary, or passage table. Existing v1 files retain their native layout.
 pub enum Collection<'a> {
-    ArticleSearch(v3::Layout),
+    ArticleSearch(v1::Layout),
     Resources(resources::Directory<'a>),
 }
 
@@ -39,16 +39,16 @@ impl<'a> Collection<'a> {
         if Self::has_resources(page)? {
             resources::directory_bytes(page, total)
         } else {
-            v3::Header::parse(page)?;
-            if total < v3::HEADER_BYTES as u64 {
+            v1::Header::parse(page)?;
+            if total < v1::HEADER_BYTES as u64 {
                 return Err(RecordError::Truncated);
             }
-            Ok(total.min(v3::DIRECTORY_PREFIX_BYTES as u64) as usize)
+            Ok(total.min(v1::DIRECTORY_PREFIX_BYTES as u64) as usize)
         }
     }
 
     fn has_resources(prefix: &[u8]) -> Result<bool, RecordError> {
-        Ok(v3::page(prefix)?[v3::RESOURCE_FIELDS]
+        Ok(v1::page(prefix)?[v1::RESOURCE_FIELDS]
             .iter()
             .any(|&b| b != 0))
     }
@@ -57,7 +57,7 @@ impl<'a> Collection<'a> {
         if Self::has_resources(prefix)? {
             resources::Directory::parse(prefix, total).map(Self::Resources)
         } else {
-            v3::Layout::parse(prefix, total).map(Self::ArticleSearch)
+            v1::Layout::parse(prefix, total).map(Self::ArticleSearch)
         }
     }
 }

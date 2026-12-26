@@ -5,7 +5,11 @@ use crate::{
     library::{App, Backend, Mount, ReadAt},
 };
 use alloc::{vec, vec::Vec};
-use omnipotent_format::pmtiles::{self, Entry, Header, Section};
+use omnipotent_format::{
+    package::ResourceKind,
+    pmtiles::{self, Entry, Header, Section},
+    resources,
+};
 
 pub(crate) const MIME: &str = "application/vnd.mapbox-vector-tile";
 pub(crate) const WEBP: &str = "image/webp";
@@ -74,68 +78,107 @@ fn directory(raw: &[u8]) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+// Mount checks payload-relative lengths; the parent independently checks file bounds.
+struct Payload<'a, R>(&'a Mount<R>, u64);
+impl<R: ReadAt> ReadAt for Payload<'_, R> {
+    fn read_at(&self, at: u64, buf: &mut [u8]) -> Result<()> {
+        self.0
+            .read(self.1.checked_add(at).ok_or(Error::Invalid)?, buf)
+    }
+}
+
 impl<B: Backend> App<'_, B> {
-    pub(crate) fn maps(&self) -> Result<Vec<MapArchive>> {
-        let mut archives = Vec::new();
-        for format in ["pmtiles-v3", pmtiles::TERRARIUM] {
-            for map in self.backend.mounts(format)? {
-                let h = header(&map, format)?;
-                archives.push(MapArchive {
-                    terrarium: format == pmtiles::TERRARIUM,
-                    id: map.id,
-                    generation: map.generation,
-                    bounds: h.bounds.degrees(),
-                    min_zoom: h.min,
-                    max_zoom: h.max,
-                });
+    fn visit_maps<T>(
+        &self,
+        mut visit: impl FnMut(Mount<Payload<'_, B::Source<'_>>>, &'static str) -> Result<Option<T>>,
+    ) -> Result<Option<T>> {
+        for parent in self.backend.mounts("omnibin")? {
+            let Some(prefix) = parent.resource_prefix()? else {
+                continue;
+            };
+            let directory =
+                resources::Directory::parse(&prefix, parent.bytes).map_err(|_| Error::Integrity)?;
+            for index in 0..directory.count() {
+                let item = directory.item(index).map_err(|_| Error::Integrity)?;
+                if item.kind != ResourceKind::Map {
+                    continue;
+                }
+                let format = pmtiles::encoding(item.media_type).ok_or(Error::Unsupported)?;
+                let map = Mount {
+                    id: if directory.count() == 1 {
+                        parent.id.clone()
+                    } else {
+                        alloc::format!("{}~{}", parent.id, index)
+                    },
+                    generation: parent.generation,
+                    bytes: item.range.end - item.range.start,
+                    source: Payload(&parent, item.range.start),
+                };
+                if let Some(value) = visit(map, format)? {
+                    return Ok(Some(value));
+                }
             }
         }
+        Ok(None)
+    }
+    pub(crate) fn maps(&self) -> Result<Vec<MapArchive>> {
+        let mut archives = Vec::new();
+        self.visit_maps::<()>(|map, format| {
+            let h = header(&map, format)?;
+            archives.push(MapArchive {
+                terrarium: format == pmtiles::TERRARIUM,
+                id: map.id,
+                generation: map.generation,
+                bounds: h.bounds.degrees(),
+                min_zoom: h.min,
+                max_zoom: h.max,
+            });
+            Ok(None)
+        })?;
         Ok(archives)
     }
     pub(crate) fn tile(&self, id: &str, generation: u64, z: u8, x: u32, y: u32) -> Result<Tile> {
         let target = pmtiles::tile_id(z, x, y).map_err(|_| Error::NotFound)?;
-        let matches = |m: &Mount<B::Source<'_>>| m.id == id && m.generation == generation;
-        let (map, format, mime) =
-            if let Some(map) = self.backend.mounts("pmtiles-v3")?.into_iter().find(matches) {
-                (map, "pmtiles-v3", MIME)
+        self.visit_maps(|map, format| {
+            if map.id != id || map.generation != generation {
+                return Ok(None);
+            }
+            let mime = if format == pmtiles::TERRARIUM {
+                WEBP
             } else {
-                let map = self
-                    .backend
-                    .mounts(pmtiles::TERRARIUM)?
-                    .into_iter()
-                    .find(matches)
-                    .ok_or(Error::NotFound)?;
-                (map, pmtiles::TERRARIUM, WEBP)
+                MIME
             };
-        let h = header(&map, format)?;
-        if !(h.min..=h.max).contains(&z) {
-            return Err(Error::NotFound);
-        }
-        let mut section = h.root;
-        for _ in 0..4 {
-            let raw = block(&map, section, MAX_DIRECTORY)?;
-            let bytes = if h.directory_gzip {
-                directory(&raw)?
-            } else {
-                raw
-            };
-            match pmtiles::lookup(&h, &bytes, target).map_err(|_| Error::Integrity)? {
-                None => return Err(Error::NotFound),
-                Some(Entry::Directory(next)) => section = next,
-                Some(Entry::Tile(tile)) => {
-                    let bytes = block(&map, tile, MAX_TILE)?;
-                    if mime == WEBP && !terrarium_tile(&bytes) {
-                        return Err(Error::Integrity);
+            let h = header(&map, format)?;
+            if !(h.min..=h.max).contains(&z) {
+                return Err(Error::NotFound);
+            }
+            let mut section = h.root;
+            for _ in 0..4 {
+                let raw = block(&map, section, MAX_DIRECTORY)?;
+                let bytes = if h.directory_gzip {
+                    directory(&raw)?
+                } else {
+                    raw
+                };
+                match pmtiles::lookup(&h, &bytes, target).map_err(|_| Error::Integrity)? {
+                    None => return Err(Error::NotFound),
+                    Some(Entry::Directory(next)) => section = next,
+                    Some(Entry::Tile(tile)) => {
+                        let bytes = block(&map, tile, MAX_TILE)?;
+                        if mime == WEBP && !terrarium_tile(&bytes) {
+                            return Err(Error::Integrity);
+                        }
+                        return Ok(Some(Tile {
+                            bytes,
+                            mime,
+                            gzip: h.tile_gzip,
+                        }));
                     }
-                    return Ok(Tile {
-                        bytes,
-                        mime,
-                        gzip: h.tile_gzip,
-                    });
                 }
             }
-        }
-        Err(Error::Integrity)
+            Err(Error::Integrity)
+        })?
+        .ok_or(Error::NotFound)
     }
 }
 

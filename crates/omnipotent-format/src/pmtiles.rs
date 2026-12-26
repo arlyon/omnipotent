@@ -1,5 +1,58 @@
 //! Native PMTiles v3 archive offsets. Decompression belongs to the caller.
-/// Signed format for 512px lossless WebP DEMs with Terrarium RGB encoding.
+/// Native payload types inside a signed OMNIBIN resource directory.
+pub const VECTOR_MEDIA: &str = "application/vnd.pmtiles";
+pub const TERRAIN_MEDIA: &str = "application/vnd.pmtiles;encoding=terrarium";
+
+pub fn encoding(media: &str) -> Option<&'static str> {
+    match media {
+        VECTOR_MEDIA => Some("pmtiles-v3"),
+        TERRAIN_MEDIA => Some(TERRARIUM),
+        _ => None,
+    }
+}
+
+/// Emit metadata only. The archive follows verbatim, including native attribution.
+pub fn wrap(
+    id: &str,
+    header: &[u8],
+    length: u64,
+    terrain: bool,
+) -> Result<alloc::vec::Vec<u8>, crate::RecordError> {
+    use crate::{
+        LocalId, Provenance, ResourceId, ResourceKey, SourceId,
+        package::{ObjectRef, Resource, ResourceKind},
+        resources,
+    };
+    let media = if terrain { TERRAIN_MEDIA } else { VECTOR_MEDIA };
+    Header::parse_format(header, length, encoding(media).ok_or(Invalid)?)?;
+    let mut prefix = resources::encode_directory(&[Resource {
+        id: ResourceId {
+            source: SourceId::new("pmtiles").map_err(|_| Invalid)?,
+            key: ResourceKey::new(id).map_err(|_| Invalid)?,
+        },
+        title: id.into(),
+        kind: ResourceKind::Map,
+        media_type: media.into(),
+        provenance: Provenance::default(),
+        payload: ObjectRef {
+            object: LocalId::new(id).map_err(|_| Invalid)?,
+            length,
+        },
+    }])?;
+    crate::Manifest {
+        id: id.into(),
+        title: id.into(),
+        description: None,
+        kind: "map".into(),
+        creator: None,
+        provenance: Provenance::default(),
+        tags: alloc::vec![encoding(media).ok_or(Invalid)?.into()],
+    }
+    .write(&mut prefix)?;
+    Ok(prefix)
+}
+
+/// Encoding for 512px lossless WebP DEMs with Terrarium RGB encoding.
 /// A WebP tile type alone cannot distinguish elevation from imagery.
 pub const TERRARIUM: &str = "pmtiles-v3-terrarium";
 use crate::{
