@@ -271,7 +271,7 @@ fn steady(arena: &mut [u8]) -> usize {
             }
         }
     }
-    Index::prefix_padding(data, &d.header)
+    Index::prefix_padding(data, d.header.clusters())
 }
 
 fn throughput(length: usize, scratch: &mut [u8]) {
@@ -356,7 +356,7 @@ pub async fn run(memory: &'static mut [u8]) {
         read(BASE, &mut head);
         Index::prefix_padding(
             arena,
-            &omnipotent_format::bundle::Header::parse(&head).unwrap(),
+            omnipotent_format::bundle::Header::parse(&head).unwrap().clusters(),
         )
     } else {
         let offset = steady(arena);

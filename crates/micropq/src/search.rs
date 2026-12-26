@@ -1,5 +1,5 @@
 use super::*;
-use omnipotent_format::bundle::Code;
+use crate::bundle::Code;
 
 fn keep<const N: usize>(heap: &mut BinaryHeap<Rank, Max, N>, limit: usize, item: Rank) {
     if heap.len() < limit {

@@ -168,7 +168,7 @@ theorem scan_page_spec (h : Heap ops) (s : T) (xs : List RankKey) (b : Batch)
     (lut : Table I8) (codes : Slice Code) (params : ValidParams b.bias.val b.step.val)
     (rep : h.rep s (top h.k xs)) (prior : Prior b 0 xs) (fit : b.first.val + codes.length ≤ 2^32) :
     scan_page ops s b lut codes ⦃ out => h.rep out (top h.k (xs ++ keys b lut 0 codes.val)) ⦄ := by
-  exact scan_with_spec h s xs b lut codes Scalar.Insts.Omnipotent_indexSearchLookup ()
+  exact scan_with_spec h s xs b lut codes Scalar.Insts.MicropqSearchLookup ()
     (fun _ => rfl) params rep prior fit
 
 -- The independent catalog computes the maximum over exact entries. The

@@ -1878,6 +1878,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "microbm25"
+version = "0.1.0"
+dependencies = [
+ "heapless",
+ "libm",
+ "unicode-ident",
+]
+
+[[package]]
+name = "micropq"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embedded-io-async",
+ "heapless",
+ "microbm25",
+ "zerocopy",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2135,6 +2155,7 @@ dependencies = [
 name = "omnipotent-format"
 version = "0.2.0"
 dependencies = [
+ "micropq",
  "schemars",
  "serde",
  "serde_json",
@@ -2149,6 +2170,9 @@ dependencies = [
  "embedded-io-async",
  "heapless",
  "libm",
+ "microbm25",
+ "micropq",
+ "omnipotent-decoder",
  "omnipotent-format",
  "zerocopy",
 ]

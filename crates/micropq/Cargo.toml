@@ -1,0 +1,16 @@
+[package]
+name = "micropq"
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.88"
+publish.workspace = true
+description = "Bounded, allocator-free search over immutable IVF-PQ columns"
+
+[dependencies]
+embedded-io-async = { version = "0.7", default-features = false }
+heapless = { version = "0.9", default-features = false }
+zerocopy.workspace = true
+
+[dev-dependencies]
+microbm25 = { path = "../microbm25" }
+embassy-futures = "0.1.2"

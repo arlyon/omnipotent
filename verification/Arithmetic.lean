@@ -1,5 +1,5 @@
 import Dot
-import OmnipotentIndex.Funs
+import Micropq.Funs
 open Aeneas Aeneas.Std Result omnipotent_format.bundle
 namespace Omnipotent
 

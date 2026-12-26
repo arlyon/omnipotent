@@ -403,6 +403,8 @@ def record(a):
         p
         for folder in (
             "crates/omnipotent-index/src",
+            "crates/micropq/src",
+            "crates/microbm25/src",
             "crates/omnipotent-format/src",
             "firmware/esp32s31/examples",
         )

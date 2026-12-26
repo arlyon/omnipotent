@@ -5,6 +5,8 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+microbm25 = { path = "../microbm25" }
+micropq = { path = "../micropq" }
 omnipotent-format = { path = "../omnipotent-format" }
 embedded-io-async = { version = "0.7", default-features = false }
 heapless = { version = "0.9", default-features = false }
@@ -13,3 +15,6 @@ libm = "0.2"
 
 [dev-dependencies]
 embassy-futures = "0.1.2"
+
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+omnipotent-decoder = { path = "../omnipotent-decoder" }

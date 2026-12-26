@@ -1,0 +1,12 @@
+[package]
+name = "microbm25"
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.88"
+publish.workspace = true
+description = "Allocator-free positional BM25 search over immutable lexical segments"
+
+[dependencies]
+heapless = { version = "0.9", default-features = false }
+libm = "0.2"
+unicode-ident = "1"

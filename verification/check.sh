@@ -38,7 +38,7 @@ extract() {
 }
 extract omnipotent-format crate::bundle::{inverse_norm,Header::bias,Header::step,prepare_lut,normalized_score,candidate_score} \
     crate::bundle::{Header::from_tag,Header::regroup,Header::validate,Directory::checked_range,boundaries,article_slice,section,payload,Bundle::parse}
-extract omnipotent-index crate::search::{Batch::unscaled,negative_score,cutoff_delta} \
+extract micropq crate::search::{Batch::unscaled,negative_score,cutoff_delta} \
     crate::search::{scan_bounded,dispatch_chunk,routing_rank,select_roots,leaf_span} \
     crate::{cache_plan,root_group,coarse_root,transpose_tile} \
     crate::storage::{trim,direct,chunk,plan} \
@@ -54,10 +54,11 @@ extract omnipotent-index crate::search::{Batch::unscaled,negative_score,cutoff_d
 "$cache/charon" rustc --preset aeneas --sysroot default --dest-file "$out/lifecycle.llbc" -- \
     --edition=2024 --crate-type lib crates/omnipotent-core/src/lifecycle.rs
 cd "$out"
-mkdir OmnipotentFormat OmnipotentIndex
+mkdir OmnipotentFormat Micropq
 translate=("$cache/aeneas" -backend lean -loops-to-rec -warnings-as-errors)
 "${translate[@]}" -split-files -dest OmnipotentFormat omnipotent_format.llbc
-"${translate[@]}" -split-files -dest OmnipotentIndex omnipotent_index.llbc
+# Keep existing theorem names and audited contracts while extracting the moved implementation.
+"${translate[@]}" -split-files -namespace omnipotent_index -dest Micropq micropq.llbc
 "${translate[@]}" -dest . stream.llbc
 "${translate[@]}" -dest . packing.llbc
 "${translate[@]}" -dest . address.llbc
@@ -66,9 +67,9 @@ translate=("$cache/aeneas" -backend lean -loops-to-rec -warnings-as-errors)
 paths=$(cd "$cache/backends/lean" && lake env printenv LEAN_PATH)
 export LEAN_PATH="$out:$paths"
 cp "$root"/verification/{Types,Funs}External.lean OmnipotentFormat/
-cp "$root/verification/IndexExternal.lean" OmnipotentIndex/FunsExternal.lean
+cp "$root/verification/IndexExternal.lean" Micropq/FunsExternal.lean
 cp "$root"/verification/{Cancellation,Delegation,Grouped,Chunking,Dot,Arithmetic,Layout,Lut,Scoring,Cutoff,TopK,Rerank,Storage,Catalog,Page,Wire,Bundle,Read,Write,Mount,Routing,Execution}.lean .
-for module in OmnipotentFormat/{TypesExternal,Types,FunsExternal,Funs} OmnipotentIndex/{Types,FunsExternal,Funs} Stream Packing Address Delegate Lifecycle Dot; do
+for module in OmnipotentFormat/{TypesExternal,Types,FunsExternal,Funs} Micropq/{Types,FunsExternal,Funs} Stream Packing Address Delegate Lifecycle Dot; do
     lean -o "$module.olean" "$module.lean"
 done
 lean -o Arithmetic.olean Arithmetic.lean | tee proof.log
