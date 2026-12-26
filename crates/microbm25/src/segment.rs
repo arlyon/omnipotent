@@ -247,11 +247,7 @@ impl Posting<'_> {
             return Ok(());
         }
         let gap = self.stream.varint(segment, self.buf)?;
-        let id = self
-            .doc
-            .map_or(Some(gap), |old| old.checked_add(gap))
-            .filter(|&d| d < segment.docs && Some(d) != self.doc)
-            .ok_or(Error::Invalid)?;
+        let id = crate::semantics::next_doc(self.doc, gap, segment.docs).ok_or(Error::Invalid)?;
         self.doc = Some(id);
         self.tf = self.stream.varint(segment, self.buf)?;
         self.len = self.stream.varint(segment, self.buf)?;

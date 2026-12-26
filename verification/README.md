@@ -20,6 +20,14 @@ The root task delegates to `verification/mise.toml` so Charon's nightly does not
 
 Each run extracts the current Rust into a fresh directory. `check.sh` requires a successful Lean check and audits the public theorems for the standard Lean axioms `propext`, `Classical.choice`, and `Quot.sound` only. No proof code is linked into production.
 
+## Lexical search
+
+`Lexical.lean` proves a model of the `microbm25` counter fold. For any partition and permutation of a corpus, accurate segment counts yield the same global sum or the same `u64` overflow. Instantiate the per-document contribution with one for document count, token length for total length, or a term-presence indicator for document frequency. The latter is bounded by the document count. The reader checks each segment frequency against its document count before using it.
+
+`varint_roundtrip` proves the base-128 model for any `u32` and arbitrary trailing bytes. `semantics.rs` is extracted from the production reader: `next_doc_spec` and `gap_roundtrip` cover absolute first IDs, increasing gaps, bounds and overflow. `combine_spec` checks nonzero mask membership for AND, OR and anchored NOT. `pruning_spec` proves that one Boolean step preserves conservative block eligibility given conservative operands. `align_spec` checks each phrase cursor decision, including forward progress and the interval excluded on restart.
+
+These are not proofs of the Rust byte stream, parser, complete phrase loop, floating-point BM25 or ranking. Reordering segments can change the slot-based tie-break. `crates/omnipotent-index/tests/lexical.rs` tests the production reader separately. The new theorems are axiom-audited pending fingerprint review.
+
 ## Sans-I/O route delegation
 
 `Delegation.lean` checks the extracted `omnipotent-core/src/delegate.rs` matcher and first-match traversal. Given ordered rules and a query-free raw path, `select_spec` proves ownership at an exact or slash boundary and the offset to preserve or strip. `unhandled_inert` proves that if no rule owns the path, a driver interpreting `None` as no operation leaves arbitrary host state unchanged. These additional results are axiom-audited separately pending baseline review.
