@@ -1,0 +1,58 @@
+(footprint "Port_10_Target"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 -4.8 0)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "3a629e3d-62e2-4102-8ae7-4eae47f15d43")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+		)
+	)
+	(property "Value" "Port_10_Target" (at 0 0 0) (layer "F.Fab") (hide yes) (uuid "c3c7bc58-30de-4d7f-867d-bc81e1ba351c") (effects
+			(font
+				(size 1.27 1.27)
+			)
+		))
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "5b8c0e00-f849-42cb-9864-2d48204078f8")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "0bb8d4f6-9443-4ec7-a18c-3720ba9e9e5a")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(attr smd)
+	(duplicate_pad_numbers_are_jumpers no)
+	(pad "1" smd circle (at -5.08 -1.27) (size 1.5 1.5) (layers "F.Cu" "F.Mask") (thermal_bridge_angle 45) (uuid "49a3f591-38d5-45cb-b03e-a33c1fc26d18"))
+	(pad "2" smd circle (at -2.54 -1.27) (size 1.5 1.5) (layers "F.Cu" "F.Mask") (thermal_bridge_angle 45) (uuid "9463c586-8383-4b37-8f4e-8243bbd8a23c"))
+	(pad "3" smd circle (at 0.0 -1.27) (size 1.5 1.5) (layers "F.Cu" "F.Mask") (thermal_bridge_angle 45) (uuid "4b9832e1-ff2b-4a0f-87b4-fdf6b50f9e41"))
+	(pad "4" smd circle (at 2.54 -1.27) (size 1.5 1.5) (layers "F.Cu" "F.Mask") (thermal_bridge_angle 45) (uuid "5bbaa4a8-6677-4dbe-8a41-9b8cb36912bb"))
+	(pad "5" smd circle (at 5.08 -1.27) (size 1.5 1.5) (layers "F.Cu" "F.Mask") (thermal_bridge_angle 45) (uuid "bb05464e-48bf-4e97-bf87-be3a23bac253"))
+	(pad "6" smd circle (at -5.08 1.27) (size 1.5 1.5) (layers "F.Cu" "F.Mask") (thermal_bridge_angle 45) (uuid "94502a20-910e-41e7-afb4-9a815b79d34a"))
+	(pad "7" smd circle (at -2.54 1.27) (size 1.5 1.5) (layers "F.Cu" "F.Mask") (thermal_bridge_angle 45) (uuid "5882d973-60aa-4e8b-80dc-6276d48b218a"))
+	(pad "8" smd circle (at 0.0 1.27) (size 1.5 1.5) (layers "F.Cu" "F.Mask") (thermal_bridge_angle 45) (uuid "af7d32e3-ab39-4a91-a009-447e16cf123f"))
+	(pad "9" smd circle (at 2.54 1.27) (size 1.5 1.5) (layers "F.Cu" "F.Mask") (thermal_bridge_angle 45) (uuid "55c4c93a-8047-4510-98f4-e6458415e205"))
+	(pad "10" smd circle (at 5.08 1.27) (size 1.5 1.5) (layers "F.Cu" "F.Mask") (thermal_bridge_angle 45) (uuid "23c59dcd-f669-4f39-812b-9142e68ea1e7"))
+	(descr "2x5, 2.54 mm pitch. Passive top contacts; no paste.")
+	(embedded_fonts no))

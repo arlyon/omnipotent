@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Map as Atlas, Marker, GeolocateControl, NavigationControl, ScaleControl, LngLat, setWorkerUrl, type GeoJSONFeature } from 'maplibre-gl';
+  import { navigation, embedded, deviceFetch } from '../../shared/device.ts';
+  const {location, history} = navigation();
+  import { addProtocol, removeProtocol, Map as Atlas, Marker, GeolocateControl, NavigationControl, ScaleControl, LngLat, setWorkerUrl, type GeoJSONFeature } from 'maplibre-gl';
   import worker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
   import 'maplibre-gl/dist/maplibre-gl.css';
   import { landmarkIcon, mapStyle, type Archive } from './map-style.ts';
@@ -117,6 +119,7 @@
     const regional = e-w > 1 || n-s > 1;
     try {
       const instance = new Atlas({ container:canvas, style:mapStyle(source,dem),
+        transformRequest: url => ({url: embedded && url.startsWith(`${location.origin}/tiles/`) ? url.replace(location.origin,'device://local') : url}),
         center:source.id === 'uk-map' ? [-2.5,54.5] : [(w+e)/2,(s+n)/2],
         maxBounds:[[w,s],[e,n]], zoom:Math.min(regional ? 6 : 14.6,source.max_zoom), minZoom:source.min_zoom, maxZoom:Math.min(22,source.max_zoom+4),
         attributionControl:{compact:true}, renderWorldCopies:false, maxPitch:58, fadeDuration:220 });
@@ -156,14 +159,19 @@
     }
   }
   onMount(()=>{
-    setWorkerUrl(new URL(worker,location.href).href);
+    if (embedded) addProtocol('device',async ({url},controller)=>{
+      const res=await deviceFetch(url.replace('device://local',location.origin),{signal:controller.signal});
+      if (!res.ok) throw Error(`Tile unavailable (${res.status})`);
+      return {data:await res.arrayBuffer()};
+    });
+    setWorkerUrl(new URL(worker,window.location.href).href);
     const at = coordinates(params.get('at') ?? '');
     const source = archives.find(a=>a.id===params.get('archive')) ?? (at && archives.find(a=>contains(a.bounds,at))) ?? archives[0];
     if (params.has('at') && !at) query = params.get('at') ?? '';
     open(source);
     if (at) select(pin(at));
     else if (params.has('at')) error='Use latitude, longitude in decimal degrees.';
-    return ()=>{clearTimeout(timer);marker?.remove();map?.remove();};
+    return ()=>{clearTimeout(timer);marker?.remove();map?.remove();if (embedded) removeProtocol('device');};
   });
 </script>
 

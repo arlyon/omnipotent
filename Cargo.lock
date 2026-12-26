@@ -2121,6 +2121,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "omnipotent-browser"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embedded-io-async",
+ "nanofish",
+ "omnipotent-index",
+ "omnipotent-sync",
+]
+
+[[package]]
 name = "omnipotent-core"
 version = "0.1.0"
 

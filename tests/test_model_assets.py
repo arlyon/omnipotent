@@ -50,6 +50,117 @@ class ModelAssets(unittest.TestCase):
         cls.manifest = json.loads((ASSETS / "manifest.json").read_text())
         cls.variants = [(v, *load_glb(ASSETS / v["file"])) for v in cls.manifest["variants"]]
 
+    def test_rail_study_assembly(self):
+        doc, binary = load_glb(ASSETS / 'assembly.glb')
+        self.assertEqual(doc['buffers'], [{'byteLength': len(binary)}])
+        parts = {node['name']: doc['meshes'][node['mesh']]['primitives'][0]['attributes']
+                 for node in doc['nodes']}
+        self.assertEqual(len(parts), 73)
+        for name in ('traces', 'board_edge'):
+            self.assertIn('TEXCOORD_0', parts[name])
+        hinge = next(n for n in doc['nodes'] if n['name'] == 'sdRetainer')
+        self.assertEqual(hinge['extras']['part'], 'sdLid')
+        self.assertAlmostEqual(hinge['extras']['pivot'][0], .012825)
+        fingers = doc['accessors'][parts['sdFingers']['POSITION']]
+        self.assertLess(fingers['max'][0], .019925)
+        card = doc['accessors'][parts['sdCard']['POSITION']]
+        for low, high, span in zip(card['min'],card['max'],(.015,.001,.011),strict=True):
+            self.assertAlmostEqual(high-low,span)
+        for name in ('displayPortPins', 'radioPortPins', 'uflPlug', 'pigtail', 'bulkhead', 'installedRadio_radioMask'):
+            self.assertIn(name, parts)
+        # J3 faces the screen (+web Z); the battery contacts stay behind it.
+        for name in ('displayPortPins', 'epaper_surface'):
+            self.assertGreater(doc['accessors'][parts[name]['POSITION']]['min'][2], 0)
+        for name in ('radioPortPins', 'contacts'):
+            self.assertLess(doc['accessors'][parts[name]['POSITION']]['max'][2], 0)
+        self.assertFalse({'button', 'buttonRing', 'powerMark'}.intersection(parts))
+        groups = {node['name']: node['extras']['part'] for node in doc['nodes']}
+        for name in ('radioClipFront', 'radioClipRear'):
+            self.assertEqual(groups[name], 'radioClips')
+        self.assertEqual(groups['jackHeel'], 'jack')
+        for name in ('cap', 'screw1', 'screw2'):
+            self.assertEqual(groups[name], 'cap')
+        for name in ('cover', 'panelBolt1', 'panelBolt2', 'panelBolt3', 'panelBolt4'):
+            self.assertEqual(groups[name], 'cover')
+        for i in range(1, 4):
+            cell = [n for n in doc['nodes'] if n['extras']['part'] == f'cell{i}']
+            self.assertEqual({n['extras']['finish'] for n in cell}, {'steel','seal','wrap','nickel'})
+        indices = {m['name']: [i for i, in accessor(doc, binary, m['primitives'][0]['indices'])]
+                   for m in doc['meshes']}
+        for name, attrs in parts.items():
+            with self.subTest(part=name):
+                points = accessor(doc, binary, attrs['POSITION'])
+                normals = accessor(doc, binary, attrs['NORMAL'])
+                self.assertEqual(len(points), len(normals))
+                self.assertEqual(len(indices[name]) % 3, 0)
+                self.assertLess(max(indices[name]), len(points))
+                self.assertTrue(all(abs(math.hypot(*n) - 1) < 1e-5 for n in normals))
+                self.assertTrue(all(abs(v) < 0.15 for p in points for v in p))
+        # Only triangles entirely on the drafted front plane share its normal.
+        # Other faces at the same positions must retain their own crease normals.
+        attrs = parts['shell']
+        vertices = accessor(doc, binary, attrs['POSITION'])
+        normals = accessor(doc, binary, attrs['NORMAL'])
+        triangles = iter(indices['shell'])
+        front = [tri for tri in zip(triangles, triangles, triangles, strict=True)
+                 if all(abs(x) < .0227 and y < .0472 and abs(.0178 - y * .0008 / .082 - z) < 1e-7
+                        for x, y, z in (vertices[j] for j in tri))]
+        self.assertTrue(front)
+        self.assertEqual(len({normals[j] for tri in front for j in tri}), 1)
+        self.assertEqual(len(accessor(doc, binary, attrs['TEXCOORD_0'])), len(vertices))
+        primitive = next(m for m in doc['meshes'] if m['name'] == 'shell')['primitives'][0]
+        finish = doc['materials'][primitive['material']]
+        normal_map = finish['normalTexture']
+        pbr = finish['pbrMetallicRoughness']
+        self.assertEqual(pbr['metallicFactor'], 0)
+        self.assertLess(pbr['roughnessFactor'], .3)
+        self.assertIn('KHR_materials_clearcoat', doc['extensionsUsed'])
+        self.assertGreater(finish['extensions']['KHR_materials_clearcoat']['clearcoatFactor'], 0)
+        paint = pbr['baseColorTexture']
+        self.assertNotEqual(paint['index'], normal_map['index'])
+        self.assertNotEqual(paint['texCoord'], normal_map.get('texCoord', 0))
+        paint_uv = accessor(doc, binary, attrs[f"TEXCOORD_{paint['texCoord']}"])
+        for (x, y, _), (u, v) in zip(vertices, paint_uv, strict=True):
+            self.assertAlmostEqual(u, .5 + 10 * x, places=6)
+            self.assertAlmostEqual(v, .98 - 10 * y, places=6)
+        screen_mesh = next(m for m in doc['meshes'] if m['name'] == 'epaper_surface')
+        screen_finish = doc['materials'][screen_mesh['primitives'][0]['material']]
+        self.assertNotIn('KHR_materials_clearcoat', screen_finish.get('extensions', {}))
+        image = doc['images'][doc['textures'][normal_map['index']]['source']]
+        start = doc['bufferViews'][image['bufferView']]['byteOffset']
+        self.assertEqual(binary[start:start+8], b'\x89PNG\r\n\x1a\n')
+        shell = doc['accessors'][parts['shell']['POSITION']]
+        # Curved extrema may fall between tessellation vertices (0.09 mm deflection).
+        self.assertAlmostEqual(shell['max'][0] - shell['min'][0], 0.0808, delta=0.00009)
+        screen = parts['epaper_surface']
+        xyz = accessor(doc, binary, screen['POSITION'])
+        uv = accessor(doc, binary, screen['TEXCOORD_0'])
+        self.assertEqual(set(uv), {(0, 0), (1, 0), (1, 1), (0, 1)})
+        for (x, y, _), (u, v) in zip(xyz, uv, strict=True):
+            self.assertAlmostEqual(x, -0.023 + u * 0.05)
+            self.assertAlmostEqual(y, 0.063 + (0.5 - v) * 0.05 * 128 / 296)
+
+    def test_board_studies(self):
+        doc, binary = load_glb(ASSETS / 'boards.glb')
+        groups = {node['extras']['part'] for node in doc['nodes']}
+        self.assertEqual(groups, {'host','power','driver','radio','processor'})
+        masked = {n['name'] for n in doc['nodes'] if n['extras']['finish']=='masked'}
+        self.assertEqual(masked, {'hostTracks','powerTracks','powerPour'})
+        edges = {n['extras']['part'] for n in doc['nodes'] if n['extras']['finish']=='edge'}
+        self.assertEqual(edges, groups - {'processor'})
+        for group in groups - {'processor'}:
+            nodes = [n for n in doc['nodes'] if n['extras']['part'] == group]
+            self.assertTrue({'ink','brass','green','epoxy','ceramic','nickel'} <= {n['extras']['finish'] for n in nodes})
+            for node in nodes:
+                primitive = doc['meshes'][node['mesh']]['primitives'][0]
+                if node['extras']['finish'] == 'epoxy':
+                    finish = doc['materials'][primitive['material']]
+                    self.assertIn('normalTexture',finish)
+                    self.assertIn('metallicRoughnessTexture',finish['pbrMetallicRoughness'])
+                    self.assertIn('TEXCOORD_0',primitive['attributes'])
+                count = doc['accessors'][primitive['attributes']['POSITION']]['count']
+                self.assertLess(max(i for i, in accessor(doc,binary,primitive['indices'])),count)
+
     def test_self_contained_buffers_and_images(self):
         for variant, doc, binary in self.variants:
             with self.subTest(file=variant["file"]):

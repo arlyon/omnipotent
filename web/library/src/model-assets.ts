@@ -15,7 +15,7 @@ export const modelBytes = 206_200_909;
 export type ModelFile = keyof typeof modelFiles;
 
 export const modelCache = 'omnipotent-embeddinggemma2-q4-daa72c51';
-export type Request = { kind: 'load'; offline: boolean } | { kind: 'embed'; text: string };
+export type Request = { kind: 'load'; offline: boolean; embedded: boolean } | { kind: 'embed'; text: string };
 export type Reply =
   | { kind: 'progress'; loaded: number; total: number }
   | { kind: 'ready'; backend: 'WebGPU' | 'WebAssembly' }

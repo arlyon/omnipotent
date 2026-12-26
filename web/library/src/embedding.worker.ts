@@ -57,19 +57,27 @@ async function asset(name: ModelFile, cache: Cache | undefined, hosted: boolean)
   return data;
 }
 
-async function load() {
+async function load(embedded: boolean) {
   if (!self.isSecureContext) throw new Error('Browser search requires HTTPS or localhost.');
   const cache = typeof caches === 'undefined' ? undefined : await caches.open(modelCache);
   loaded = 0;
-  const manifest = await fetch(`${modelPath}/manifest.json`, { mode: 'same-origin', redirect: 'error' });
-  if (!manifest.ok && manifest.status !== 404) throw new Error('The model host is unavailable.');
-  const hosted = manifest.ok && manifest.headers.get('Content-Type')?.startsWith('application/json')
-    ? (await manifest.json()).hosted === true : false;
+  let hosted = false;
+  if (!embedded) {
+    const manifest = await fetch(`${modelPath}/manifest.json`, { mode: 'same-origin', redirect: 'error' });
+    if (!manifest.ok && manifest.status !== 404) throw new Error('The model host is unavailable.');
+    hosted = manifest.ok && manifest.headers.get('Content-Type')?.startsWith('application/json')
+      ? (await manifest.json()).hosted === true : false;
+  }
   const response = await fetch(kernel);
   if (!response.ok) throw new Error('Search kernel unavailable.');
   const wasm = await response.arrayBuffer();
-  const tokenizerJson = JSON.parse(new TextDecoder().decode(await asset('tokenizer.json', cache, hosted)));
-  const config = JSON.parse(new TextDecoder().decode(await asset('tokenizer_config.json', cache, hosted)));
+  async function json(name: ModelFile) {
+    const bytes = await asset(name, cache, hosted);
+    try { return JSON.parse(new TextDecoder().decode(bytes)); }
+    catch { throw new Error(`Invalid search asset: ${name}`); }
+  }
+  const tokenizerJson = await json('tokenizer.json');
+  const config = await json('tokenizer_config.json');
   tokenizer = new Tokenizer(tokenizerJson, config);
 
   encode = await createEncoder(wasm, await asset('model_q4.onnx_data', cache, hosted));
@@ -87,6 +95,6 @@ async function embed(text: string) {
 }
 
 self.addEventListener('message', async ({ data }: MessageEvent<Request>) => {
-  try { if (data.kind === 'load') { offline = data.offline; await load(); } else await embed(data.text); }
+  try { if (data.kind === 'load') { offline = data.offline; await load(data.embedded); } else await embed(data.text); }
   catch (error) { send({ kind: 'error', message: error instanceof Error ? error.message : 'Browser inference failed.' }); }
 });

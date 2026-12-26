@@ -57,7 +57,12 @@ function adapter(canvas) {
       }
       ctx.putImageData(image, 0, 0, x * 4, y, width * 4, height);
     }
+    // The WASM region list is reused on the next draw. Pass stable pixel bounds
+    // to presentation subscribers; the packed x and width are in four-pixel bytes.
+    const dirty = [];
+    for (let i=0; i<regions.length; i+=4) dirty.push([regions[i]*4, regions[i+1], regions[i+2]*4, regions[i+3]]);
     wasm.commit();
+    return dirty;
   };
 }
 
@@ -66,9 +71,9 @@ export function createEpaperSurface({ canvas = document.createElement('canvas'),
   let current, content, disposed = false;
   const listeners = new Set();
   function paint() {
-    draw(content);
+    const dirty = draw(content);
     canvas.setAttribute('aria-label', `Concept e-paper screen: ${content.label || content.title || 'Custom content'}`);
-    for (const listener of listeners) listener(canvas);
+    for (const listener of listeners) listener(canvas, dirty);
   }
   function setState(next) {
     if (!Object.hasOwn(screenStates, next)) throw new RangeError(`Unknown screen state: ${next}`);

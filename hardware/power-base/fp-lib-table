@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "Dock")(type "KiCad")(uri "${KIPRJMOD}/Dock.pretty")(options "")(descr "USB-C dock local parts"))
+)

@@ -1,53 +1,35 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { loadAssembly, separate } from './assembly.mjs';
+import { lightStudio } from './studio.mjs';
 import { modelPose, smoothstep } from './state.mjs';
 import { createEpaperSurface } from './epaper.mjs';
+import { epaperMaterial } from './epaper-material.mjs';
 import { collectionContent } from './collections.mjs';
 
 export async function createModel(host, { onReady, onFailure, onPose = () => {}, onViewChange = () => {} }) {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 0.95;
   renderer.setClearColor(0x000000, 0);
   renderer.domElement.setAttribute('aria-hidden', 'true');
   host.append(renderer.domElement);
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1.4, 1.4, 1.4, -1.4, 0.01, 20);
-  // The source is tilted in its own coordinates. Look along the measured
-  // display normal, with its long axis vertical, rather than adding a yaw.
-  const target = new THREE.Vector3(0, 0.605380237, -0.795936388).multiplyScalar(0.2);
-  camera.position.copy(target).addScaledVector(new THREE.Vector3(0, 0.795936388, 0.605380237), 5);
-  camera.lookAt(target);
-  const room = new RoomEnvironment();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const environment = pmrem.fromScene(room, 0.04);
-  scene.environment = environment.texture;
-  scene.environmentIntensity = 0.6;
-  room.dispose(); pmrem.dispose();
-  scene.add(new THREE.HemisphereLight(0xf9f4ed, 0x554640, 0.9));
-  const key = new THREE.DirectionalLight(0xfff8f0, 1.8);
-  key.position.set(-3, 4, 5); scene.add(key);
+  camera.position.z = 5;
+  const environment = lightStudio(renderer, scene);
   // Inspection is a separate parent transform, so scrolling can still animate the assembly.
-  const inspection = new THREE.Group(); inspection.position.copy(target); scene.add(inspection);
-  const assembly = new THREE.Group(); assembly.position.copy(target).negate(); inspection.add(assembly);
-  const viewUp = new THREE.Vector3(0, 0.605380237, -0.795936388).normalize();
+  const inspection = new THREE.Group(); scene.add(inspection);
+  const assembly = new THREE.Group(); inspection.add(assembly);
+  const viewUp = new THREE.Vector3(0, 1, 0);
   const viewRight = new THREE.Vector3(1, 0, 0);
   const yawRotation = new THREE.Quaternion(), pitchRotation = new THREE.Quaternion();
   let viewYaw = 0, viewPitch = 0, drag = null;
   const display = createEpaperSurface();
-  const texture = new THREE.CanvasTexture(display.canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.flipY = false;
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  texture.generateMipmaps = false;
-  let model, sled, fragments, origin, fragmentOrigin, seatOffset, panel;
+  const paper = epaperMaterial(display.canvas, renderer);
+  let model, panel;
   let disposed = false, visible = true, frame = 0, currentSeated = 0, transition = null;
   let displayKey = '', modelScale = 1;
   let latest = { progress: 0, separated: null, reduced: false, collection: null, collecting: false };
-  const unsubscribe = display.subscribe(() => { texture.needsUpdate = true; requestRender(); });
+  const unsubscribe = display.subscribe(() => { paper.map.needsUpdate = true; requestRender(); });
 
   function render(now = performance.now()) {
     frame = 0;
@@ -55,7 +37,7 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
     const { width, height } = host.getBoundingClientRect();
     if (width <= 0 || height <= 0) return;
     const ratio = width / height;
-    const halfHeight = Math.max(1.5 - (height < 500 ? 0.35 * currentSeated : 0), 0.82 / ratio);
+    const halfHeight = Math.max(.082 + .036 * (1 - currentSeated), .049 / ratio);
     camera.left = -halfHeight * ratio; camera.right = halfHeight * ratio;
     camera.top = halfHeight; camera.bottom = -halfHeight;
     camera.updateProjectionMatrix();
@@ -72,8 +54,9 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
         else if (elapsed < 760) state = 'refresh';
         if (elapsed >= 760) transition = null;
       }
-      sled.position.copy(origin).addScaledVector(seatOffset, currentSeated);
-      if (fragments) fragments.position.copy(fragmentOrigin).addScaledVector(seatOffset, currentSeated);
+      separate(model, .43 * (1 - currentSeated));
+      const bottom = model.getObjectByName('screw1').position.y - .0062;
+      model.position.y = -(.131 + bottom) / 2;
       const targetScale = latest.collecting && width >= 500 ? 0.84 : 1;
       modelScale = latest.reduced ? targetScale : THREE.MathUtils.lerp(modelScale, targetScale, 0.22);
       if (Math.abs(modelScale - targetScale) < 0.001) modelScale = targetScale;
@@ -198,29 +181,17 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
     for (const name of ['tabindex', 'role', 'aria-label', 'aria-describedby']) host.removeAttribute(name);
     cancelAnimationFrame(frame); resize.disconnect(); intersection.disconnect(); unsubscribe(); display.dispose();
     if (model) releaseModel(model);
-    texture.dispose(); environment.dispose(); renderer.dispose(); renderer.domElement.remove();
+    if (!panel) { paper.map.dispose(); paper.dispose(); }
+    environment.dispose(); renderer.dispose(); renderer.domElement.remove();
   }
   renderer.domElement.addEventListener('webglcontextlost', (event) => {
     event.preventDefault(); onFailure(); dispose();
   });
   try {
-    const gltf = await new GLTFLoader().loadAsync(new URL('../assets/models/omnipotent/omnipotent-1k.glb', import.meta.url).href);
-    model = gltf.scene;
+    model = await loadAssembly();
     if (disposed) { releaseModel(model); return { update, dispose, resetView }; }
-    const root = model.getObjectByName('omnipotent');
     panel = model.getObjectByName('epaper_surface');
-    sled = model.getObjectByName('sled_assembly');
-    fragments = model.getObjectByName('unidentified_fragments');
-    const offset = root?.userData.sled_seat_offset;
-    if (!sled || !panel?.isMesh || !Array.isArray(offset) || offset.length !== 3 || !offset.every(Number.isFinite)) {
-      throw new Error('Prepared screen or calibrated sled offset is missing');
-    }
-    seatOffset = new THREE.Vector3(...offset);
-    origin = sled.position.clone();
-    fragmentOrigin = fragments?.position.clone();
-    panel.material.dispose();
-    // Flat ink, no normal/bump input and no lighting-derived lettering or glare.
-    panel.material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
+    panel.material = paper;
     assembly.add(model);
     host.removeAttribute('aria-hidden');
     host.tabIndex = 0;
