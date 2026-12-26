@@ -8,6 +8,10 @@ export function coordinates(input: string): Position | undefined {
   if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return [lon,lat];
 }
 
+export function geoUri([lon, lat]: Position) {
+  return `geo:${lat.toFixed(5)},${lon.toFixed(5)}`;
+}
+
 export function mapLink(value: string) {
   if (!/^geo:/i.test(value)) return;
   const point = coordinates(value);

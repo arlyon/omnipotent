@@ -4,7 +4,7 @@
   import worker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
   import 'maplibre-gl/dist/maplibre-gl.css';
   import { landmarkIcon, mapStyle, type Archive } from './map-style.ts';
-  import { contains, coordinates, normalize, type Position } from './geo.ts';
+  import { contains, coordinates, geoUri, normalize, type Position } from './geo.ts';
   import Button from './ui/Button.svelte';
 
   let { archives, terrain, searchLibrary }: { archives: Archive[]; terrain: Archive[]; searchLibrary: (name: string) => void } = $props();
@@ -15,6 +15,15 @@
   let marker: Marker | undefined;
   let archive = $state<Archive>();
   let selected = $state<Place>();
+  let copyStatus = $state('');
+  async function copyPin(item: Place) {
+    try {
+      await navigator.clipboard.writeText(geoUri(item.point));
+      if (selected === item) copyStatus = 'Copied. Paste into Search to reopen.';
+    } catch {
+      if (selected === item) copyStatus = `Copy manually: ${geoUri(item.point)}`;
+    }
+  }
   let query = $state('');
   let focused = $state(false);
   let results = $state<Place[]>([]);
@@ -86,12 +95,12 @@
     if (!source) { error = 'Outside the installed maps. Try another location.'; return; }
     if (source.id !== archive?.id) open(source);
     if (!map) return;
-    error = ''; selected = item; query = '';
+    error = ''; selected = item; query = ''; copyStatus = '';
     marker?.remove();
     const element = document.createElement('div');
     element.className='map-pin';
     marker = new Marker({element,anchor:'bottom'}).setLngLat(item.point).addTo(map);
-    history.replaceState({},'',`/map?archive=${encodeURIComponent(source.id)}&at=${position(item.point).replace(' ','')}`);
+    history.replaceState({},'',`/map?archive=${encodeURIComponent(source.id)}&at=${geoUri(item.point).slice(4)}`);
     if (fly) map.flyTo({center:item.point, zoom:Math.max(map.getZoom(),Math.min(16,source.max_zoom+1)), duration:700, offset:offset()});
   }
   function offset(): Position { return canvas.clientWidth > 800 ? [80,0] : [0,-45]; }
@@ -192,10 +201,14 @@
   </div>
   {#if selected && !focused}
     {const item = $derived(selected)}
-    <div class="sheet">
+    <div class="sheet" role="region" aria-label="Selected place">
       <button class="close" aria-label="Clear selection" onclick={clear}>×</button>
       <small>{item.kind}</small><h1>{item.title}</h1>
-      <p>{position(item.point)}</p>
+      <button class="coordinates" aria-label={`Copy coordinates ${position(item.point)}`} onclick={() => copyPin(item)}>
+        {position(item.point)}
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h10a1 1 0 0 1 1 1v1"/></svg>
+      </button>
+      <small role="status">{copyStatus}</small>
       {#if item.aliases}<Button onclick={()=>searchLibrary(item.title)}>Search library</Button>{/if}
     </div>
   {/if}
@@ -216,7 +229,7 @@
   input { flex:1; min-width:0; height:3.1rem; outline:none; font-size:1rem; }
   .finder:focus-within { border-color:var(--ink); }
   svg { width:1.2rem; height:1.2rem; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
-  .actions { margin-top:.6rem; gap:.5rem; }
+  .actions { margin-top:.6rem; gap:.5rem; flex-wrap:wrap; }
   button,select { cursor:pointer; }
   .actions button,.actions select { min-height:2.5rem; padding:0 1rem; font-size:.92rem; font-weight:600; max-width:68%; overflow:hidden; }
   .actions button:hover,.matches button:hover,.matches button:focus-visible { background:#eeeae4; }
@@ -230,11 +243,22 @@
   .sheet { bottom:3.1rem; padding:1.1rem 1.3rem; border-radius:1rem; overflow-wrap:anywhere; }
   .sheet h1 { margin:.2rem 0; font-size:1.4rem; line-height:1.16; letter-spacing:-.035em; }
   .sheet small { text-transform:capitalize; }
-  .sheet p { margin:.35rem 0; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .coordinates { padding:0; min-height:44px; color:var(--muted); font-variant-numeric:tabular-nums; flex-wrap:wrap; }
+  .coordinates:is(:hover,:focus-visible) { color:var(--accent); }
+  .coordinates + small { text-transform:none; user-select:all; }
+  .actions button[aria-pressed=true] { background:var(--ink); color:var(--paper); }
+  @media (prefers-reduced-motion:no-preference) {
+    .sheet { animation: arrive .22s cubic-bezier(.22,1,.36,1); }
+    .canvas :global(.map-pin) { animation: plant .24s cubic-bezier(.22,1,.36,1); }
+    .actions button { transition: transform .14s, background-color .14s; }
+    .actions button:active { transform:translateY(2px); }
+  }
+  @keyframes arrive { from { opacity:0; transform:translateY(8px); } }
+  @keyframes plant { from { opacity:0; translate:0 -12px; } }
   .sheet :global([data-slot=button]) { margin-top:.65rem; }
   .close { float:right; font-size:1.5rem; width:2.6rem; height:2.6rem; justify-content:center; margin:-.5rem -.65rem 0 0; }
   .canvas :global(.map-pin) { width:2rem; height:2.45rem; pointer-events:none; }
-  .canvas :global(.map-pin)::before { content:''; position:absolute; inset:0 0 auto; height:2rem; border:3px solid white; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:var(--accent); box-shadow:-3px 4px 8px #38251c40; }
+  .canvas :global(.map-pin)::before { content:''; box-sizing:border-box; position:absolute; inset:0 0 auto; height:2rem; border:3px solid white; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:var(--accent); box-shadow:-3px 4px 8px #38251c40; }
   .canvas :global(.map-pin)::after { content:''; position:absolute; top:.68rem; left:.68rem; width:.64rem; height:.64rem; border-radius:50%; background:white; }
   .canvas :global(.maplibregl-ctrl-group) { border-radius:.85rem; box-shadow:var(--shadow); background:var(--paper); overflow:hidden; }
   .canvas :global(.maplibregl-ctrl-group button) { width:42px; height:42px; }

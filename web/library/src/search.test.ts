@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseEmbedding } from './search.ts';
-import { contains, coordinates, mapLink, normalize } from './geo.ts';
+import { contains, coordinates, geoUri, mapLink, normalize } from './geo.ts';
 import { articleView, externalUrl } from './reader.ts';
 import { articleUrl, parseArticlePath } from './routes.ts';
 import { modelBytes, modelFiles } from './model-assets.ts';
+
+test('a copied pin reopens in library search at the displayed precision', () => {
+  const uri = geoUri([-0.000012, 51.507219]);
+  assert.equal(uri, 'geo:51.50722,-0.00001');
+  assert.deepEqual(coordinates(uri), [-0.00001, 51.50722]);
+  assert.equal(mapLink(uri), '/map?at=51.50722,-0.00001');
+});
 
 test('map search preserves latitude order, WGS84 limits and scoped local links', () => {
   assert.deepEqual(coordinates('geo:43.78,11.25'), [11.25, 43.78]);

@@ -51,6 +51,7 @@
   let articleRequest = 0;
   let articleError = $state('');
   let query = $state('');
+  const destination = $derived(mapLink(query.trim()));
   let preview = $state(seed?.preview);
   const directory = $derived(!!preview?.management);
   let article = $state<Awaited<ReturnType<typeof readArticle>>>();
@@ -126,7 +127,6 @@
   }
   function submitSearch(event: SubmitEvent) {
     event.preventDefault();
-    const destination = mapLink(query.trim());
     if (destination) {
       history.pushState({}, '', destination);
       void showRoute();
@@ -221,14 +221,14 @@
 </header>
 
 {#if connection.unavailable}
-  <p class="offline" role="status">Library unreachable. Search and changes need a connection to Omnipotent.</p>
+  <p class="offline" role="status">Omnipotent is out of reach. You can still read articles saved in this browser.</p>
 {/if}
 {#if connection.unavailable && page !== 'article'}
   <section aria-labelledby="saved-heading">
     <h1 id="saved-heading">Saved articles</h1>
     {#if saved?.length}
       <ol class="rows">{#each saved as item}<li><a href={item.path} onclick={navigate}>{item.title}</a><small>Generation {item.generation}</small></li>{/each}</ol>
-    {:else if saved}<p>No articles saved in this browser yet.</p>{/if}
+    {:else if saved}<p>Reconnect and open an article to keep a copy here.</p>{/if}
   </section>
 {:else if page === 'map'}
   {#if mapError}<section><p role="alert">{mapError}</p><Button onclick={() => showRoute()}>Retry</Button></section>
@@ -247,18 +247,24 @@
     <form onsubmit={submitSearch} class="search-form">
       <label for="query" aria-label="Search query"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17l5 5 M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0"/></svg></label>
       <Input id="query" type="search" list={preferences.history ? 'recent' : undefined} autocomplete="off" bind:value={query} placeholder="Ask a question or find a topic" maxlength={256} required />
-      {#if model === 'off' && secure}
+      {#if destination}
+        <Button type="submit" class="primary" aria-label="Open coordinates on map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></Button>
+      {:else if model === 'off' && secure}
         <Button class="primary" onclick={enableBrowserSearch}>Retry</Button>
       {:else}
         <Button type="submit" class="primary" aria-label={searching ? 'Searching…' : 'Search'} disabled={searching || !secure || !query.trim()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v10H4m6-6-6 6 6 6"/></svg></Button>
       {/if}
-      {#if model !== 'off'}<span class="model-state" role="status">{searching && model === 'ready' ? 'Searching…' : modelStatus}</span>{/if}
     </form>
+    <div class={['model-state', { ready: model === 'ready' && !searching && !destination }]} role="status">
+      {#if destination}Open these coordinates on the map
+      {:else if model !== 'off'}{searching && model === 'ready' ? 'Searching…' : modelStatus}{/if}
+    </div>
     {#if preferences.history}<datalist id="recent">{#each preferences.recent as term}<option value={term}></option>{/each}</datalist>{/if}
-    {#if !secure}<p>Browser search needs HTTPS or localhost.</p>{/if}
-    {#if searchError}<p role="alert">{searchError}</p>{/if}
+    {#if !destination && !secure}<p>Browser search needs HTTPS or localhost.</p>{/if}
+    {#if !destination && searchError}<p role="alert">{searchError}</p>{/if}
     {#if hits}
-      <h2>{hits.length} {hits.length === 1 ? 'match' : 'matches'}</h2>
+      <h2 aria-live="polite">{hits.length ? `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}` : 'No matches in this library'}</h2>
+      {#if !hits.length}<p>Try a broader topic or a different name.</p>{/if}
       {#if hits.length}
         {#if !preview}<p>The current device API returns passage locations, not snippets or article bodies.</p>{/if}
         <ol class="rows results">
@@ -318,10 +324,15 @@
   .search-form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent) 12%, transparent); }
   .search-form svg { width: 1.4rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; vertical-align: middle; }
   .search-form :global(button) { border-radius: 3rem; min-width: 3rem; height: 3rem; }
-  @media(prefers-reduced-motion:no-preference) { .search-form { transition: box-shadow .2s, border-color .2s; } }
-  .search-form { position: relative; }
-  .model-state { position: absolute; top: 100%; right: 1rem; padding-top: .45rem; color: var(--muted); font-size: .86rem; opacity: 0; }
-  .search-form:is(:hover, :focus-within) .model-state { opacity: 1; }
+  .search-form:focus-within label { color: var(--accent); }
+  .model-state { min-height: 1.9rem; padding: .45rem 1rem 0; text-align: right; color: var(--muted); font-size: .86rem; font-variant-numeric: tabular-nums; }
+  .search-form:not(:hover,:focus-within) + .ready { opacity: 0; }
+  @media(prefers-reduced-motion:no-preference) {
+    .search-form { transition: box-shadow .2s, border-color .2s; }
+    .model-state { transition: opacity .16s; }
+    .results { animation: reveal .22s cubic-bezier(.22,1,.36,1); }
+  }
+  @keyframes reveal { from { opacity: 0; transform: translateY(5px); } }
   h2 { font-size: 1.1rem; margin-top: 2rem; }
   p { max-width: 65ch; }
   .lead { margin-bottom: 1.45rem; color: var(--muted); }

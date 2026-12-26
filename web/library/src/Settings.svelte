@@ -40,6 +40,7 @@
   let closed = false;
   const busy = $derived(loading || !!catalog?.busy);
   const transfer = $derived(catalog?.transfer);
+  let installedNotice = $state('');
   const phaseNames = { downloading:'Downloading', verifying:'Verifying', activating:'Activating', pausing:'Pausing', cancelling:'Cancelling' };
   const extent = $derived(catalog?.largest ?? catalog?.free ?? 0);
   const available = $derived(catalog?.available.filter((item, i, all) => {
@@ -85,9 +86,15 @@
     }
     loading = true;
     error = '';
+    if (action) installedNotice = '';
     try {
       const next = await libraryState(action);
       if (closed) return;
+      if (transfer && !next.transfer && !next.error && next.installed.some(({release}) =>
+        release.id === transfer?.id && release.generation === transfer?.generation)) {
+        installedNotice = `${displayName(transfer.id)} is ready to use.`;
+      }
+      if (next.transfer || next.error) installedNotice = '';
       catalog = next;
       timer = setTimeout(() => void run(), catalog.busy ? 700 : 30000);
       if (catalog.busy) return;
@@ -199,6 +206,7 @@
       </section>
       <section id="collections">
         <div class="heading"><h2>Collections</h2><button class="action" aria-expanded={editor === 'browse'} onclick={() => editor = editor === 'browse' ? '' : 'browse'}>{editor === 'browse' ? 'Close' : '+ Browse'}</button></div>
+        <div class="installed-notice" role="status">{installedNotice}</div>
         {#if transfer}
           {const active = $derived(transfer)}
           {const percent = $derived(Math.floor(active.bytes * 100 / active.total))}
@@ -332,6 +340,9 @@
   .row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
   .row:last-child { border:0; }
   .transfer { padding:.85rem 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .installed-notice:not(:empty) { padding-block:.5rem; font-weight:600; }
+  .installed-notice:not(:empty)::before { content:'✓'; margin-right:.5rem; color:var(--accent); }
+  .transfer strong { font-variant-numeric:tabular-nums; }
   progress { display:block; width:100%; height:.55rem; accent-color:var(--accent); margin:.6rem 0; }
   .controls { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
   .controls small { margin-right:auto; }

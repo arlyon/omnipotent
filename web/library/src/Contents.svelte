@@ -16,7 +16,8 @@
       frame = 0;
       let i = sections.length - 1;
       while (i > 0 && sections[i].getBoundingClientRect().top > innerHeight * .2) i--;
-      active = i;
+      // A short final section may never reach the tracking line.
+      active = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 1 ? sections.length - 1 : i;
     });
   }
   onMount(() => {
@@ -62,7 +63,7 @@
     <a href={`#${section.id}`} aria-label={label} draggable="false" aria-current={active === i ? 'location' : undefined}
       onclick={event => { if (dragged && event.detail) event.preventDefault(); }}
       class={{ minor: section.matches('section:not(:has(> h2))') }}>
-      <span>{label}</span>
+      <span>{#if dragging && active === i}<b>{i + 1} / {sections.length}</b>{/if}{label}</span>
     </a>
   {/each}
 </nav>
@@ -75,6 +76,7 @@
   .minor::before { transform: scaleX(.55); }
   a:is([aria-current], :hover, :focus-visible) { color: var(--accent); }
   a[aria-current]::before { transform: scaleX(1.4); opacity: 1; }
+  b { margin-right: .6rem; font-variant-numeric: tabular-nums; }
   span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   @media (min-width: 88rem) { nav { left: max(1rem, 50vw - 41rem); width: 15rem; } span { max-height: 100%; } }
   @media (max-width: 87.99rem) {
