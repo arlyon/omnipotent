@@ -325,6 +325,10 @@ fn library_wire_contract() {
     ] {
         http(&d, &format!("GET {path}"), Value::Null, 404);
     }
+    let usage = http(&d, "GET /library/usage", Value::Null, 200);
+    assert_eq!(usage["bundles"], json!([]));
+    assert_eq!(usage["decoder_bytes"], 0);
+    assert!(usage["workspace_bytes"].as_u64().unwrap() > 0);
     let storage = http(&d, "GET /storage", Value::Null, 200);
     let library = http(&d, "GET /library", Value::Null, 200);
     let seed = http(&d, "GET /bootstrap", Value::Null, 200);

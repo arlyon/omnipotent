@@ -94,9 +94,44 @@ pub struct Layout {
     spans: u64,
     dictionary: u64,
 }
+/// Disjoint physical byte counts, derived from the validated section boundaries.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SectionBytes {
+    pub records: u64,
+    pub routing: u64,
+    pub codebooks: u64,
+    pub codes: u64,
+    pub vectors: u64,
+    pub norms: u64,
+    pub mappings: u64,
+    pub directory: u64,
+    pub dictionary: u64,
+}
+
 impl Layout {
+    /// Inspect a search collection without reading the frames or loading Zstd.
+    pub fn inspect(prefix: &[u8], len: u64) -> Result<(Self, SectionBytes), RecordError> {
+        let (layout, dir) = Self::parse_directory(prefix, len)?;
+        let sections = SectionBytes {
+            records: layout.spans - layout.frames,
+            routing: dir.books_offset() as u64,
+            codebooks: (dir.codes_offset() - dir.books_offset()) as u64,
+            codes: dir.vectors_offset() - dir.codes_offset() as u64,
+            vectors: dir.norms_offset() - dir.vectors_offset(),
+            norms: dir.index_end() - dir.norms_offset(),
+            mappings: (layout.offsets - layout.groups) + (layout.dictionary - layout.spans),
+            directory: HEADER_BYTES as u64 + (layout.frames - layout.offsets),
+            dictionary: len - layout.dictionary,
+        };
+        Ok((layout, sections))
+    }
+
     /// Only the envelope and inner search directory are required to mount.
     pub fn parse(prefix: &[u8], len: u64) -> Result<Self, RecordError> {
+        Self::parse_directory(prefix, len).map(|(layout, _)| layout)
+    }
+    fn parse_directory(prefix: &[u8], len: u64) -> Result<(Self, Directory<'_>), RecordError> {
         let header = Header::parse(prefix)?;
         let dir = Directory::parse(&prefix[HEADER_BYTES..])?;
         let rows = u32::try_from(dir.rows).map_err(|_| RecordError::Size)?;
@@ -117,16 +152,19 @@ impl Layout {
         if spans < frames + u64::from(docs) || (docs == 0 && frames != spans) {
             return Err(RecordError::Size);
         }
-        Ok(Self {
-            header,
-            rows,
-            docs,
-            groups,
-            offsets,
-            frames,
-            spans,
-            dictionary,
-        })
+        Ok((
+            Self {
+                header,
+                rows,
+                docs,
+                groups,
+                offsets,
+                frames,
+                spans,
+                dictionary,
+            },
+            dir,
+        ))
     }
     pub fn header(&self) -> Header {
         self.header

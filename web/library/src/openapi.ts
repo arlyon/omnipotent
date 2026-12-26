@@ -967,6 +967,45 @@ export default {
         ],
         "type": "object"
       },
+      "BundleUsage": {
+        "properties": {
+          "articles": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "generation": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rows": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/SectionBytes"
+          }
+        },
+        "required": [
+          "id",
+          "generation",
+          "bytes",
+          "articles",
+          "rows",
+          "sections"
+        ],
+        "type": "object"
+      },
       "Bundles": {
         "properties": {
           "available": {
@@ -1548,6 +1587,38 @@ export default {
           "transfer",
           "busy",
           "error"
+        ],
+        "type": "object"
+      },
+      "LibraryUsage": {
+        "properties": {
+          "bundles": {
+            "items": {
+              "$ref": "#/components/schemas/BundleUsage"
+            },
+            "type": "array"
+          },
+          "cache_bytes": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "decoder_bytes": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspace_bytes": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspace_bytes",
+          "cache_bytes",
+          "decoder_bytes",
+          "bundles"
         ],
         "type": "object"
       },
@@ -2595,6 +2666,68 @@ export default {
         ],
         "type": "object"
       },
+      "SectionBytes": {
+        "description": "Disjoint physical byte counts, derived from the validated section boundaries.",
+        "properties": {
+          "codebooks": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "codes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dictionary": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "directory": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mappings": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "norms": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "records": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "routing": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "vectors": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "records",
+          "routing",
+          "codebooks",
+          "codes",
+          "vectors",
+          "norms",
+          "mappings",
+          "directory",
+          "dictionary"
+        ],
+        "type": "object"
+      },
       "Source": {
         "additionalProperties": false,
         "properties": {
@@ -3541,6 +3674,33 @@ export default {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LibraryState"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/library/usage": {
+      "get": {
+        "operationId": "Usage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryUsage"
                 }
               }
             },

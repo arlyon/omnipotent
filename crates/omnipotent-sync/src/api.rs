@@ -17,6 +17,24 @@ pub struct MapArchive {
 }
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
+pub struct LibraryUsage {
+    pub workspace_bytes: usize,
+    pub cache_bytes: usize,
+    pub decoder_bytes: usize,
+    pub bundles: Vec<BundleUsage>,
+}
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct BundleUsage {
+    pub id: String,
+    pub generation: u64,
+    pub bytes: u64,
+    pub articles: u32,
+    pub rows: u32,
+    pub sections: omnipotent_format::v3::SectionBytes,
+}
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
 pub struct Bootstrap {
     pub preview: Capabilities,
     pub status: DeviceStatus,

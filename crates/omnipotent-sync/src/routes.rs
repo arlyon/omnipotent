@@ -146,6 +146,7 @@ routes! {
     Preview GET "/preview" => 200 Capabilities |a| Ok(a.backend.metadata());
     Status GET "/status" => 200 DeviceStatus |a| Ok(a.backend.status());
     Library GET "/library" => 200 LibraryState |a| a.backend.catalog(None);
+    Usage GET "/library/usage" => 200 LibraryUsage |a| a.usage();
     Update POST "/library" (action: Action) => 200 LibraryState |a| a.backend.catalog(Some(action));
     Search POST "/search" (query: SearchQuery) => 200 SearchResults |a| a.search(query);
     Article GET "/resources/{collection}/{generation}/{id}" [collection:String, generation:NonZeroU64, id:u32]

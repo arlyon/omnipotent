@@ -271,6 +271,33 @@ impl<'a, B: Backend> App<'a, B> {
             hosting: crate::api::Hosting::BROWSER_ONLY,
         })
     }
+    /// Reuse idle decoder memory. Unrecognised layouts remain in the catalogue
+    /// total but have no section breakdown; I/O errors are not zero usage.
+    pub fn usage(&mut self) -> Result<crate::api::LibraryUsage> {
+        let mut bundles = Vec::new();
+        for mount in self.backend.mounts("omnibin")? {
+            let n = mount.bytes.min(v3::DIRECTORY_PREFIX_BYTES as u64) as usize;
+            let prefix = self.scratch.arena.get_mut(..n).ok_or(Error::Space)?;
+            mount.read(0, prefix)?;
+            let Ok((layout, sections)) = v3::Layout::inspect(prefix, mount.bytes) else {
+                continue;
+            };
+            bundles.push(crate::api::BundleUsage {
+                id: mount.id,
+                generation: mount.generation,
+                bytes: mount.bytes,
+                articles: layout.articles(),
+                rows: layout.rows(),
+                sections,
+            });
+        }
+        Ok(crate::api::LibraryUsage {
+            workspace_bytes: size_of::<Work>(),
+            cache_bytes: self.scratch.cache.len(),
+            decoder_bytes: self.scratch.arena.len(),
+            bundles,
+        })
+    }
     pub fn search(&mut self, data: SearchQuery) -> Result<SearchResults> {
         let query = checked_vector(data)?;
         let s = &mut self.scratch;
