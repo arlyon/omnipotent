@@ -463,8 +463,10 @@ private theorem header_inverse (h : bundle.Header) (valid : Layout.Valid h) (boo
     rw [UScalar.eq_equiv_bv_eq,BitVec.toNat_eq]; exact narrow_val _ _ x.bv.isLt
   have hw : h.article_offset_bytes = 8#u8 := by scalar_tac
   have hz : h.reserved = 0#u8 := by scalar_tac
+  -- Rewrite the whole magic before the reserved byte: both end in zero.
   simp only [header,hc,ha,Layout.clusters,Layout.articles,same,le32,model,bundle.MAGIC,
-    ← magic,← quant,← hw,← hz]
+    ← magic,← quant,← hw]
+  rw [← hz]
 
 private theorem row_columns (cs : List Code) (vs : List Query) (ns : List U32) (ps : List Catalog.Passage)
     (hv : vs.length = cs.length) (hn : ns.length = cs.length) (hp : ps.length = cs.length) :

@@ -7,7 +7,8 @@ def clusters (h : Header) := (core.num.U32.from_le_bytes h.clusters).val
 def articles (h : Header) := (core.num.U32.from_le_bytes h.articles).val
 
 def Version (h : Header) : Prop :=
-  h.magic = Std.Array.make 8#usize [79#u8, 77#u8, 78#u8, 73#u8, 66#u8, 73#u8, 78#u8, 2#u8] ∧
+  -- Inner OMNIPQ8\0 search header, not the outer OMNIBIN envelope.
+  h.magic = Std.Array.make 8#usize [79#u8, 77#u8, 78#u8, 73#u8, 80#u8, 81#u8, 56#u8, 0#u8] ∧
   h.quantizer = Std.Array.make 4#usize [80#u8, 81#u8, 56#u8, 73#u8] ∧ h.article_offset_bytes.val = 8
 
 def Valid (h : Header) : Prop := Version h ∧ clusters h ≤ 256 ∧ h.center_bits.val ≤ 14 ∧
