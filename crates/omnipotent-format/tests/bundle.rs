@@ -34,6 +34,27 @@ fn grouped_offsets_are_wide_and_independent_of_decompression() {
         panic!("expected the original search layout")
     };
     assert_eq!(d.search(), 4096..4096 + search);
+    let (_, usage) = Layout::inspect(&prefix, size).unwrap();
+    assert_eq!(usage.records, edge + 20);
+    assert_eq!(usage.routing, h.directory_len() as u64 + 256);
+    assert_eq!(usage.codebooks, 65536);
+    assert_eq!((usage.codes, usage.vectors, usage.norms), (64, 512, 8));
+    assert_eq!(usage.mappings, (2 + 3) * 12);
+    assert_eq!(usage.directory, 4096 + 3 * 8);
+    assert_eq!(usage.dictionary, 1024);
+    assert_eq!(
+        usage.records
+            + usage.routing
+            + usage.codebooks
+            + usage.codes
+            + usage.vectors
+            + usage.norms
+            + usage.mappings
+            + usage.directory
+            + usage.dictionary,
+        size
+    );
+    assert!(Layout::inspect(&prefix[..4096], size).is_err());
     assert_eq!(d.pair_offset(DocumentId(1)).unwrap(), arena - 16);
     let mut pair = [0u8; 16];
     pair[..8].copy_from_slice(&(edge - 5).to_le_bytes());

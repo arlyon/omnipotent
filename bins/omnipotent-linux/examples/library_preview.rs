@@ -214,6 +214,7 @@ async fn desktop_contract_over_loopback() -> Result<()> {
         ("preview", 200),
         ("status", 200),
         ("library", 200),
+        ("library/usage", 200),
         ("resources/missing/1/0", 404),
         ("jobs", 404),
     ] {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { libraryState, type Bootstrap, type LibraryAction, type readPreview, type readStatus } from './api.ts';
+  import { libraryState, readUsage, type Bootstrap, type LibraryAction, type readPreview, type readStatus } from './api.ts';
   import { modelCache, modelPath, modelBytes } from './model-assets.ts';
   import { preferences, change } from './preferences.svelte.ts';
   import { clearArticles } from './offline.svelte.ts';
@@ -60,16 +60,40 @@
     const unit = n >= 1024 ** 4 ? 4 : n >= 1024 ** 3 ? 3 : 2;
     return `${+(n / 1024 ** unit).toFixed(1)} ${['MiB','GiB','TiB'][unit - 2]}`;
   }
+  let usage = $state<Awaited<ReturnType<typeof readUsage>>>();
+  let usageFailed = $state(false);
+  // A progress poll does not change the mounted generations. Avoid re-reading
+  // every directory until the set of files actually changes.
+  const snapshot = $derived(catalog && JSON.stringify([catalog.visible, catalog.installed.map(i => i.release.sha256)]));
+  $effect(() => {
+    if (!snapshot) return;
+    const controller = new AbortController();
+    usage = undefined;
+    usageFailed = false;
+    void readUsage(controller.signal).then(result => {
+      if (!controller.signal.aborted) usage = result;
+    }).catch(() => { if (!controller.signal.aborted) usageFailed = true; });
+    return () => controller.abort();
+  });
+  const inspected = $derived((usage?.bundles ?? []).filter(bundle => {
+    const same = (other: { id?: string; generation?: number; bytes?: number }) =>
+      bundle.id === other.id && bundle.generation === other.generation && bundle.bytes === other.bytes;
+    return (catalog?.visible && same(preview)) || catalog?.installed.some(i => same(i.release));
+  }));
   const storage = $derived.by(() => {
     if (!catalog) return [];
     const collections = (catalog.visible ? preview.bytes ?? 0 : 0) + catalog.installed.reduce((sum, entry) => sum + entry.release.bytes, 0);
+    const indexes = inspected.reduce((sum, { sections: s }) => sum + s.routing + s.codebooks + s.codes + s.vectors + s.norms, 0);
+    const metadata = inspected.reduce((sum, { sections: s }) => sum + s.directory + s.mappings + s.dictionary, 0);
     const model = hosting?.bytes ?? 0;
     const partial = catalog.partial ?? 0;
     const other = Math.max(0, catalog.capacity - catalog.free - collections - model - partial);
     return [
       { label:'Firmware', bytes:catalog.flash?.firmware ?? 0, color:'oklch(46% .06 245)' },
       { label:'System & reserved', bytes:(catalog.flash?.reserved ?? 0) + (catalog.flash ? other : 0), color:'oklch(64% .02 249)' },
-      { label:'Collections', bytes:collections, color:'var(--accent)' },
+      { label:'Collections', bytes:collections - indexes - metadata, color:'var(--accent)' },
+      { label:'Vector indexes', bytes:indexes, color:'oklch(52% .09 181)' },
+      { label:'Bundle metadata', bytes:metadata, color:'oklch(55% .09 302)' },
       { label:'Model', bytes:model, color:'oklch(74% .13 70)' },
       { label:'Temporary', bytes:partial, color:'oklch(70% .025 249)' },
       { label:'Other', bytes:catalog.flash ? 0 : other, color:'oklch(44% .035 254)' },
@@ -198,6 +222,42 @@
           {#if catalog.capacity}<div class="bar" aria-hidden="true">{#each storage as item}<i style:background={item.color} style:flex={item.bytes}></i>{/each}</div>{/if}
           <div class="legend">{#each storage as item}<span><i style:background={item.color}></i>{item.label} <b>{size(item.bytes)}</b></span>{/each}</div>
         </div>
+        {#if usage}
+          {#each inspected as bundle}
+            {const s = $derived(bundle.sections)}
+            <details class="usage">
+              <summary>{displayName(bundle.id)} · {size(bundle.bytes)}</summary>
+              <small>Generation {bundle.generation} · {bundle.articles.toLocaleString()} articles · {bundle.rows.toLocaleString()} vectors</small>
+              <dl>
+                <dt>Compressed articles</dt><dd>{size(s.records)}</dd>
+                <dt>Routing and centroids</dt><dd>{size(s.routing)}</dd>
+                <dt>Codebooks</dt><dd>{size(s.codebooks)}</dd>
+                <dt>Vector codes</dt><dd>{size(s.codes)}</dd>
+                <dt>Reranking vectors</dt><dd>{size(s.vectors)}</dd>
+                <dt>Vector norms</dt><dd>{size(s.norms)}</dd>
+                <dt>Passage mappings</dt><dd>{size(s.mappings)}</dd>
+                <dt>Header and article directory</dt><dd>{size(s.directory)}</dd>
+                <dt>Compression dictionary</dt><dd>{size(s.dictionary)}</dd>
+              </dl>
+            </details>
+          {/each}
+          {#if inspected.length < catalog.installed.length + Number(catalog.visible && !!preview.bytes)}
+            <small>Collections without a section breakdown are counted at their full size.</small>
+          {/if}
+          <details class="usage">
+            <summary>Search memory · {size(usage.workspace_bytes + usage.cache_bytes + usage.decoder_bytes)}</summary>
+            <small>Reserved buffers, separate from storage. Search reuses one routing cache for each bundle in turn. No shared index is stored on disk by the search service.</small>
+            <dl>
+              <dt>Vector workspace</dt><dd>{size(usage.workspace_bytes)}</dd>
+              <dt>Routing cache</dt><dd>{size(usage.cache_bytes)}</dd>
+              <dt>Article decoder</dt><dd>{size(usage.decoder_bytes)}</dd>
+            </dl>
+          </details>
+        {:else if usageFailed}
+          <small>Index details unavailable. Collection totals include indexes.</small>
+        {:else}
+          <small>Reading index details…</small>
+        {/if}
         {#if catalog.partial !== undefined}
           <div class="row"><div>Temporary files<small>{catalog.partial ? `${size(catalog.partial)} of incomplete downloads` : 'No incomplete downloads'}</small></div>
             {#if !transfer && (catalog.partial || catalog.available.some(item => item.staged != null || item.blocked))}<Button disabled={busy} onclick={() => { if (confirm('Clear incomplete downloads? They will restart from the beginning.')) void run({action:'clear_partial'}); }}>Clear</Button>{/if}
@@ -353,6 +413,10 @@
   .bar { display:flex; height:.85rem; border-radius:.3rem; overflow:hidden; gap:2px; margin:.8rem 0 1rem; }
   .bar i { min-width:2px; }
   .legend { flex-wrap:wrap; justify-content:start; gap:.5rem 1.15rem; font-size:.825rem; color:var(--muted); }
+  .usage { border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+  .usage summary { cursor:pointer; padding:.85rem 0; }
+  .usage dl { display:grid; grid-template-columns:1fr auto; gap:.35rem 1rem; font-size:.9rem; }
+  .usage dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
   .legend span { gap:.35rem; }
   .legend i { width:.54rem; height:.54rem; border-radius:50%; }
   b { font-weight:400; color:var(--ink); }

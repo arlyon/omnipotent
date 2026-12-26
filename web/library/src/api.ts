@@ -85,6 +85,10 @@ export async function readStatus() {
   return body(await api['/status'].get());
 }
 
+export async function readUsage(signal: AbortSignal) {
+  return body(await api['/library/usage'].get({ signal }));
+}
+
 export async function libraryState(action?: LibraryAction) {
   const library = api['/library'];
   return body(action ? await library.post({ json: action }) : await library.get());
