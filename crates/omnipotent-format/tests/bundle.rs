@@ -15,8 +15,12 @@ fn grouped_offsets_are_wide_and_independent_of_decompression() {
     };
     let h = Header::new(1, 2, "test", 6, 6);
     let mut prefix = envelope.encode().to_vec();
-    assert_eq!(&prefix[..8], b"OMNIBIN\x01");
-    assert_eq!(prefix.len(), 4096);
+    let mut original = [0u8; 4096];
+    original[..8].copy_from_slice(b"OMNIBIN\x01");
+    original[8..12].copy_from_slice(&3u32.to_le_bytes());
+    original[12..16].copy_from_slice(&1024u32.to_le_bytes());
+    original[16..48].fill(42);
+    assert_eq!(prefix, original);
     prefix.extend(h.as_bytes());
     prefix.extend([0, 2, 1].map(U32::new).as_bytes());
     prefix.resize(4096 + h.directory_len(), 0);
@@ -24,7 +28,11 @@ fn grouped_offsets_are_wide_and_independent_of_decompression() {
     let arena = 4096 + search + 2 * 12 + 3 * 8;
     let edge = 1u64 << 32;
     let size = arena + edge + 20 + 3 * 12 + 1024;
-    let d = Layout::parse(&prefix, size).unwrap();
+    let omnipotent_format::Collection::ArticleSearch(d) =
+        omnipotent_format::Collection::parse(&prefix, size).unwrap()
+    else {
+        panic!("expected the original search layout")
+    };
     assert_eq!(d.search(), 4096..4096 + search);
     assert_eq!(d.pair_offset(DocumentId(1)).unwrap(), arena - 16);
     let mut pair = [0u8; 16];

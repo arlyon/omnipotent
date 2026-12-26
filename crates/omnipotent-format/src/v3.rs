@@ -1,5 +1,7 @@
-//! OMNIBIN v1, little endian. One 4 KiB page precedes the internal PQ8I search
-//! prefix. Then: (document, first, count) triples, u64 frame boundaries,
+//! OMNIBIN v1, little endian. The first 4 KiB page holds the magic, search
+//! fields (8..48) and resource directory descriptor (48..64). Unused fields
+//! are zero. Search collections follow the page with a PQ8I search prefix,
+//! (document, first, count) triples, u64 frame boundaries,
 //! independent Zstd frames, (node, start, end) triples and the shared dictionary.
 //! All positions are absolute u64 file offsets, even on a 32-bit reader.
 mod address;
@@ -13,6 +15,18 @@ pub const HEADER_BYTES: usize = 4096;
 pub const DIRECTORY_PREFIX_BYTES: usize = HEADER_BYTES + 2112;
 pub const ENTRY_BYTES: usize = 12;
 pub const MAX_DICT: u32 = 1 << 20;
+
+pub(crate) const RESOURCE_FIELDS: Range<usize> = 48..64;
+
+pub(crate) fn page(bytes: &[u8]) -> Result<&[u8; HEADER_BYTES], RecordError> {
+    let h = bytes
+        .first_chunk::<HEADER_BYTES>()
+        .ok_or(RecordError::Truncated)?;
+    if h[..8] != MAGIC || h[RESOURCE_FIELDS.end..].iter().any(|b| *b != 0) {
+        return Err(RecordError::Version);
+    }
+    Ok(h)
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Header {
@@ -31,11 +45,9 @@ impl Header {
         bytes
     }
     pub fn parse(bytes: &[u8]) -> Result<Self, RecordError> {
-        let h = bytes
-            .first_chunk::<HEADER_BYTES>()
-            .ok_or(RecordError::Truncated)?;
-        if h[..8] != MAGIC || h[48..].iter().any(|b| *b != 0) {
-            return Err(RecordError::Version);
+        let h = page(bytes)?;
+        if h[RESOURCE_FIELDS].iter().any(|b| *b != 0) {
+            return Err(RecordError::Invalid);
         }
         let dictionary_bytes = u32::from_le_bytes(h[12..16].try_into().unwrap());
         if !(1..=MAX_DICT).contains(&dictionary_bytes) {

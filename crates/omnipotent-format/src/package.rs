@@ -1,4 +1,4 @@
-//! Shared resource metadata and passage locations for packed article bundles.
+//! Shared resource metadata and optional passage locations for collections.
 use alloc::string::String;
 use serde::{Deserialize, Serialize};
 
@@ -9,9 +9,12 @@ use zerocopy::{
 };
 
 pub const ARTICLE_MEDIA_TYPE: &str = "application/vnd.omnipotent.article+binary";
-pub const MAX_ARTICLE_BYTES: usize = 16 * 1024 * 1024;
+pub const TIDE_STATIONS_MEDIA_TYPE: &str = "application/vnd.omnipotent.tide-stations+binary";
+/// Bounded records and metadata only; native resource sizes use u64.
+pub const MAX_RECORD_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_ARTICLE_BYTES: usize = MAX_RECORD_BYTES;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ResourceKind {
     Article,
@@ -19,6 +22,7 @@ pub enum ResourceKind {
     Map,
     Media,
     Data,
+    TideStations,
 }
 
 /// Object IDs are opaque package-local keys, never filesystem paths or URLs.
@@ -42,10 +46,17 @@ pub struct Resource {
 
 impl Resource {
     pub fn is_valid(&self) -> bool {
-        !self.title.trim().is_empty()
-            && self.media_type.contains('/')
-            && self.media_type.bytes().all(|b| b.is_ascii_graphic())
-            && (self.kind != ResourceKind::Article || self.media_type == ARTICLE_MEDIA_TYPE)
+        self.kind.accepts(&self.title, &self.media_type)
+    }
+}
+
+impl ResourceKind {
+    pub(crate) fn accepts(self, title: &str, media_type: &str) -> bool {
+        !title.trim().is_empty()
+            && media_type.contains('/')
+            && media_type.bytes().all(|b| b.is_ascii_graphic())
+            && (self != Self::Article || media_type == ARTICLE_MEDIA_TYPE)
+            && (self == Self::TideStations) == (media_type == TIDE_STATIONS_MEDIA_TYPE)
     }
 }
 

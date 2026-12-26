@@ -55,7 +55,7 @@ enum Action {
         #[arg(long, requires = "at")]
         output: Option<PathBuf>,
     },
-    /// Generate a local review catalog for native vector archives and v2 knowledge bundles.
+    /// Generate a local review catalog for maps, search bundles and typed resource collections.
     Catalog {
         #[arg(required = true)]
         input: Vec<PathBuf>,
@@ -170,6 +170,65 @@ fn tile(file: &mut File, h: &Header, p: Point, z: u8) -> Result<Option<(u32, u32
 fn describe(h: Header) -> serde_json::Value {
     json!({"format":"pmtiles","version":3,"tile_type":"mvt","bbox":h.bounds.degrees(),"min_zoom":h.min,"max_zoom":h.max})
 }
+fn binary_catalog(f: &mut File) -> Result<serde_json::Value> {
+    use omnipotent_format::{Collection, DocumentId, Record, bundle, v3};
+    let size = f.metadata()?.len();
+    f.rewind()?;
+    let mut raw = vec![0; 32];
+    f.read_exact(&mut raw)?;
+    if raw.starts_with(&v3::MAGIC) {
+        raw.resize(v3::HEADER_BYTES, 0);
+        f.read_exact(&mut raw[32..])?;
+        raw.resize(Collection::prefix_bytes(&raw, size)?, 0);
+        f.read_exact(&mut raw[v3::HEADER_BYTES..])?;
+        return match Collection::parse(&raw, size)? {
+            Collection::Resources(directory) => {
+                directory.validate()?;
+                let mut kinds = std::collections::BTreeMap::new();
+                for i in 0..directory.count() {
+                    *kinds.entry(directory.item(i)?.kind).or_insert(0u32) += 1;
+                }
+                Ok(json!({"format":"omnibin", "version":1,
+                    "resources":directory.count(), "kinds":kinds}))
+            }
+            Collection::ArticleSearch(layout) => {
+                let h = bundle::Header::parse(&raw[v3::HEADER_BYTES..])?;
+                Ok(
+                    json!({"format":"omnibin", "version":1, "model_tag":h.model_tag(),
+                    "articles":layout.articles(), "passages":layout.rows(), "dimensions":bundle::DIMENSIONS}),
+                )
+            }
+        };
+    }
+    let h = bundle::Header::parse(&raw)?;
+    raw.resize(h.directory_len(), 0);
+    f.read_exact(&mut raw[32..])?;
+    let directory = bundle::Directory::parse(&raw)?;
+    let mut info = json!({"format":"omnibin-v2", "model_tag": h.model_tag(),
+        "articles": h.article_count(), "passages": directory.rows,
+        "dimensions": bundle::DIMENSIONS});
+    if h.article_count() > 0 {
+        for id in [DocumentId(h.article_count() - 1), DocumentId(0)] {
+            f.seek(SeekFrom::Start(directory.article_pair_offset(id)?))?;
+            let mut pair = [0; 16];
+            f.read_exact(&mut pair)?;
+            let range = directory.article_range(id, pair, size)?;
+            if id.0 == 0 {
+                let len = usize::try_from(range.end - range.start)?;
+                ensure!(
+                    len <= omnipotent_format::package::MAX_ARTICLE_BYTES,
+                    "oversize article"
+                );
+                let mut article = vec![0; len];
+                f.seek(SeekFrom::Start(range.start))?;
+                f.read_exact(&mut article)?;
+                info["first_resource_source"] = json!(Record::parse(&article)?.resource_id()?.0);
+            }
+        }
+    }
+    Ok(info)
+}
+
 fn catalog(path: &Path) -> Result<serde_json::Value> {
     let mut f = File::open(path)?;
     let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
@@ -184,41 +243,7 @@ fn catalog(path: &Path) -> Result<serde_json::Value> {
     let mut info = match path.extension().and_then(|v| v.to_str()) {
         Some("pmtiles") => describe(header(&mut f)?),
         Some("geojson") => json!({"format":"geojson"}),
-        Some("bin") => {
-            use omnipotent_format::{DocumentId, Record, bundle};
-            f.rewind()?;
-            let mut raw = vec![0; 32];
-            f.read_exact(&mut raw)?;
-            let h = bundle::Header::parse(&raw)?;
-            raw.resize(h.directory_len(), 0);
-            f.read_exact(&mut raw[32..])?;
-            let directory = bundle::Directory::parse(&raw)?;
-            let size = f.metadata()?.len();
-            let mut info = json!({"format":"omnibin-v2", "model_tag": h.model_tag(),
-                "articles": h.article_count(), "passages": directory.rows,
-                "dimensions": bundle::DIMENSIONS});
-            if h.article_count() > 0 {
-                for id in [DocumentId(h.article_count() - 1), DocumentId(0)] {
-                    f.seek(SeekFrom::Start(directory.article_pair_offset(id)?))?;
-                    let mut pair = [0; 16];
-                    f.read_exact(&mut pair)?;
-                    let range = directory.article_range(id, pair, size)?;
-                    if id.0 == 0 {
-                        let len = usize::try_from(range.end - range.start)?;
-                        ensure!(
-                            len <= omnipotent_format::package::MAX_ARTICLE_BYTES,
-                            "oversize article"
-                        );
-                        let mut article = vec![0; len];
-                        f.seek(SeekFrom::Start(range.start))?;
-                        f.read_exact(&mut article)?;
-                        info["first_resource_source"] =
-                            json!(Record::parse(&article)?.resource_id()?.0);
-                    }
-                }
-            }
-            info
-        }
+        Some("bin") => binary_catalog(&mut f)?,
         Some("geo") => {
             f.rewind()?;
             let mut raw = [0; 45];

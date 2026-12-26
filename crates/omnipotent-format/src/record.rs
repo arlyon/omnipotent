@@ -11,8 +11,10 @@ use core::{cell::Cell as BudgetCell, fmt, mem::size_of, num::NonZeroU32};
 use zerocopy::{
     FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned, byteorder::little_endian::U32,
 };
+pub mod resources;
 #[path = "record/schema.rs"]
 mod schema;
+pub mod stations;
 
 const MAGIC: [u8; 8] = *b"OMNIART\0";
 const VERSION: u32 = 1;
@@ -28,7 +30,7 @@ pub enum RecordError {
 }
 impl fmt::Display for RecordError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "article record: {self:?}")
+        write!(f, "binary record: {self:?}")
     }
 }
 impl core::error::Error for RecordError {}
@@ -94,6 +96,7 @@ impl Node {
     }
 }
 
+#[derive(Default)]
 struct Encoder {
     bytes: Vec<u8>,
     strings: BTreeMap<String, Ref>,
@@ -102,10 +105,16 @@ struct Encoder {
     parent: u32,
 }
 impl Encoder {
+    fn new() -> Self {
+        Self {
+            bytes: vec![0; HEADER_SIZE],
+            ..Self::default()
+        }
+    }
     fn bytes(&mut self, bytes: &[u8]) -> Result<Ref> {
         let r = Ref::new(self.bytes.len(), bytes.len())?;
         self.bytes.extend_from_slice(bytes);
-        if self.bytes.len() > package::MAX_ARTICLE_BYTES {
+        if self.bytes.len() > package::MAX_RECORD_BYTES {
             return Err(RecordError::Size);
         }
         Ok(r)
@@ -124,6 +133,7 @@ impl Encoder {
 #[derive(Clone, Copy)]
 struct Decoder<'a> {
     bytes: &'a [u8],
+    data_start: usize,
     nodes: &'a [Node],
     depth: usize,
     budget: Option<&'a BudgetCell<usize>>,
@@ -134,7 +144,7 @@ impl<'a> Decoder<'a> {
         let len = (r.b.get() as usize)
             .checked_mul(width)
             .ok_or(RecordError::Size)?;
-        if len != 0 && offset < HEADER_SIZE {
+        if len != 0 && offset < self.data_start {
             return Err(RecordError::Invalid);
         }
         self.bytes
@@ -379,13 +389,7 @@ impl Wire for OwnedNode {
 /// Store one self-contained article. All node text points into the one string
 /// arena; identifiers in construction-only arrays refer to the flat node array.
 pub fn encode(article: &Article) -> Result<Vec<u8>> {
-    let mut e = Encoder {
-        bytes: vec![0; HEADER_SIZE],
-        strings: BTreeMap::new(),
-        nodes: Vec::new(),
-        ids: BTreeSet::new(),
-        parent: 0,
-    };
+    let mut e = Encoder::new();
     if article.abstract_text.is_some() {
         e.nodes.push(Node {
             id: U32::ZERO,
@@ -445,6 +449,7 @@ impl<'a> Record<'a> {
         }
         let d = Decoder {
             bytes,
+            data_start: HEADER_SIZE,
             nodes: &[],
             depth: 0,
             budget: None,
@@ -464,6 +469,7 @@ impl<'a> Record<'a> {
     fn decoder(&self) -> Decoder<'a> {
         Decoder {
             bytes: self.bytes,
+            data_start: HEADER_SIZE,
             nodes: self.nodes,
             depth: 0,
             budget: None,
@@ -576,10 +582,8 @@ impl<'a> Record<'a> {
     pub fn to_owned(&self) -> Result<Article> {
         let budget = BudgetCell::new(package::MAX_ARTICLE_BYTES * 4);
         Decoder {
-            bytes: self.bytes,
-            nodes: self.nodes,
-            depth: 0,
             budget: Some(&budget),
+            ..self.decoder()
         }
         .read(self.root)
     }

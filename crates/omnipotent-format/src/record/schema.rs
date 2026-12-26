@@ -47,6 +47,21 @@ macro_rules! enumeration {
         }
     };
 }
+use package::{ObjectRef, Resource, ResourceKind};
+
+// OMNIBIN v1 resource directory. These tags are independent of Rust enum order.
+enumeration!(ResourceKind {
+    0 => Article, 1 => Publication, 2 => Map, 3 => Media, 4 => Data, 5 => TideStations,
+});
+record!(ObjectRef { object, length });
+record!(Resource {
+    id,
+    kind,
+    title,
+    media_type,
+    provenance,
+    payload
+});
 identifier!(SourceId, LocalId, ResourceKey, RevisionId);
 impl Wire for NodeId {
     fn encode(&self, e: &mut Encoder) -> Result<Ref> {

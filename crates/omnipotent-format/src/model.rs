@@ -37,13 +37,17 @@ impl SourceId {
         if value.is_empty() {
             return Err(IdentifierError::Empty);
         }
-        if !value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b':' | b'-' | b'_'))
-        {
+        if !Self::valid(&value) {
             return Err(IdentifierError::InvalidSource);
         }
         Ok(Self(value))
+    }
+
+    pub(crate) fn valid(value: &str) -> bool {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b':' | b'-' | b'_'))
     }
 
     pub fn as_str(&self) -> &str {

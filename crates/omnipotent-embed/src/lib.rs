@@ -55,7 +55,10 @@ impl Chunker {
         match kind {
             ResourceKind::Article => chunkers::article::chunk(self, article, document),
             ResourceKind::Publication => anyhow::bail!("publication chunking is not implemented"), // TODO: xberg.
-            ResourceKind::Map | ResourceKind::Media | ResourceKind::Data => {
+            ResourceKind::Map
+            | ResourceKind::Media
+            | ResourceKind::Data
+            | ResourceKind::TideStations => {
                 anyhow::bail!("pillar chunking is not implemented")
             } // TODO.
         }

@@ -10,6 +10,44 @@ use omnipotent_index::{
 use std::{fs, process::Command};
 
 #[test]
+fn catalog_accepts_resources_without_a_search_index() {
+    use omnipotent_format::{package::Resource, resources};
+    let resource: Resource = serde_json::from_value(serde_json::json!({
+        "id":{"source":"test", "key":"measurements"}, "kind":"data",
+        "title":"Measurements", "media_type":"application/octet-stream",
+        "provenance":{"licenses":[], "extra":{}}, "payload":{"object":"table", "length":3}
+    }))
+    .unwrap();
+    let mut bytes = resources::encode_directory(&[resource]).unwrap();
+    bytes.extend_from_slice(b"abc");
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("measurements.bin");
+    fs::write(&path, &bytes).unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_omnipotent-pack"))
+            .args(["geo", "catalog"])
+            .arg(&path)
+            .output()
+            .unwrap()
+    };
+    let output = run();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let catalog: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let entry = &catalog["artifacts"][0];
+    assert_eq!(entry["format"], "omnibin");
+    assert_eq!(entry["version"], 1);
+    assert_eq!(entry["kinds"]["data"], 1);
+    assert!(entry.get("model_tag").is_none());
+    bytes.pop();
+    fs::write(&path, bytes).unwrap();
+    assert!(!run().status.success());
+}
+
+#[test]
 fn uri_and_wrapping() {
     let p: Point = "geo:-12.0000001,180".parse().unwrap();
     assert_eq!(p.to_string(), "geo:-12.0000001,180.0000000");
