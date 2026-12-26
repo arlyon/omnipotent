@@ -4,6 +4,21 @@ import { clamp, smoothstep, storyProgress, modelPose, screenStates } from '../js
 import { collections, collectionProgress, collectionSequence, collectionContent } from '../js/collections.mjs';
 import { readFileSync } from 'node:fs';
 import { catalogueMatches } from '../js/catalogue.mjs';
+import { readings } from '../js/field-notes.mjs';
+
+test('standalone almanac calculates UTC events locally without mixing stations', () => {
+  const module = new WebAssembly.Module(readFileSync(new URL('../assets/almanac.wasm', import.meta.url)));
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  const calculator = new WebAssembly.Instance(module).exports;
+  const summer = readings(calculator, 20625);
+  assert.match(summer.label, /High tide 08:53 and 21:32. Low tide 02:38 and 15:09/);
+  assert.equal(summer.footer, 'Rise 09:08 / Set 00:24');
+  const winter = readings(calculator, 20808, [78, -12]);
+  assert.equal(winter.title, 'Polar night');
+  assert.equal(winter.footer, '78.000 N / 12.000 W');
+  assert.doesNotMatch(winter.label, /tide/i);
+  assert.throws(() => readings(calculator, 20625, [91, 0]), RangeError);
+});
 
 const catalogue = JSON.parse(readFileSync(new URL('../assets/data/xberg-formats.json', import.meta.url), 'utf8'));
 

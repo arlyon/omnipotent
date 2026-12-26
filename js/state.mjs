@@ -28,5 +28,5 @@ export const screenStates = Object.freeze({
   mail: { label: 'LoRa inbox, one new message', header: 'LORA INBOX', title: 'MAIL DROP', detail: '1 new message', icon: 'mail', battery: 68, used: 64 },
   sun: { label: 'Solar input, charging', header: 'SOLAR INPUT', title: 'SUN UP', detail: 'Charging', icon: 'sun', battery: 83, used: 64 },
   low: { label: 'Low battery, 9 percent', header: 'POWER SAVE', title: 'LOW BAT', detail: 'Radios asleep', icon: 'battery', battery: 9, used: 64 },
-  field: { label: 'Example high tide at 14:38, sunrise at 06:12 and sunset at 19:44', header: 'FIELD NOTES / EXAMPLE', title: 'HIGH TIDE', detail: '14:38 local time', footer: 'Sunrise 06:12  /  Sunset 19:44', icon: 'sun' },
+  field: { label: 'Calculating Field Notes', header: 'FIELD NOTES', title: 'SUN / TIDE', detail: 'Calculating', footer: 'UTC', icon: 'sun' },
 });

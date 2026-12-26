@@ -233,6 +233,9 @@ details p { max-width:65ch; color:var(--muted); line-height:1.65 }
 epaper-display:not(:defined) { aspect-ratio:auto }
 #epaper-fallback { width:100%; image-rendering:pixelated }
 epaper-display { display:block; width:100%; aspect-ratio:296/128; border-radius:3px; overflow:hidden; background:var(--paper) }
+#field-notes { width:min(100%,420px) }
+.field-controls:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,158px),1fr)); gap:.625rem; margin-bottom:.5rem; text-align:left }
+.field-controls input,.field-controls select { display:block; width:100%; min-width:0; min-height:44px; padding:.375rem; font:1rem var(--font); color:var(--ink); background:var(--paper); border:1px solid var(--rule); border-radius:4px }
 .screen-controls { display:flex; gap:.25rem; flex-wrap:wrap; justify-content:center }
 .screen-controls button { background:none; border:1px solid transparent; font-size:.75rem; min-width:64px; min-height:44px; padding:.5rem .75rem; border-radius:3px }
 .screen-controls button:hover:not(:disabled) { border-color:var(--rule); background:var(--paper) }

@@ -2094,6 +2094,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "omnipotent-almanac"
+version = "0.1.0"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "omnipotent-core"
 version = "0.1.0"
 

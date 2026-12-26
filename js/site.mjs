@@ -1,6 +1,7 @@
 import { storyProgress, screenStates } from './state.mjs';
 import { collections, collectionSequence, collectionContent, collectionProgress } from './collections.mjs';
 import { displayAvailable, setEdition } from './epaper.mjs';
+import { fieldNotes } from './field-notes.mjs';
 import A11yDialog from '../assets/vendor/a11y-dialog/a11y-dialog.esm.js';
 import { initFormatCatalogue } from './catalogue.mjs';
 
@@ -72,6 +73,7 @@ initFormatCatalogue(document.querySelector('#format-catalogue'));
 
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const screen = document.querySelector('#epaper');
+const showFieldNotes = fieldNotes(screen, document.querySelector('#field-notes'));
 document.querySelectorAll('[data-edition]').forEach((button) => {
   button.disabled = !displayAvailable;
   button.addEventListener('click', () => {
@@ -84,7 +86,10 @@ document.querySelectorAll('[data-screen]').forEach((button) => {
   button.addEventListener('click', () => {
     if (!Object.hasOwn(screenStates, button.dataset.screen)) return;
     document.querySelectorAll('[data-screen]').forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
-    screen.refreshTo(button.dataset.screen);
+    const field = button.dataset.screen === 'field';
+    document.querySelector('#display-caption').hidden = field;
+    showFieldNotes(field);
+    if (!field) screen.refreshTo(button.dataset.screen);
   });
 });
 
