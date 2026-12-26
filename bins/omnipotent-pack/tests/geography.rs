@@ -42,6 +42,23 @@ fn catalog_accepts_resources_without_a_search_index() {
     assert_eq!(entry["version"], 1);
     assert_eq!(entry["kinds"]["data"], 1);
     assert!(entry.get("model_tag").is_none());
+    assert!(entry.get("manifest").is_none());
+    let manifest = omnipotent_format::Manifest {
+        id: "measurements".into(),
+        title: "Measurements".into(),
+        kind: "observations".into(),
+        description: None,
+        creator: None,
+        provenance: Default::default(),
+        tags: vec!["temperature".into()],
+    };
+    manifest.write(&mut bytes).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let catalog: serde_json::Value = serde_json::from_slice(&run().stdout).unwrap();
+    assert_eq!(
+        catalog["artifacts"][0]["manifest"],
+        serde_json::to_value(manifest).unwrap()
+    );
     bytes.pop();
     fs::write(&path, bytes).unwrap();
     assert!(!run().status.success());

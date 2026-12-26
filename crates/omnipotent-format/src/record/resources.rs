@@ -8,7 +8,7 @@ use core::ops::Range;
 use package::{Resource, ResourceKind};
 use zerocopy::byteorder::little_endian::U64;
 
-use crate::v3::{HEADER_BYTES, RESOURCE_FIELDS};
+use crate::v1::{HEADER_BYTES, RESOURCE_FIELDS};
 
 #[repr(C)]
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned)]
@@ -35,7 +35,7 @@ pub fn encode_directory(resources: &[Resource]) -> Result<Vec<u8>> {
         bytes: vec![0; HEADER_BYTES],
         ..Encoder::default()
     };
-    e.bytes[..8].copy_from_slice(&v3::MAGIC);
+    e.bytes[..8].copy_from_slice(&v1::MAGIC);
     let mut ids = BTreeSet::new();
     let mut objects = BTreeSet::new();
     let mut refs = Vec::new();
@@ -80,7 +80,7 @@ pub fn encode_directory(resources: &[Resource]) -> Result<Vec<u8>> {
 }
 
 fn descriptor(bytes: &[u8], total: u64) -> Result<&Descriptor> {
-    let page = v3::page(bytes)?;
+    let page = v1::page(bytes)?;
     if page[8..RESOURCE_FIELDS.start].iter().any(|b| *b != 0) {
         return Err(RecordError::Invalid);
     }
@@ -223,6 +223,7 @@ impl<'a> Directory<'a> {
 /// Full ingestion check. Native formats remain opaque; typed records are
 /// parsed by their own codecs rather than treated as article data.
 pub fn validate(file: &[u8]) -> Result<()> {
+    Manifest::read(file)?;
     let directory = Directory::parse(file, file.len() as u64)?;
     directory.validate()?;
     for i in 0..directory.count() {

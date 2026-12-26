@@ -54,7 +54,7 @@ class Corpus:
             b = memoryview(raw)[p : p + length]
             p += length
             require(
-                b[:8] == b"OMNIBIN\x02"
+                b[:8] == b"OMNIPQ8\0"
                 and b[24:28] == b"PQ8I"
                 and b[28:32] == bytes([8, 9, 8, 0]),
                 "unsupported model or scale",

@@ -35,13 +35,13 @@ The portable scan ceiling is eight 8 KiB windows. PIE checks every window becaus
 CARGO_PROFILE_RELEASE_OPT_LEVEL=3 cargo build --offline --locked --release --example catalog --features http-bench
 ```
 
-Use the same v2 full-bundle fixture and enable this mode separately from `cancel-bench`. Two Embassy TCP stacks on core 0 exchange Ethernet frames in memory; there is no live radio, external listener, or Wi-Fi credential. The fixture-only `/search` handler submits the current manifest vector to core 1 and owns its job until completion or cancellation. The worker checks all ten hits and scores on successful searches. The test runs 32 sequences of reset (0), replay (3), deadline (1), and client write-half-close (2), sharing one job slot and one search workspace. Require `S31 HTTP PASS`. Times are microseconds: `stop` is the interval from the server driver returning to worker acknowledgement, `reset` includes TCP reset propagation from the client's abort. Neither measures Wi-Fi latency.
+Use the same standalone OMNIPQ8 fixture and enable this mode separately from `cancel-bench`. Two Embassy TCP stacks on core 0 exchange Ethernet frames in memory; there is no live radio, external listener, or Wi-Fi credential. The fixture-only `/search` handler submits the current manifest vector to core 1 and owns its job until completion or cancellation. The worker checks all ten hits and scores on successful searches. The test runs 32 sequences of reset (0), replay (3), deadline (1), and client write-half-close (2), sharing one job slot and one search workspace. Require `S31 HTTP PASS`. Times are microseconds: `stop` is the interval from the server driver returning to worker acknowledgement, `reset` includes TCP reset propagation from the client's abort. Neither measures Wi-Fi latency.
 
 A TCP FIN alone is not proof the peer has gone away: a client can still receive the response. The server treats loss of the send side and total deadline expiry as cancellation. To run the corresponding Linux socket tests from the repository root, use `cargo test --offline --locked -p omnipotent-linux --test cancellation`.
 
 ## Live vector search example
 
-`cargo build --offline --locked --release --example catalog --features wifi-search` selects the live server **instead of** the in-memory HTTP benchmark. Use the full v2 flash fixture and query manifest above, not the ten-slot image. The entire search prefix must fit the 8 MiB tier; passage references use an additional 16 bytes per row in PSRAM. The example stages these before starting Wi-Fi and disables ROM cache preloading. It never writes the library.
+`cargo build --offline --locked --release --example catalog --features wifi-search` selects the live server **instead of** the in-memory HTTP benchmark. Use the full OMNIPQ8 flash fixture and query manifest above, not the ten-slot image. The entire search prefix must fit the 8 MiB tier; passage references use an additional 16 bytes per row in PSRAM. The example stages these before starting Wi-Fi and disables ROM cache preloading. It never writes the library.
 
 On a trusted 2.4 GHz WPA2 LAN, use a USB serial client that does not echo or log secrets. At `READY USB` send `WIFI` followed by LF, then at `SSID READY` send the SSID followed by LF. Only after `MATCH` send the password followed by LF. Credentials are volatile. Read the DHCP address from `IP`. Reset to start over. Before `WIFI`, a single line of query JSON also runs the same search over USB.
 
@@ -65,10 +65,10 @@ From `firmware/esp32s31`, with Clang and `llvm-ar` on PATH:
 
 ```sh
 (cd ../.. && cargo test --locked -p omnipotent-decoder)
-OMNIPOTENT_V3_BYTES=871428 sh decoder/build.sh
+OMNIPOTENT_V1_BYTES=871428 sh decoder/build.sh
 ```
 
-Set `OMNIPOTENT_V3_BYTES` to the **exact byte length** of the v3 file (871428 is the 100-article test file, not a universal value). The build enables `article-bench` for the `catalog` example only. It does not flash anything. On a board with a v3 bundle at `0x100000`, the example reads at most 64 articles from alternating ends of the file. The file must fit the 31 MiB benchmark partition. Existing v2 and ten-slot fixtures still select their original benchmarks. This measures onboard NOR, not SDMMC.
+Set `OMNIPOTENT_V1_BYTES` to the **exact byte length** of the OMNIBIN v1 file (871428 is the 100-article test file, not a universal value). The build enables `article-bench` for the `catalog` example only. It does not flash anything. On a board with an OMNIBIN v1 bundle at `0x100000`, the example reads at most 64 articles from alternating ends of the file. The file must fit the 31 MiB benchmark partition. Existing OMNIPQ8 and ten-slot fixtures still select their original benchmarks. This measures onboard NOR, not SDMMC.
 
 The decoder uses a caller-owned PSRAM arena (`OMNIPOTENT_ARENA_BYTES`, default 2097152, maximum 8388608). The dictionary, static Zstd contexts, compressed input and decoded output share this limit. Oversized articles are reported separately, never truncated. Mount includes dictionary SHA-256 validation. Per-article `io_us` covers the boundary pair and compressed frame; `decode_parse_us` covers the remaining time, including validation. The Zstd implementation is an external codec, not part of the Lean proofs.
 

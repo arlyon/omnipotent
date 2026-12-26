@@ -1,4 +1,4 @@
-# OMNIBIN v2 correctness contract
+# OMNIPQ8 search bundle correctness contract
 
 **What must not change during optimization:**
 
@@ -63,7 +63,7 @@ python3 verification/lab.py record .cache/lab/device.json --fixture "$FIXTURE" -
 
 ### S31 full-bundle flash benchmark
 
-The same `catalog` image detects a complete `OMNIBIN` at `0x100000` instead of the ten-slot control. Use a trusted 16–31 MiB bundle with article starts above the 16 MiB flash boundary. Generate a new manifest from the control's 32 query vectors, then provision the manifest at `0xf0000` and the **complete bundle** at `0x100000` using the checked layout above. Do not provision the control file as well.
+The same `catalog` image detects a standalone `OMNIPQ8` bundle at `0x100000` instead of the ten-slot control. Use a trusted 16–31 MiB bundle with article starts above the 16 MiB flash boundary. Generate a new manifest from the control's 32 query vectors, then provision the manifest at `0xf0000` and the **complete bundle** at `0x100000` using the checked layout above. Do not provision the control file as well.
 
 ```sh
 cargo run --release --locked -p omnipotent-index --example lab -- flash "$BUNDLE" "$FIXTURE" queries.bin
@@ -170,7 +170,7 @@ For a directory with at most 256 clusters and a `u32` row count, the proofs chec
 
 `Snapshot` reconstructs each file from an ordered list of whole-block extents and a logical byte length. `Represents` requires exclusive ownership between slots, matching model tags and a format-specific bytes-to-bundle relation. `V2.represents` supplies that relation for the v2 model. `isolation` proves that retaining a slot's mapping, length and owned bytes preserves its file even if other mappings change. `other_owner` specializes this to writes confined to another slot. Neither proves atomic publication, crash recovery or corruption detection.
 
-## FV-06: OMNIBIN v2 serialization
+## FV-06: OMNIPQ8 serialization (`V2` proof model)
 
 `Bundle.lean` starts with a quantized `Catalog.Bundle`. `V2.Valid` limits the cluster count to 256, article and total row counts to `u32`, and the concatenated article arena to `u64`. Clusters may be empty; individual articles may not. A structural round trip preserves stored norms, passage fields and opaque article bytes; it does not establish that those norms are canonical, references resolve or article records are semantically valid.
 

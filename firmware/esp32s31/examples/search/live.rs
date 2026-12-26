@@ -1,4 +1,4 @@
-//! Opt-in, single-client search over a fully cached v2 fixture. USB provisions
+//! Opt-in, single-client search over a fully cached OMNIPQ8 fixture. USB provisions
 //! the station in RAM; no network credentials are part of this image.
 extern crate alloc;
 use super::{Aligned, Budget, Index, Pie, Vector, now, word};

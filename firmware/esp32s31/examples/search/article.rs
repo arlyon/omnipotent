@@ -1,4 +1,4 @@
-//! Read-only v3 NOR benchmark. No Wi-Fi, second core, or SD performance model.
+//! Read-only OMNIBIN v1 NOR benchmark. No Wi-Fi, second core, or SD performance model.
 use super::{BASE, flash, now};
 use esp_println::println;
 use omnipotent_decoder::{Decoder, Error};
@@ -15,8 +15,8 @@ pub(super) fn arena_bytes() -> usize {
 
 pub(super) fn run(arena: &mut [u8]) -> ! {
     let len: usize = env!(
-        "OMNIPOTENT_V3_BYTES",
-        "set OMNIPOTENT_V3_BYTES to the exact fixture length"
+        "OMNIPOTENT_V1_BYTES",
+        "set OMNIPOTENT_V1_BYTES to the exact fixture length"
     )
     .parse()
     .expect("invalid fixture length");
@@ -31,10 +31,10 @@ pub(super) fn run(arena: &mut [u8]) -> ! {
     };
     let start = now();
     let capacity = arena.len();
-    let mut decoder = Decoder::open(arena, len as u64, read).expect("v3 mount");
+    let mut decoder = Decoder::open(arena, len as u64, read).expect("v1 mount");
     let count = decoder.articles().min(64);
     println!(
-        "V3 NOR bytes={} articles={} arena={} fixed={} mount_us={}",
+        "V1 NOR bytes={} articles={} arena={} fixed={} mount_us={}",
         len,
         decoder.articles(),
         capacity,
@@ -63,7 +63,7 @@ pub(super) fn run(arena: &mut [u8]) -> ! {
         let total = now() - start;
         match result {
             Ok(raw) => println!(
-                "V3 id={} read={} raw={} io_us={} decode_parse_us={} total_us={}",
+                "V1 id={} read={} raw={} io_us={} decode_parse_us={} total_us={}",
                 id,
                 bytes,
                 raw.len(),
@@ -73,13 +73,13 @@ pub(super) fn run(arena: &mut [u8]) -> ! {
             ),
             Err(Error::TooLarge) => {
                 oversized += 1;
-                println!("V3 id={} oversized", id);
+                println!("V1 id={} oversized", id);
             }
-            Err(e) => panic!("v3 article {id}: {e:?}"),
+            Err(e) => panic!("v1 article {id}: {e:?}"),
         }
     }
     println!(
-        "V3 complete checked={} oversized={}",
+        "V1 complete checked={} oversized={}",
         count - oversized,
         oversized
     );

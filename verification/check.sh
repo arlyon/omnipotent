@@ -48,7 +48,7 @@ extract omnipotent-index crate::search::{Batch::unscaled,negative_score,cutoff_d
 "$cache/charon" rustc --preset aeneas --sysroot default --dest-file "$out/packing.llbc" -- \
     --edition=2024 --crate-type lib crates/omnipotent-embed/src/chunkers/packing.rs
 "$cache/charon" rustc --preset aeneas --sysroot default --dest-file "$out/address.llbc" -- \
-    --edition=2024 --crate-type lib crates/omnipotent-format/src/v3/address.rs
+    --edition=2024 --crate-type lib crates/omnipotent-format/src/v1/address.rs
 "$cache/charon" rustc --preset aeneas --sysroot default --dest-file "$out/delegate.llbc" -- \
     --edition=2024 --crate-type lib crates/omnipotent-core/src/delegate.rs
 "$cache/charon" rustc --preset aeneas --sysroot default --dest-file "$out/lifecycle.llbc" -- \

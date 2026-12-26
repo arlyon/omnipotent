@@ -1,6 +1,7 @@
 //! OMNIBIN v1, little endian. The first 4 KiB page holds the magic, search
-//! fields (8..48) and resource directory descriptor (48..64). Unused fields
-//! are zero. Search collections follow the page with a PQ8I search prefix,
+//! fields (8..48), resource directory descriptor (48..64), manifest byte count
+//! (64..68) and optional binary manifest. Unused bytes are zero.
+//! Search collections follow the page with a PQ8I search prefix,
 //! (document, first, count) triples, u64 frame boundaries,
 //! independent Zstd frames, (node, start, end) triples and the shared dictionary.
 //! All positions are absolute u64 file offsets, even on a 32-bit reader.
@@ -17,15 +18,31 @@ pub const ENTRY_BYTES: usize = 12;
 pub const MAX_DICT: u32 = 1 << 20;
 
 pub(crate) const RESOURCE_FIELDS: Range<usize> = 48..64;
+pub(crate) const MANIFEST_LENGTH: Range<usize> = 64..68;
+pub const MAX_MANIFEST_BYTES: usize = HEADER_BYTES - MANIFEST_LENGTH.end;
 
 pub(crate) fn page(bytes: &[u8]) -> Result<&[u8; HEADER_BYTES], RecordError> {
+    page_and_manifest(bytes).map(|(page, _)| page)
+}
+
+pub(crate) fn page_and_manifest(bytes: &[u8]) -> Result<(&[u8; HEADER_BYTES], &[u8]), RecordError> {
     let h = bytes
         .first_chunk::<HEADER_BYTES>()
         .ok_or(RecordError::Truncated)?;
-    if h[..8] != MAGIC || h[RESOURCE_FIELDS.end..].iter().any(|b| *b != 0) {
+    if h[..8] != MAGIC {
         return Err(RecordError::Version);
     }
-    Ok(h)
+    let len = u32::from_le_bytes(h[MANIFEST_LENGTH].try_into().unwrap()) as usize;
+    let (data, padding) = h[MANIFEST_LENGTH.end..]
+        .split_at_checked(len)
+        .ok_or(RecordError::Size)?;
+    if padding.iter().any(|&b| b != 0) {
+        return Err(RecordError::Invalid);
+    }
+    if !data.is_empty() {
+        crate::record::manifest::validate_root(data)?;
+    }
+    Ok((h, data))
 }
 
 #[derive(Clone, Copy, Debug)]

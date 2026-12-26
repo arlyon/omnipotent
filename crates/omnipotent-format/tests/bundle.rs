@@ -7,8 +7,8 @@ use zerocopy::{IntoBytes, little_endian::U32};
 
 #[test]
 fn grouped_offsets_are_wide_and_independent_of_decompression() {
-    use omnipotent_format::v3::{self, Group, Layout};
-    let envelope = v3::Header {
+    use omnipotent_format::v1::{self, Group, Layout};
+    let envelope = v1::Header {
         spans: 3,
         dictionary_bytes: 1024,
         dictionary_sha256: [42; 32],

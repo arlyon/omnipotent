@@ -74,12 +74,31 @@ pub fn decode<const N: usize>(s: &str) -> Result<[u8; N]> {
 pub fn sha256(data: &[u8]) -> Hash {
     Sha256::digest(data).into()
 }
-pub fn valid_id(id: &str) -> bool {
-    (1..=64).contains(&id.len())
-        && id.as_bytes()[0].is_ascii_lowercase()
-        && id
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+pub use omnipotent_format::valid_collection_id as valid_id;
+
+/// Short discovery fields only. The full manifest stays in the object's first page.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionSummary {
+    pub title: String,
+    pub kind: String,
+}
+
+impl CollectionSummary {
+    pub fn from_page(id: &str, page: &[u8]) -> Result<Option<Self>> {
+        let Some(manifest) = omnipotent_format::Manifest::read(page).map_err(|_| Error::Invalid)?
+        else {
+            return Ok(None);
+        };
+        if manifest.id != id {
+            return Err(Error::Conflict);
+        }
+        Ok(Some(Self {
+            title: manifest.title,
+            kind: manifest.kind,
+        }))
+    }
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -92,8 +111,18 @@ pub struct Release {
     pub sha256: String,
     pub format: String,
     pub model_tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<CollectionSummary>,
 }
 impl Release {
+    fn compatible(&self, model: &[u8; 8]) -> bool {
+        self.format == "omnibin"
+            && self.bytes >= omnipotent_format::v1::HEADER_BYTES as u64
+            && self
+                .model_tag
+                .as_deref()
+                .is_none_or(|tag| tag == hex(model))
+    }
     pub fn path(&self) -> Result<String> {
         decode::<32>(&self.sha256)?;
         Ok(alloc::format!(
@@ -106,6 +135,11 @@ impl Release {
         if !valid_id(&self.id) || self.generation == 0 || self.bytes == 0 || self.format.is_empty()
         {
             return Err(Error::Invalid);
+        }
+        if let Some(summary) = &self.summary {
+            if summary.title.trim().is_empty() || summary.kind.trim().is_empty() {
+                return Err(Error::Invalid);
+            }
         }
         decode::<32>(&self.sha256)?;
         if let Some(tag) = &self.model_tag {
@@ -133,6 +167,18 @@ pub struct SignedIndex {
 impl Index {
     /// Sign these bytes, not arbitrary JSON. Schema order is part of v1.
     pub fn message(&self) -> Result<Vec<u8>> {
+        self.check_formats()?;
+        self.canonical_bytes()
+    }
+
+    fn check_formats(&self) -> Result<()> {
+        if self.collections.iter().any(|r| r.format != "omnibin") {
+            return Err(Error::Unsupported);
+        }
+        Ok(())
+    }
+
+    fn canonical_bytes(&self) -> Result<Vec<u8>> {
         if self.version != VERSION || self.sequence == 0 || self.collections.len() > MAX_COLLECTIONS
         {
             return Err(Error::Invalid);
@@ -176,6 +222,13 @@ impl SignedIndex {
         Ok(signed.index.publisher)
     }
     pub fn verify(bytes: &[u8], pin: &Hash) -> Result<Verified> {
+        let index = Self::authenticate(bytes, pin)?;
+        index.check_formats()?;
+        Ok(Verified(index))
+    }
+    // Historical signed caches supply the rollback floor only. They cannot
+    // become a selectable Verified index without checking the current policy.
+    fn authenticate(bytes: &[u8], pin: &Hash) -> Result<Index> {
         if bytes.len() > MAX_INDEX {
             return Err(Error::TooLarge);
         }
@@ -185,11 +238,11 @@ impl SignedIndex {
         }
         let key = VerifyingKey::from_bytes(pin).map_err(|_| Error::Signature)?;
         key.verify_strict(
-            &s.index.message()?,
+            &s.index.canonical_bytes()?,
             &Signature::from_bytes(&decode(&s.signature)?),
         )
         .map_err(|_| Error::Signature)?;
-        Ok(Verified(s.index))
+        Ok(s.index)
     }
 }
 
@@ -227,11 +280,11 @@ impl Watch {
         };
         let next = SignedIndex::verify(&bytes, pin)?;
         if !self.bytes.is_empty() {
-            let old = SignedIndex::verify(&self.bytes, pin)?;
+            let old = SignedIndex::authenticate(&self.bytes, pin)?;
             if next.sequence < old.sequence {
                 return Err(Error::Rollback);
             }
-            if next.sequence == old.sequence && next != old {
+            if next.sequence == old.sequence && *next != old {
                 return Err(Error::Conflict);
             }
             for release in &next.collections {
@@ -378,13 +431,8 @@ pub fn needed(
     if sub.id != r.id || sub.pinned.is_some_and(|g| g != r.generation) {
         return Err(Error::Invalid);
     }
-    match r.format.as_str() {
-        "omnibin"
-            if r.model_tag.as_deref() == Some(hex(model).as_str())
-                && r.bytes >= omnipotent_format::v3::DIRECTORY_PREFIX_BYTES as u64 => {}
-        "pmtiles-v3" | omnipotent_format::pmtiles::TERRARIUM
-            if r.model_tag.is_none() && r.bytes >= 127 => {}
-        _ => return Err(Error::Unsupported),
+    if !r.compatible(model) {
+        return Err(Error::Unsupported);
     }
     let scope = sub.scope()?;
     if let Some(old) = Active::recover(&scope, &store.slots(&scope)?) {
@@ -399,6 +447,73 @@ pub fn needed(
         }
     }
     Ok(true)
+}
+
+// Read only the envelope and its directory. Never allocate the archive length.
+fn prefix(total: u64, mut read: impl FnMut(u64, &mut [u8]) -> Result<()>) -> Result<Vec<u8>> {
+    use omnipotent_format::{Collection, v1::HEADER_BYTES};
+    let mut bytes = alloc::vec![0; HEADER_BYTES];
+    read(0, &mut bytes)?;
+    let len = Collection::prefix_bytes(&bytes, total).map_err(|_| Error::Unsupported)?;
+    bytes
+        .try_reserve_exact(len - HEADER_BYTES)
+        .map_err(|_| Error::Space)?;
+    bytes.resize(len, 0);
+    read(HEADER_BYTES as u64, &mut bytes[HEADER_BYTES..])?;
+    Ok(bytes)
+}
+
+fn check_object(store: &mut impl Store, digest: &Hash, r: &Release, model: &[u8; 8]) -> Result<()> {
+    use omnipotent_format::{Collection, bundle, package::ResourceKind, pmtiles, v1};
+    let mut read = |mut at: u64, mut dst: &mut [u8]| {
+        while !dst.is_empty() {
+            let n = store.read(digest, at, dst)?;
+            if n == 0 || n > dst.len() {
+                return Err(Error::Io);
+            }
+            dst = &mut dst[n..];
+            at += n as u64;
+        }
+        Ok(())
+    };
+    let bytes = prefix(r.bytes, &mut read)?;
+    if CollectionSummary::from_page(&r.id, &bytes)? != r.summary {
+        return Err(Error::Conflict);
+    }
+    match Collection::parse(&bytes, r.bytes).map_err(|_| Error::Unsupported)? {
+        Collection::ArticleSearch(layout) => {
+            if r.model_tag.is_none()
+                || layout.rows() == 0
+                || layout.articles() == 0
+                || bundle::Header::parse(&bytes[v1::HEADER_BYTES..])
+                    .map_err(|_| Error::Unsupported)?
+                    .model_tag()
+                    != *model
+            {
+                return Err(Error::Unsupported);
+            }
+        }
+        Collection::Resources(dir) => {
+            if r.model_tag.is_some() {
+                return Err(Error::Unsupported);
+            }
+            for i in 0..dir.count() {
+                let item = dir.item(i).map_err(|_| Error::Unsupported)?;
+                if item.kind == ResourceKind::Map {
+                    let format = pmtiles::encoding(item.media_type).ok_or(Error::Unsupported)?;
+                    let length = item.range.end - item.range.start;
+                    if length < 127 {
+                        return Err(Error::Unsupported);
+                    }
+                    let mut head = [0; 127];
+                    read(item.range.start, &mut head)?;
+                    pmtiles::Header::parse_format(&head, length, format)
+                        .map_err(|_| Error::Unsupported)?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Only call after explicit policy approval, with the result of `Subscription::select`.
@@ -465,7 +580,6 @@ pub async fn install_controlled(
     }
     // Re-read the stored bytes, including any prefix left by an earlier attempt.
     let mut hash = Sha256::new();
-    let mut prefix = alloc::vec![0; if r.format == "omnibin" { omnipotent_format::v3::DIRECTORY_PREFIX_BYTES } else { 127 }];
     offset = 0;
     while offset < r.bytes {
         report(Verifying, r.bytes)?;
@@ -473,11 +587,6 @@ pub async fn install_controlled(
         let n = store.read(&digest, offset, &mut buf[..limit])?;
         if n == 0 || n > limit {
             return Err(Error::Io);
-        }
-        if offset < prefix.len() as u64 {
-            let start = offset as usize;
-            let len = n.min(prefix.len() - start);
-            prefix[start..start + len].copy_from_slice(&buf[..len]);
         }
         hash.update(&buf[..n]);
         offset += n as u64;
@@ -488,24 +597,12 @@ pub async fn install_controlled(
         store.discard_staging(&digest)?;
         return Err(Error::Integrity);
     }
-    match r.format.as_str() {
-        "omnibin"
-            if {
-                use omnipotent_format::{bundle, v3};
-                v3::Layout::parse(&prefix, r.bytes)
-                    .is_ok_and(|layout| layout.rows() > 0 && layout.articles() > 0)
-                    && bundle::Header::parse(&prefix[v3::HEADER_BYTES..])
-                        .is_ok_and(|header| header.model_tag() == *model)
-            } => {}
-        "pmtiles-v3" | omnipotent_format::pmtiles::TERRARIUM
-            if omnipotent_format::pmtiles::Header::parse_format(&prefix, r.bytes, &r.format)
-                .is_ok() => {}
-        _ => {
-            // This complete, hash-matched payload cannot become compatible by
-            // resuming it. Release only its staging extent, never an active slot.
+    if let Err(error) = check_object(store, &digest, r, model) {
+        // Retain resumable data for transient I/O failures, never promote invalid layouts.
+        if matches!(error, Error::Unsupported | Error::Invalid | Error::Conflict) {
             store.discard_staging(&digest)?;
-            return Err(Error::Unsupported);
         }
+        return Err(error);
     }
     let scope = sub.scope()?;
     let slot = Active::recover(&scope, &store.slots(&scope)?).map_or(0, |a| 1 - a.slot);

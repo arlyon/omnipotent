@@ -1,6 +1,6 @@
 use omnipotent_format::{
     Article, DocumentId, Provenance, ResourceId, ResourceKey, SourceId, Text, bundle,
-    package::PassageRef, v3,
+    package::PassageRef, v1,
 };
 use omnipotent_pack::grouped::Reader;
 use omnipotent_sync::{Active, Error, SignedIndex, Subscription, Watch, decode, hex, sha256};
@@ -65,7 +65,7 @@ fn grouped_preview_stages_and_installs_from_a_separate_prefix() {
     let frame = encoder
         .compress(&omnipotent_format::record::encode(&article).unwrap())
         .unwrap();
-    let mut body = v3::Header {
+    let mut body = v1::Header {
         spans: 1,
         dictionary_bytes: dictionary.len().try_into().unwrap(),
         dictionary_sha256: sha256(&dictionary),
@@ -83,11 +83,11 @@ fn grouped_preview_stages_and_installs_from_a_separate_prefix() {
         + size_of::<bundle::Vector>()
         + size_of::<u32>();
     body.resize(
-        v3::HEADER_BYTES + header.directory_len() + search_columns,
+        v1::HEADER_BYTES + header.directory_len() + search_columns,
         0,
     );
     body.extend_from_slice(
-        &v3::Group {
+        &v1::Group {
             document: DocumentId(0),
             first: 0,
             count: 1,
@@ -103,6 +103,16 @@ fn grouped_preview_stages_and_installs_from_a_separate_prefix() {
             .as_bytes()[4..],
     );
     body.extend_from_slice(&dictionary);
+    let manifest = omnipotent_format::Manifest {
+        id: "wikipedia-preview".into(),
+        title: "Wikipedia preview".into(),
+        description: Some("Not copied into the index".into()),
+        kind: "encyclopedia".into(),
+        creator: None,
+        provenance: article.provenance.clone(),
+        tags: vec![],
+    };
+    manifest.write(&mut body).unwrap();
     let input = dir.join("preview.bin");
     fs::write(&input, &body).unwrap();
     let secret = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
@@ -126,6 +136,14 @@ fn grouped_preview_stages_and_installs_from_a_separate_prefix() {
     let release = &verified.collections[0];
     assert_eq!(release.format, "omnibin");
     assert_eq!(release.sha256, hex(&sha256(&body)));
+    let summary = release.summary.as_ref().unwrap();
+    assert_eq!(summary.title, manifest.title);
+    assert_eq!(summary.kind, manifest.kind);
+    assert!(!std::str::from_utf8(&signed).unwrap().contains("Not copied"));
+    let mut wrong_id = stage;
+    wrong_id[8] = "another-id";
+    pack(dir, &wrong_id, false);
+    assert_eq!(fs::read(dir.join("public/index.json")).unwrap(), signed);
     let mut corrupt = body.clone();
     *corrupt.last_mut().unwrap() ^= 1;
     fs::write(input, corrupt).unwrap();
@@ -195,7 +213,10 @@ fn map(value: u8) -> Vec<u8> {
     bytes[127..132].copy_from_slice(&[1, 0, 1, 1, 1]);
     bytes[132..134].copy_from_slice(b"{}");
     bytes[134..].fill(value);
-    bytes
+    let mut wrapped =
+        omnipotent_format::pmtiles::wrap("city", &bytes, bytes.len() as u64, false).unwrap();
+    wrapped.extend(bytes);
+    wrapped
 }
 fn pack(dir: &Path, args: &[&str], success: bool) {
     let result = Command::new(env!("CARGO_BIN_EXE_omnipotent-pack"))
@@ -213,7 +234,8 @@ fn pack(dir: &Path, args: &[&str], success: bool) {
     );
 }
 fn stage(dir: &Path, bytes: &[u8]) -> Vec<u8> {
-    fs::write(dir.join("map.pmtiles"), bytes).unwrap();
+    let native = &bytes[bytes.len() - 512..];
+    fs::write(dir.join("map.pmtiles"), native).unwrap();
     pack(
         dir,
         &[
@@ -229,7 +251,17 @@ fn stage(dir: &Path, bytes: &[u8]) -> Vec<u8> {
         ],
         true,
     );
-    fs::read(dir.join("public/index.json")).unwrap()
+    let index = fs::read(dir.join("public/index.json")).unwrap();
+    let signed: SignedIndex = serde_json::from_slice(&index).unwrap();
+    let release = &signed.index.collections[0];
+    assert_eq!(release.format, "omnibin");
+    assert!(release.model_tag.is_none());
+    assert_eq!(release.summary.as_ref().unwrap().kind, "map");
+    assert_eq!(
+        fs::read(dir.join("public").join(release.path().unwrap())).unwrap(),
+        bytes
+    );
+    index
 }
 
 #[test]
@@ -268,6 +300,7 @@ fn desktop_pause_resume_cancel_and_unattended_update() {
     let two = stage(dir, &second);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    let size = first.len() as u64;
     let (release, gate) = mpsc::channel();
     let server = thread::spawn(move || {
         for (i, bytes) in [one.as_slice(), &first, &first, &first[128..], &two, &second]
@@ -287,9 +320,12 @@ fn desktop_pause_resume_cancel_and_unattended_update() {
                 .to_lowercase();
             assert_eq!(request.contains("range: bytes=128-"), i == 3);
             let status = if i == 3 {
-                "206 Partial Content\r\nContent-Range: bytes 128-511/512"
+                format!(
+                    "206 Partial Content\r\nContent-Range: bytes 128-{}/{size}",
+                    size - 1
+                )
             } else {
-                "200 OK"
+                "200 OK".to_owned()
             };
             write!(
                 stream,
@@ -322,7 +358,7 @@ fn desktop_pause_resume_cancel_and_unattended_update() {
         })
         .transfer
         .unwrap();
-        assert_eq!(s.total, 512);
+        assert_eq!(s.total, size);
         let job = s.job;
         assert!(store.start(Action::Cancel { job: job + 1 }).is_err());
         store
@@ -341,7 +377,7 @@ fn desktop_pause_resume_cancel_and_unattended_update() {
     let mut store = open();
     let paused = store.status().unwrap();
     assert_eq!(paused.available[0].staged, Some(128));
-    assert_eq!(paused.available[0].required, 384);
+    assert_eq!(paused.available[0].required, size - 128);
     store.start(download()).unwrap();
     assert_eq!(wait(&mut store, idle).installed[0].release.generation, 1);
     store
@@ -422,6 +458,11 @@ fn two_generations_over_http() {
     let first_path = sources[0].collections[0].path().unwrap();
     let second_path = sources[1].collections[0].path().unwrap();
     let second_hash = hex(&sha256(&second));
+    let range = format!(
+        "Content-Range: bytes 128-{}/{}\r\n",
+        first.len() - 1,
+        first.len()
+    );
     let server = thread::spawn(move || {
         for (path, status, headers, body) in [
             ("index.json", 200, "ETag: \"a\"\r\n", one.as_slice()),
@@ -430,12 +471,7 @@ fn two_generations_over_http() {
             ("index.json", 200, "ETag: \"b\"\r\n", &two),
             (second_path.as_str(), 200, "", &second[..128]),
             ("index.json", 304, "", &[]),
-            (
-                second_path.as_str(),
-                206,
-                "Content-Range: bytes 128-511/512\r\n",
-                &first[128..],
-            ),
+            (second_path.as_str(), 206, range.as_str(), &first[128..]),
             ("index.json", 304, "", &[]),
             (second_path.as_str(), 200, "", &second),
             ("index.json", 304, "", &[]),

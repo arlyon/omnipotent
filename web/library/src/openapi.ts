@@ -1083,6 +1083,23 @@ export default {
         ],
         "type": "object"
       },
+      "CollectionSummary": {
+        "additionalProperties": false,
+        "description": "Short discovery fields only. The full manifest stays in the object's first page.",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "kind"
+        ],
+        "type": "object"
+      },
       "Current": {
         "properties": {
           "current": {
@@ -2417,6 +2434,16 @@ export default {
           },
           "sha256": {
             "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

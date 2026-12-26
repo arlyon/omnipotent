@@ -6,7 +6,7 @@ use core::ptr::NonNull;
 use omnipotent_format::{
     DocumentId, Record, RecordError,
     package::MAX_ARTICLE_BYTES,
-    v3::{HEADER_BYTES, Layout},
+    v1::{HEADER_BYTES, Layout},
 };
 use sha2::{Digest, Sha256};
 use zstd_sys::{

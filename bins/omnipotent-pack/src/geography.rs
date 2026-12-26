@@ -171,40 +171,42 @@ fn describe(h: Header) -> serde_json::Value {
     json!({"format":"pmtiles","version":3,"tile_type":"mvt","bbox":h.bounds.degrees(),"min_zoom":h.min,"max_zoom":h.max})
 }
 fn binary_catalog(f: &mut File) -> Result<serde_json::Value> {
-    use omnipotent_format::{Collection, DocumentId, Record, bundle, v3};
+    use omnipotent_format::{Collection, DocumentId, Record, bundle, v1};
     let size = f.metadata()?.len();
     f.rewind()?;
     let mut raw = vec![0; 32];
     f.read_exact(&mut raw)?;
-    if raw.starts_with(&v3::MAGIC) {
-        raw.resize(v3::HEADER_BYTES, 0);
+    if raw.starts_with(&v1::MAGIC) {
+        raw.resize(v1::HEADER_BYTES, 0);
         f.read_exact(&mut raw[32..])?;
         raw.resize(Collection::prefix_bytes(&raw, size)?, 0);
-        f.read_exact(&mut raw[v3::HEADER_BYTES..])?;
-        return match Collection::parse(&raw, size)? {
+        f.read_exact(&mut raw[v1::HEADER_BYTES..])?;
+        let mut info = match Collection::parse(&raw, size)? {
             Collection::Resources(directory) => {
                 directory.validate()?;
                 let mut kinds = std::collections::BTreeMap::new();
                 for i in 0..directory.count() {
                     *kinds.entry(directory.item(i)?.kind).or_insert(0u32) += 1;
                 }
-                Ok(json!({"format":"omnibin", "version":1,
-                    "resources":directory.count(), "kinds":kinds}))
+                json!({"format":"omnibin", "version":1,
+                    "resources":directory.count(), "kinds":kinds})
             }
             Collection::ArticleSearch(layout) => {
-                let h = bundle::Header::parse(&raw[v3::HEADER_BYTES..])?;
-                Ok(
-                    json!({"format":"omnibin", "version":1, "model_tag":h.model_tag(),
-                    "articles":layout.articles(), "passages":layout.rows(), "dimensions":bundle::DIMENSIONS}),
-                )
+                let h = bundle::Header::parse(&raw[v1::HEADER_BYTES..])?;
+                json!({"format":"omnibin", "version":1, "model_tag":h.model_tag(),
+                    "articles":layout.articles(), "passages":layout.rows(), "dimensions":bundle::DIMENSIONS})
             }
         };
+        if let Some(manifest) = omnipotent_format::Manifest::read(&raw)? {
+            info["manifest"] = serde_json::to_value(manifest)?;
+        }
+        return Ok(info);
     }
     let h = bundle::Header::parse(&raw)?;
     raw.resize(h.directory_len(), 0);
     f.read_exact(&mut raw[32..])?;
     let directory = bundle::Directory::parse(&raw)?;
-    let mut info = json!({"format":"omnibin-v2", "model_tag": h.model_tag(),
+    let mut info = json!({"format":"omnipq8", "model_tag": h.model_tag(),
         "articles": h.article_count(), "passages": directory.rows,
         "dimensions": bundle::DIMENSIONS});
     if h.article_count() > 0 {
