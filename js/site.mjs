@@ -1,6 +1,6 @@
 import { storyProgress, screenStates } from './state.mjs';
 import { collections, collectionSequence, collectionContent, collectionProgress } from './collections.mjs';
-import './epaper.mjs';
+import { displayAvailable, setEdition } from './epaper.mjs';
 import A11yDialog from '../assets/vendor/a11y-dialog/a11y-dialog.esm.js';
 import { initFormatCatalogue } from './catalogue.mjs';
 
@@ -66,14 +66,21 @@ function openDetailsFromHash() {
 }
 window.addEventListener('hashchange', openDetailsFromHash);
 // Initial fragment navigation must finish before the modal takes keyboard focus.
-window.addEventListener('load', openDetailsFromHash, { once:true });
+if (document.readyState === 'complete') openDetailsFromHash();
+else window.addEventListener('load', openDetailsFromHash, { once:true });
 initFormatCatalogue(document.querySelector('#format-catalogue'));
 
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const screen = document.querySelector('#epaper');
-screen.state = 'sleep';
+document.querySelectorAll('[data-edition]').forEach((button) => {
+  button.disabled = !displayAvailable;
+  button.addEventListener('click', () => {
+    setEdition(button.dataset.edition);
+    document.querySelectorAll('[data-edition]').forEach(other => other.setAttribute('aria-pressed', String(other === button)));
+  });
+});
 document.querySelectorAll('[data-screen]').forEach((button) => {
-  button.disabled = false;
+  button.disabled = !displayAvailable;
   button.addEventListener('click', () => {
     if (!Object.hasOwn(screenStates, button.dataset.screen)) return;
     document.querySelectorAll('[data-screen]').forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
@@ -166,6 +173,10 @@ motionButton.addEventListener('click', () => {
 });
 
 async function startModel() {
+  if (!displayAvailable) {
+    status.textContent = 'Static view · display renderer unavailable';
+    return;
+  }
   if (reduced.matches) {
     status.textContent = 'Static view · reduced motion';
     return;

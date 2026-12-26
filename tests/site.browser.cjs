@@ -173,7 +173,7 @@ async function checkCatalogue(page, name) {
       const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
       const colors = new Set();
       for (let i = 0; i < pixels.length; i += 4) colors.add(`${pixels[i]},${pixels[i+1]},${pixels[i+2]},${pixels[i+3]}`);
-      const textPixels = canvas.getContext('2d').getImageData(92, 34, 188, 66).data;
+      const textPixels = canvas.getContext('2d').getImageData(92, 25, 188, 64).data;
       let monochromeText = true;
       for (let i = 0; i < textPixels.length; i += 4) {
         const rgb = `${textPixels[i]},${textPixels[i+1]},${textPixels[i+2]}`;
@@ -201,11 +201,18 @@ async function checkCatalogue(page, name) {
       return { width:canvas.width, height:canvas.height, colors:[...colors].sort(), monochromeText, independent, invalidRejected,
         invalidAttribute, cancelled, sharedRenderer, notifications, injected: first.shadowRoot.querySelectorAll('img').length };
     });
-    assert.equal(component.width,296); assert.equal(component.height,160);
+    assert.equal(component.width,296); assert.equal(component.height,128);
     assert.deepEqual(component.colors,['196,29,34,255','245,243,233,255','248,210,0,255','25,25,24,255'].sort());
     for (const key of ['monochromeText','independent','invalidRejected','cancelled','sharedRenderer']) assert.equal(component[key],true,key);
     assert.equal(component.invalidAttribute,'true'); assert.equal(component.notifications,1); assert.equal(component.injected,0);
-    console.log('PASS: reusable 296x160 component, exact four colours, independent instances, safe custom text, validation, disconnect cleanup, shared canvas renderer');
+    const ink = () => page.locator('#epaper').evaluate(el => [...el.canvas.getContext('2d').getImageData(9, 26, 1, 1).data]);
+    assert.deepEqual(await ink(), [248,210,0,255]);
+    await page.locator('[data-edition="red-white"]').click();
+    assert.deepEqual(await ink(), [196,29,34,255]);
+    await page.locator('[data-screen="low"]').click();
+    await page.waitForFunction(() => document.querySelector('#epaper').state === 'low');
+    assert.deepEqual(await ink(), [248,210,0,255]);
+    console.log('PASS: reusable 296x128 component, exact four colours, independent instances, safe custom text, validation, disconnect cleanup, shared canvas renderer');
 
     const contrasts = await page.evaluate(() => {
       const canvas=document.createElement('canvas'); canvas.width=canvas.height=1; const ctx=canvas.getContext('2d');
@@ -304,6 +311,13 @@ async function checkCatalogue(page, name) {
     assert.equal(await staticPage.locator('#format-details a[download]').getAttribute('href'),'assets/data/xberg-formats.json');
     await noJS.close();
     console.log('PASS: failed 3D and JavaScript-off preserve readable story and static assets');
+    const noDisplay = await browser.newPage();
+    await noDisplay.route('**/display.wasm', route => route.abort());
+    await noDisplay.goto(base);
+    await noDisplay.locator('#model-status', { hasText: 'display renderer unavailable' }).waitFor({ state: 'attached' });
+    assert.equal(await noDisplay.locator('#epaper-fallback').isVisible(), true);
+    assert.equal(await noDisplay.locator('[data-screen="access"]').isDisabled(), true);
+    await noDisplay.close();
     const deepLink = await browser.newPage({reducedMotion:'reduce', viewport:{width:390,height:844}});
     await deepLink.goto(new URL('#kindle-details', base).href);
     await deepLink.getByRole('dialog', {name:'What about Kindle?', exact:true}).waitFor();

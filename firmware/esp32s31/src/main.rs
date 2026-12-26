@@ -20,7 +20,8 @@ use esp_radio::wifi::{
     AuthenticationMethodConfig, Config, ControllerConfig, Interface, WifiController,
     sta::StationConfig,
 };
-use static_cell::StaticCell;
+use omnipotent_display::{Edition, Icon, Screen, waveshare::Panel};
+use static_cell::{ConstStaticCell, StaticCell};
 
 #[cfg(feature = "https-library")]
 mod clock;
@@ -51,6 +52,28 @@ const RECLAIMED_RAM_SIZE: usize = {
 #[cfg(not(feature = "flash-library"))]
 static ACTIVE_REQUESTS: GreedySemaphore<CriticalSectionRawMutex> = GreedySemaphore::new(2);
 
+const EDITION: Edition = match option_env!("OMNIPOTENT_EDITION") {
+    None => Edition::BlackYellow,
+    Some(name) => match name.as_bytes() {
+        b"black-yellow" => Edition::BlackYellow,
+        b"red-white" => Edition::RedWhite,
+        _ => panic!("OMNIPOTENT_EDITION must be black-yellow or red-white"),
+    },
+};
+
+// A1 carrier routing and S31 GPIO assignments are still on release hold
+// (hardware/README.md). Stage the native command payload without driving pins
+// or acknowledging a refresh that has not happened.
+fn stage_display(panel: &mut Panel, screen: Screen<'_>) {
+    if let Some([(_, frame), _]) = panel.prepare(&screen, EDITION) {
+        println!(
+            "E-paper: {} ({} bytes staged, no panel I/O)",
+            screen.title,
+            frame.len()
+        );
+    }
+}
+
 #[esp_hal::main]
 async fn main(spawner: Spawner) -> ! {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
@@ -66,10 +89,16 @@ async fn main(spawner: Spawner) -> ! {
     esp_rtos::start(timer.timer0);
 
     println!("Omnipotent S31: booted");
+    static PANEL: ConstStaticCell<Panel> = ConstStaticCell::new(Panel::new());
+    let panel = PANEL.take();
     // A credential-free image is useful for testing boot and serial alone.
     let (Some(ssid), Some(password)) = (SSID, PASSWORD) else {
         println!(
             "Wi-Fi disabled: set OMNIPOTENT_WIFI_SSID and OMNIPOTENT_WIFI_PASSWORD at build time"
+        );
+        stage_display(
+            panel,
+            Screen::new(Icon::Moon, "OMNIPOTENT", "OFFLINE", "Wi-Fi disabled"),
         );
         core::future::pending().await
     };
@@ -101,7 +130,7 @@ async fn main(spawner: Spawner) -> ! {
         seed,
     );
     println!("Omnipotent S31: joining Wi-Fi");
-    spawner.spawn(connection(controller).expect("Wi-Fi task allocation failed"));
+    spawner.spawn(connection(controller, panel).expect("Wi-Fi task allocation failed"));
     spawner.spawn(network(runner).expect("Network task allocation failed"));
     #[cfg(feature = "flash-library")]
     {
@@ -165,10 +194,18 @@ async fn http(stack: Stack<'static>) {
 }
 
 #[embassy_executor::task]
-async fn connection(mut controller: WifiController<'static>) {
+async fn connection(mut controller: WifiController<'static>, panel: &'static mut Panel) {
     loop {
+        stage_display(
+            panel,
+            Screen::new(Icon::Radio, "WI-FI", "JOINING", "Connecting"),
+        );
         if controller.connect_async().await.is_ok() {
             println!("Wi-Fi connected");
+            stage_display(
+                panel,
+                Screen::new(Icon::Radio, "WI-FI", "ON AIR", "Wi-Fi connected"),
+            );
             #[cfg(feature = "flash-library")]
             {
                 let samples = async {
@@ -190,6 +227,10 @@ async fn connection(mut controller: WifiController<'static>) {
         } else {
             println!("Wi-Fi connection failed; retrying");
         }
+        stage_display(
+            panel,
+            Screen::new(Icon::Radio, "WI-FI", "OFFLINE", "Retrying"),
+        );
         Timer::after(Duration::from_secs(5)).await;
     }
 }

@@ -25,6 +25,7 @@ test = false
 bench = false
 
 [dependencies]
+omnipotent-display = { path = "../../crates/omnipotent-display" }
 critical-section = "1.2"
 mbedtls-rs = { version = "=0.3.0", features = ["hook-wall-clock"], optional = true }
 chrono = { version = "0.4", default-features = false, optional = true }

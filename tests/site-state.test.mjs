@@ -115,5 +115,5 @@ test('the six collections and reusable screen states are complete', () => {
   for (const item of collections) {
     for (const key of ['label', 'screen', 'format', 'description']) assert.ok(item[key].length > 0);
   }
-  assert.deepEqual(Object.keys(screenStates), ['blank', 'refresh', 'ready', 'sleep', 'access', 'index']);
+  assert.deepEqual(Object.keys(screenStates), ['blank', 'refresh', 'ready', 'sleep', 'access', 'index', 'mail', 'sun', 'low', 'field']);
 });

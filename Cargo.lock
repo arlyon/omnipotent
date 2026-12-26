@@ -2108,6 +2108,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "omnipotent-display"
+version = "0.1.0"
+
+[[package]]
 name = "omnipotent-embed"
 version = "0.1.0"
 dependencies = [

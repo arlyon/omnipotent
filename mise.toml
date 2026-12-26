@@ -1,5 +1,9 @@
 [tools]
-rust = { version = "1.99.1", profile = "minimal", components = ["clippy", "rustfmt"], targets = ["riscv32imac-unknown-none-elf"] }
+rust = { version = "1.99.1", profile = "minimal", components = ["clippy", "rustfmt"], targets = ["riscv32imac-unknown-none-elf", "wasm32-unknown-unknown"] }
+
+[tasks.display]
+description = "Rebuild the static site's standalone display renderer"
+run = "rustc --edition 2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=z -C panic=abort -C lto -C strip=symbols -C link-arg=-zstack-size=16384 crates/omnipotent-display/src/lib.rs -o assets/display.wasm"
 
 [tasks.verify]
 description = "Check the Lean proofs with the isolated verification toolchain"

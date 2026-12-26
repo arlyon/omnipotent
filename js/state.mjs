@@ -20,9 +20,13 @@ export function modelPose(progress, separated = null, reduced = false) {
 
 export const screenStates = Object.freeze({
   blank: { label: 'Blank paper, sled open' },
-  refresh: { label: 'Refreshing the ink display' },
-  ready: { label: 'Library ready, local collection available', header: 'OMNIPOTENT', title: 'LIBRARY READY', detail: 'Knowledge, kept close.', footer: 'LOCAL / OPEN / OFFLINE', icon: 'books' },
-  sleep: { label: 'Sleeping, local library ready', header: 'SLEEP MODE', title: 'LIBRARY READY', detail: 'Radios asleep', footer: 'WAKE WITH MAGNET', icon: 'moon' },
-  access: { label: 'Local access, Wi-Fi online', header: 'LOCAL ACCESS', title: 'ON AIR', detail: 'Wi-Fi online', footer: 'OPEN LOCAL LIBRARY', icon: 'radio' },
-  index: { label: 'Indexing the local library', header: 'MEDIA ARCHIVE', title: 'INDEXING', detail: 'Preparing catalogue', footer: 'CONCEPT STATE', icon: 'books' },
+  refresh: { label: 'Refreshing the ink display', title: 'REFRESH' },
+  ready: { label: 'Library ready, local collection available', header: 'OMNIPOTENT', title: 'ALL SET', detail: 'Library ready', footer: 'LOCAL / OPEN / OFFLINE', icon: 'books' },
+  sleep: { label: 'Sleeping, local library ready', header: 'SLEEP MODE', title: 'LIGHTS OUT', detail: 'Radios asleep', icon: 'moon', battery: 87, used: 62 },
+  access: { label: 'Local access, Wi-Fi online', header: 'ACCESS POINT', title: 'ON AIR', detail: 'Wi-Fi online', icon: 'radio', battery: 76, used: 62 },
+  index: { label: 'Indexing the local library', header: 'MEDIA ARCHIVE', title: 'INDEXING', detail: '32 of 48 files', icon: 'books', battery: 71, used: 63 },
+  mail: { label: 'LoRa inbox, one new message', header: 'LORA INBOX', title: 'MAIL DROP', detail: '1 new message', icon: 'mail', battery: 68, used: 64 },
+  sun: { label: 'Solar input, charging', header: 'SOLAR INPUT', title: 'SUN UP', detail: 'Charging', icon: 'sun', battery: 83, used: 64 },
+  low: { label: 'Low battery, 9 percent', header: 'POWER SAVE', title: 'LOW BAT', detail: 'Radios asleep', icon: 'battery', battery: 9, used: 64 },
+  field: { label: 'Example high tide at 14:38, sunrise at 06:12 and sunset at 19:44', header: 'FIELD NOTES / EXAMPLE', title: 'HIGH TIDE', detail: '14:38 local time', footer: 'Sunrise 06:12  /  Sunset 19:44', icon: 'sun' },
 });
