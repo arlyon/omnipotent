@@ -1,12 +1,13 @@
 mod geography;
 mod index;
-mod registry;
+mod recovery;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use omnipotent_embed::{
     Chunker, DOCUMENT_TEMPLATE, Encoder, MODEL, MODEL_REVISION, QUERY_TEMPLATE,
 };
 use omnipotent_format::package::{EmbeddingProfile, ResourceKind};
+use omnipotent_pack::registry;
 use omnipotent_pack::{Package, merge};
 use serde::Deserialize;
 use std::{
@@ -58,6 +59,12 @@ enum Command {
         output: PathBuf,
         #[arg(long)]
         limit: Option<usize>,
+        /// Audit duplicates and out-of-format pages instead of aborting the shard.
+        #[arg(long, requires_all = ["hybrid_dictionary", "prepare_only"], conflicts_with = "limit")]
+        recovery_log: Option<PathBuf>,
+        /// First physical source row not covered by completed split workers.
+        #[arg(long, requires = "recovery_log")]
+        start_row: Option<usize>,
         /// Store only the first N FP32 dimensions in the worker (256–768; default: 768).
         #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(256..=768))]
         truncate: Option<u16>,
@@ -110,10 +117,10 @@ enum Command {
         #[arg(long)]
         output: PathBuf,
     },
-    /// Export a complete worker as an immutable .bin bundle.
+    /// Export a complete worker, or stream multiple grouped workers directly into one bundle.
     Finalize {
-        #[arg(long)]
-        input: PathBuf,
+        #[arg(long, required = true)]
+        input: Vec<PathBuf>,
         #[arg(long)]
         output: PathBuf,
     },
@@ -299,6 +306,8 @@ fn main() -> Result<()> {
             dataset_revision,
             output,
             limit,
+            recovery_log,
+            start_row,
             truncate,
             hybrid_dictionary,
             prepare_only,
@@ -345,23 +354,35 @@ fn main() -> Result<()> {
             };
             let start = Instant::now();
             let mut articles = 0;
-            'shards: for path in input {
-                for article in omnipotent_wikipedia::articles(File::open(&path)?)? {
-                    let article = article.with_context(|| format!("source {}", path.display()))?;
-                    if hybrid_dictionary.is_some() {
-                        let groups = chunker.hybrid128(&article, package.next_document())?;
-                        package.add_grouped(&article, &groups)?;
-                    } else {
-                        let passages = chunker.chunk(
-                            ResourceKind::Article,
-                            &article,
-                            package.next_document(),
-                        )?;
-                        package.add_article(&article, &passages)?;
-                    }
-                    articles += 1;
-                    if limit.is_some_and(|n| articles >= n) {
-                        break 'shards;
+            if let Some(log) = recovery_log {
+                ensure!(input.len() == 1, "recovery requires one source");
+                articles = recovery::prepare(
+                    &mut package,
+                    &chunker,
+                    &input[0],
+                    start_row.unwrap_or(0),
+                    &log,
+                )?;
+            } else {
+                'shards: for path in input {
+                    for article in omnipotent_wikipedia::articles(File::open(&path)?)? {
+                        let article =
+                            article.with_context(|| format!("source {}", path.display()))?;
+                        if hybrid_dictionary.is_some() {
+                            let groups = chunker.hybrid128(&article, package.next_document())?;
+                            package.add_grouped(&article, &groups)?;
+                        } else {
+                            let passages = chunker.chunk(
+                                ResourceKind::Article,
+                                &article,
+                                package.next_document(),
+                            )?;
+                            package.add_article(&article, &passages)?;
+                        }
+                        articles += 1;
+                        if limit.is_some_and(|n| articles >= n) {
+                            break 'shards;
+                        }
                     }
                 }
             }
@@ -394,7 +415,16 @@ fn main() -> Result<()> {
             codebook,
             output,
         } => omnipotent_pack::recode(&input, codebook.as_deref(), &output)?,
-        Command::Finalize { input, output } => Package::open(&input)?.finalize(&output)?,
+        Command::Finalize { input, output } => match input.as_slice() {
+            [one] => Package::open(one)?.finalize(&output)?,
+            _ => omnipotent_pack::finalize_grouped_workers(
+                &input,
+                &output,
+                std::thread::available_parallelism()
+                    .map_or(1, std::num::NonZeroUsize::get)
+                    .min(12),
+            )?,
+        },
     }
     Ok(())
 }

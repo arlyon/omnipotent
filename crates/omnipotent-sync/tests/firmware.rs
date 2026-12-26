@@ -79,6 +79,35 @@ impl Store for Card {
     }
 }
 #[test]
+fn firmware_does_not_install_superseded_text_layouts() {
+    let pin = [0; 32];
+    let model = [0; 8];
+    let sub = Subscription {
+        publisher: hex(&pin),
+        id: "wikipedia-preview".into(),
+        pinned: None,
+    };
+    let release = Release {
+        id: sub.id.clone(),
+        generation: 1,
+        bytes: 1 << 20,
+        sha256: hex(&[0; 32]),
+        format: "omnibin-v2".into(),
+        model_tag: Some(hex(&model)),
+    };
+    let mut card = Card {
+        free: release.bytes,
+        part: vec![],
+        object: vec![],
+        slots: [[0; SLOT]; 2],
+    };
+    assert_eq!(
+        omnipotent_sync::needed(&mut card, &sub, &release, &model),
+        Err(Error::Unsupported)
+    );
+}
+
+#[test]
 fn embedded_http_to_pointer() {
     let key = SigningKey::from_bytes(&[17; 32]);
     let pin = key.verifying_key().to_bytes();
@@ -117,7 +146,34 @@ fn embedded_http_to_pointer() {
     reply.extend(body);
     let mut watch = Watch::default();
     let mut sent = vec![];
+    use omnipotent_sync::lan::Endpoint;
+    let endpoint = Endpoint::parse("https://example.org:8443/archive/en/index.json").unwrap();
+    assert_eq!(endpoint.base, "https://example.org:8443/archive/en");
+    assert_eq!(endpoint.host, "example.org");
+    assert_eq!(endpoint.port, 8443);
+    for invalid in [
+        "https://bad@site/index.json",
+        "https://example.org/a\r\nHeader",
+        "https://example.org/../b",
+        "https://bad:0/",
+        "file:///tmp/book",
+        "http://example.org",
+    ] {
+        assert!(Endpoint::parse(invalid).is_err(), "{invalid}");
+    }
+    let connection = Lan::connected(
+        Socket {
+            bytes: &reply,
+            sent: &mut sent,
+            chunk: 1,
+        },
+        &endpoint,
+    );
+    let first = block_on(connection.observe(None, &mut Watch::default(), 4096)).unwrap();
+    assert!(sent.starts_with(b"GET /archive/en/index.json HTTP/1.1\r\nHost: example.org:8443\r\n"));
+    sent.clear();
     let index = block_on(lan(&reply, &mut sent, 1).poll(&pin, &mut watch, 4096)).unwrap();
+    assert_eq!(index, first);
     sent.clear();
     assert_eq!(
         block_on(lan(b"HTTP/1.1 304 Same\r\n\r\n", &mut sent, 256).poll(&pin, &mut watch, 4096))

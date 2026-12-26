@@ -3,7 +3,20 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
+#[cfg(feature = "library")]
+pub mod api;
+pub mod catalog;
+#[cfg(feature = "device")]
+pub mod device;
 pub mod lan;
+#[cfg(feature = "library")]
+pub mod library;
+#[cfg(feature = "library")]
+mod maps;
+#[cfg(feature = "library")]
+mod routes;
+#[cfg(feature = "schema")]
+mod schema;
 use alloc::{string::String, vec::Vec};
 use core::fmt::Write;
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -27,6 +40,7 @@ pub enum Error {
     Io,
     Integrity,
     Interrupted,
+    NotFound,
 }
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -68,6 +82,7 @@ pub fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Release {
@@ -150,6 +165,16 @@ impl Verified {
     }
 }
 impl SignedIndex {
+    /// Read only the claimed publisher to select the verification key/cache.
+    /// This is not evidence of authenticity; always verify the signed bytes.
+    pub fn claimed_publisher(bytes: &[u8]) -> Result<String> {
+        if bytes.len() > MAX_INDEX {
+            return Err(Error::TooLarge);
+        }
+        let signed: Self = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
+        decode::<32>(&signed.index.publisher)?;
+        Ok(signed.index.publisher)
+    }
     pub fn verify(bytes: &[u8], pin: &Hash) -> Result<Verified> {
         if bytes.len() > MAX_INDEX {
             return Err(Error::TooLarge);
@@ -176,6 +201,22 @@ pub struct Watch {
     pub bytes: Vec<u8>,
 }
 impl Watch {
+    /// A new URL authenticates its first publisher via the transport. Only learn
+    /// a key from a complete, valid signed response, never from a 304.
+    pub fn observe(
+        &mut self,
+        publisher: Option<&str>,
+        response: Option<(Option<String>, Vec<u8>)>,
+    ) -> Result<Verified> {
+        let pin = match publisher {
+            Some(key) => decode(key)?,
+            None => {
+                let (_, data) = response.as_ref().ok_or(Error::Invalid)?;
+                decode(&SignedIndex::claimed_publisher(data)?)?
+            }
+        };
+        self.update(&pin, response)
+    }
     pub fn update(
         &mut self,
         pin: &Hash,
@@ -338,8 +379,11 @@ pub fn needed(
         return Err(Error::Invalid);
     }
     match r.format.as_str() {
-        "omnibin-v2" if r.model_tag.as_deref() == Some(hex(model).as_str()) && r.bytes >= 32 => {}
-        "pmtiles-v3" if r.model_tag.is_none() && r.bytes >= 127 => {}
+        "omnibin"
+            if r.model_tag.as_deref() == Some(hex(model).as_str())
+                && r.bytes >= omnipotent_format::v3::DIRECTORY_PREFIX_BYTES as u64 => {}
+        "pmtiles-v3" | omnipotent_format::pmtiles::TERRARIUM
+            if r.model_tag.is_none() && r.bytes >= 127 => {}
         _ => return Err(Error::Unsupported),
     }
     let scope = sub.scope()?;
@@ -366,6 +410,21 @@ pub async fn install(
     model: &[u8; 8],
     buf: &mut [u8],
 ) -> Result<bool> {
+    install_controlled(store, remote, sub, index, model, buf, |_, _| Ok(())).await
+}
+
+/// Observe durable transfer boundaries and permit interruption before promotion.
+/// Once the activation phase starts the commit must run to completion.
+pub async fn install_controlled(
+    store: &mut impl Store,
+    remote: &mut impl Remote,
+    sub: &Subscription,
+    index: &Verified,
+    model: &[u8; 8],
+    buf: &mut [u8],
+    mut report: impl FnMut(catalog::TransferPhase, u64) -> Result<()>,
+) -> Result<bool> {
+    use catalog::TransferPhase::*;
     let (_, r) = sub
         .select(core::slice::from_ref(index))?
         .ok_or(Error::Invalid)?;
@@ -385,6 +444,7 @@ pub async fn install(
         return Err(Error::Space);
     }
     if offset < r.bytes {
+        report(Downloading, offset)?;
         remote.open(&r.path()?, offset, r.bytes).await?;
         while offset < r.bytes {
             let limit = (r.bytes - offset).min(buf.len() as u64) as usize;
@@ -394,6 +454,9 @@ pub async fn install(
             }
             store.append(&digest, offset, &buf[..n])?;
             offset += n as u64;
+            report(Downloading, offset)?;
+            #[cfg(feature = "device")]
+            embassy_futures::yield_now().await;
         }
         if remote.read(&mut buf[..1]).await? != 0 {
             store.discard_staging(&digest)?;
@@ -402,35 +465,51 @@ pub async fn install(
     }
     // Re-read the stored bytes, including any prefix left by an earlier attempt.
     let mut hash = Sha256::new();
-    let mut prefix = [0; 127];
+    let mut prefix = alloc::vec![0; if r.format == "omnibin" { omnipotent_format::v3::DIRECTORY_PREFIX_BYTES } else { 127 }];
     offset = 0;
     while offset < r.bytes {
+        report(Verifying, r.bytes)?;
         let limit = (r.bytes - offset).min(buf.len() as u64) as usize;
         let n = store.read(&digest, offset, &mut buf[..limit])?;
         if n == 0 || n > limit {
             return Err(Error::Io);
         }
-        if offset < 127 {
+        if offset < prefix.len() as u64 {
             let start = offset as usize;
-            let len = n.min(127 - start);
+            let len = n.min(prefix.len() - start);
             prefix[start..start + len].copy_from_slice(&buf[..len]);
         }
         hash.update(&buf[..n]);
         offset += n as u64;
+        #[cfg(feature = "device")]
+        embassy_futures::yield_now().await;
     }
     if Hash::from(hash.finalize()) != digest || store.staged_len(&digest)? != r.bytes {
         store.discard_staging(&digest)?;
         return Err(Error::Integrity);
     }
     match r.format.as_str() {
-        "omnibin-v2"
-            if omnipotent_format::bundle::Header::parse(&prefix)
-                .is_ok_and(|h| h.model_tag() == *model) => {}
-        "pmtiles-v3" if omnipotent_format::pmtiles::Header::parse(&prefix, r.bytes).is_ok() => {}
-        _ => return Err(Error::Unsupported),
+        "omnibin"
+            if {
+                use omnipotent_format::{bundle, v3};
+                v3::Layout::parse(&prefix, r.bytes)
+                    .is_ok_and(|layout| layout.rows() > 0 && layout.articles() > 0)
+                    && bundle::Header::parse(&prefix[v3::HEADER_BYTES..])
+                        .is_ok_and(|header| header.model_tag() == *model)
+            } => {}
+        "pmtiles-v3" | omnipotent_format::pmtiles::TERRARIUM
+            if omnipotent_format::pmtiles::Header::parse_format(&prefix, r.bytes, &r.format)
+                .is_ok() => {}
+        _ => {
+            // This complete, hash-matched payload cannot become compatible by
+            // resuming it. Release only its staging extent, never an active slot.
+            store.discard_staging(&digest)?;
+            return Err(Error::Unsupported);
+        }
     }
     let scope = sub.scope()?;
     let slot = Active::recover(&scope, &store.slots(&scope)?).map_or(0, |a| 1 - a.slot);
+    report(Activating, r.bytes)?;
     store.promote(&digest)?;
     let next = Active {
         slot,

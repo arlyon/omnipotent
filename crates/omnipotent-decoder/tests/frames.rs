@@ -28,7 +28,7 @@ fn fixture() -> Fixture {
     let h = bundle::Header::new(0, 2, "test", 7, 8);
     // Empty search prefix, populated article directory.
     let mut head = [0; 32];
-    head[..8].copy_from_slice(b"OMNIBIN\x02");
+    head[..8].copy_from_slice(b"OMNIPQ8\0");
     head[12..16].copy_from_slice(&2u32.to_le_bytes());
     head[24..28].copy_from_slice(b"PQ8I");
     head[28..31].copy_from_slice(&[7, 8, 8]);

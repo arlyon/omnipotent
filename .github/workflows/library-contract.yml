@@ -1,0 +1,26 @@
+name: Library API contract
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        with:
+          install_args: rust
+      - name: Detect stale OpenAPI declarations
+        run: |
+          cargo run --locked -p omnipotent-sync --features schema --example openapi > "$RUNNER_TEMP/openapi.ts"
+          diff -u web/library/src/openapi.ts "$RUNNER_TEMP/openapi.ts"
+      - name: Check flash and Linux HTTP response bodies against generated schemas
+        run: |
+          cargo test --locked -p omnipotent-sync --features contract-tests
+          cargo test --locked -p omnipotent-linux --example library_preview --features omnipotent-sync/contract-tests
+      - name: Check feTS inference and application consumers
+        working-directory: web/library
+        run: |
+          mise exec node@24 -- npm ci --ignore-scripts
+          mise exec node@24 -- npm run check
+          mise exec node@24 -- npm test

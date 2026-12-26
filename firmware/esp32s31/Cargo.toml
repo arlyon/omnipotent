@@ -6,15 +6,17 @@ resolver = "3"
 publish = false
 
 [workspace]
-members = ["decoder"]
+members = []
 default-members = ["."]
 
 [features]
+https-library = ["flash-library", "dep:mbedtls-rs", "dep:chrono", "embassy-net/dns", "embassy-net/udp"]
 article-bench = ["dep:omnipotent-decoder"]
 cancel-bench = []
 http-bench = []
 wifi-search = ["http-bench", "dep:serde", "dep:serde_json"]
 sync = ["dep:omnipotent-sync", "dep:serde_json"]
+flash-library = ["sync", "omnipotent-sync/device", "dep:omnipotent-index"]
 
 [[bin]]
 name = "omnipotent-esp32s31"
@@ -23,13 +25,17 @@ test = false
 bench = false
 
 [dependencies]
+critical-section = "1.2"
+mbedtls-rs = { version = "=0.3.0", features = ["hook-wall-clock"], optional = true }
+chrono = { version = "0.4", default-features = false, optional = true }
+omnipotent-index = { path = "../../crates/omnipotent-index", optional = true }
 omnipotent-sync = { path = "../../crates/omnipotent-sync", optional = true }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
 serde_json = { version = "1", default-features = false, features = ["alloc"], optional = true }
 embedded-io-async = { version = "0.7", default-features = false }
 embassy-futures = "0.1.2"
 nanofish = { version = "=0.17.1", default-features = false }
-omnipotent-decoder = { path = "decoder", optional = true }
+omnipotent-decoder = { path = "../../crates/omnipotent-decoder", optional = true }
 omnipotent-nanofish = { path = "../../crates/omnipotent-nanofish" }
 embassy-executor = "=0.10.0"
 embassy-net = { version = "=0.9.1", features = ["dhcpv4", "medium-ethernet", "tcp", "proto-ipv4"] }

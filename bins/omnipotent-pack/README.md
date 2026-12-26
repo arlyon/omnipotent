@@ -41,7 +41,7 @@ $pack finalize --input range-v3 --output range.bin
 $pack index --input range.bin --bench
 ```
 
-Use a trained Zstd dictionary (at most 1 MiB). Preparation stores it once per worker and compresses each article in an independent checksummed frame. Only embedding is resumable. `merge` requires matching embedding profiles and identical dictionaries, and rejects mixing grouped and legacy workers. Use distinct output paths. Finalization validates the worker and copies the compressed frames without recompressing them.
+Use a trained Zstd dictionary (at most 1 MiB). Preparation stores it once per worker and compresses each article in an independent checksummed frame. Only embedding is resumable. `merge` requires matching embedding profiles and identical dictionaries, and rejects mixing grouped and legacy workers. Use distinct output paths. Finalization validates the worker and copies the compressed frames without recompressing them. To assemble several compatible v3 workers, repeat `--input` on `finalize` instead of merging first: `finalize --input a.worker --input b.worker --output preview.bin`. The inputs are checked in the given order; the first copy of a repeated article wins and its later copies' passage rows are omitted. Scratch columns are temporary and the only release artifact is the bundle.
 
 The v3 file starts with a 4 KiB envelope and the search prefix. Each search row then has a 12-byte group descriptor (document, first span, span count). A table of relative 64-bit boundaries addresses the compressed frames, followed by the global 12-byte span array (node, start, end) and the dictionary. `omnipotent_pack::grouped::Reader` reads locators without decompressing any article; `article` decodes only the requested record. `omnipotent_format::v3::Layout` provides the checked offsets without a decoder. The v2-only `shard` and `recode` fixture commands do not support v3.
 
@@ -67,7 +67,7 @@ This is a **local review** pipeline. Page IDs, revision links, contributor attri
 
 ## Signed static registry and firmware sync
 
-`registry` is separate from the disposable search cache (`index`) and the unsigned geo experiment. **One immutable object per collection generation**, either a complete OMNIBIN v2 file or a native vector PMTiles v3 archive. No companion files. Other formats, including Hybrid v3, are not accepted in this registry version.
+`registry` is separate from the disposable search cache (`index`) and the unsigned geo experiment. **One immutable object per collection generation**: a complete OMNIBIN v2 or v3 file, or a native vector PMTiles v3 archive. No companion files. Use a separate preview index for OMNIBIN v3: `omnipotent-pack registry sync` can install it on a desktop, but firmware does not support it.
 
 ```sh
 pack=target/release/omnipotent-pack

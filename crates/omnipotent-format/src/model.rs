@@ -28,6 +28,7 @@ impl core::error::Error for IdentifierError {}
 /// It is not a mirror URL, filesystem path, or sync-connector instance.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SourceId(String);
 
 impl SourceId {
@@ -67,6 +68,7 @@ impl From<SourceId> for String {
 /// It is never interpreted as a filesystem path.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LocalId(String);
 
 impl LocalId {
@@ -100,6 +102,7 @@ impl From<LocalId> for String {
 /// Exact UTF-8 bytes are preserved; no path parsing or normalization is applied.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ResourceKey(String);
 
 impl ResourceKey {
@@ -133,6 +136,7 @@ impl From<ResourceKey> for String {
 /// It has equality but deliberately no chronological ordering.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RevisionId(String);
 
 impl RevisionId {
@@ -165,17 +169,20 @@ impl From<RevisionId> for String {
 /// Revision-local anchor identity, never a durable cross-revision address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct NodeId(pub NonZeroU32);
 
 /// Search/retrieval identity within one collection generation. Zero is valid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DocumentId(pub u32);
 
 /// Source-qualified identity shared by articles and cross-source references.
 /// Collection-local document IDs, titles, and current locations are not identity.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ResourceId {
     pub source: SourceId,
     pub key: ResourceKey,
@@ -183,6 +190,7 @@ pub struct ResourceId {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Revision {
     pub id: RevisionId,
     /// Original source timestamp; no chronology is inferred by this model.
@@ -191,6 +199,7 @@ pub struct Revision {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct License {
     pub identifier: String,
     pub name: Option<String>,
@@ -201,6 +210,7 @@ pub struct License {
 /// Uninterpreted source bytes, including unknown source fields or part types.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct OpaqueData {
     pub media_type: String,
     pub bytes: Vec<u8>,
@@ -208,6 +218,7 @@ pub struct OpaqueData {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Provenance {
     /// Optional source URI, not an identity, fetch instruction, or local path.
     pub origin_uri: Option<String>,
@@ -220,6 +231,7 @@ pub struct Provenance {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Article {
     pub id: ResourceId,
     pub title: String,
@@ -237,6 +249,7 @@ pub struct Article {
 /// Confirmed inline positions are UTF-8 byte ranges, never character counts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Text {
     pub value: String,
     pub spans: Vec<InlineSpan>,
@@ -255,6 +268,7 @@ impl Text {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InlineSpan {
     pub start: u32,
     pub end: u32,
@@ -268,6 +282,7 @@ pub struct InlineSpan {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum InlineTarget {
     Link(LocalId),
     Citation(LocalId),
@@ -285,6 +300,7 @@ pub enum InlineTarget {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Association {
     Link(LocalId),
     Citation {
@@ -296,6 +312,7 @@ pub enum Association {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Node {
     pub id: NodeId,
     pub content: Part,
@@ -308,6 +325,7 @@ pub struct Node {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Part {
     Section {
         heading: Option<Text>,
@@ -343,6 +361,7 @@ pub enum Part {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ListStyle {
     Unordered,
     Ordered { start: u32 },
@@ -351,6 +370,7 @@ pub enum ListStyle {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ListItem {
     pub label: Option<Text>,
     pub children: Vec<Node>,
@@ -358,6 +378,7 @@ pub struct ListItem {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Table {
     pub id: LocalId,
     pub caption: Option<Text>,
@@ -367,6 +388,7 @@ pub struct Table {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Cell {
     pub text: Text,
     pub row_span: NonZeroU32,
@@ -375,6 +397,7 @@ pub struct Cell {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Reference {
     pub id: LocalId,
     pub text: Text,
@@ -383,6 +406,7 @@ pub struct Reference {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Asset {
     pub id: LocalId,
     pub origin_uri: Option<String>,
@@ -400,6 +424,7 @@ pub struct Asset {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum AssetAvailability {
     NotInstalled,
     Installed { object: LocalId, length: u64 },
@@ -407,6 +432,7 @@ pub enum AssetAvailability {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Link {
     pub id: LocalId,
     /// Preserve the source destination when available; typed links need no URL.
@@ -422,6 +448,7 @@ pub struct Link {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum LinkTarget {
     Article(ArticleTarget),
     Fragment(FragmentTarget),
@@ -438,6 +465,7 @@ pub enum LinkTarget {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ArticleLocator {
     Id(ResourceId),
     Title { source: SourceId, title: String },
@@ -450,6 +478,7 @@ pub enum ArticleLocator {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ArticleMatch {
     Canonical,
     Alias { title: String },
@@ -462,6 +491,7 @@ pub enum ArticleMatch {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ArticleTarget {
     Installed {
         id: ResourceId,
@@ -486,6 +516,7 @@ pub enum ArticleTarget {
     rename_all = "snake_case",
     deny_unknown_fields
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum FragmentTarget {
     Absent,
     Resolved { source: String, node: NodeId },

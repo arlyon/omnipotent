@@ -1,6 +1,6 @@
 //! Static release publisher and host adapter for the same sync transaction as firmware.
 use anyhow::{Context, Result, bail, ensure};
-use omnipotent_format::{bundle, pmtiles};
+use omnipotent_format::{DocumentId, bundle, pmtiles, v3};
 use omnipotent_sync::{
     self as sync, Error, Hash, Index, MAX_INDEX, Release, SLOT, SignedIndex, Store, Watch, decode,
     hex,
@@ -34,6 +34,9 @@ enum Action {
         id: String,
         #[arg(long)]
         input: PathBuf,
+        /// Declare a 512px Terrarium DEM, not an ordinary WebP imagery archive.
+        #[arg(long)]
+        terrarium: bool,
     },
     /// Check trusted indexes. Downloads require explicit --apply.
     Sync {
@@ -46,6 +49,8 @@ enum Action {
     },
 }
 use sync::{Config, Origin};
+
+pub mod desktop;
 
 fn flush_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
@@ -97,7 +102,7 @@ fn hash_copy(input: &mut File, mut output: impl Write) -> Result<String> {
     }
     Ok(hex(hash.finish().as_ref()))
 }
-fn stage(root: &Path, key: &Path, id: String, input: &Path) -> Result<()> {
+fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> Result<()> {
     ensure!(sync::valid_id(&id), "invalid collection id");
     let _guard = lock(root)?;
     ensure!(
@@ -124,22 +129,31 @@ fn stage(root: &Path, key: &Path, id: String, input: &Path) -> Result<()> {
     temp.rewind()?;
     let mut head = [0; 127];
     temp.read_exact(&mut head)?;
-    let (format, model_tag) = if head.starts_with(b"PMTiles") {
-        pmtiles::Header::parse(&head, bytes)?;
-        ("pmtiles-v3", None)
+    let (format, model_tag) = if terrarium || head.starts_with(b"PMTiles") {
+        let format = if terrarium {
+            pmtiles::TERRARIUM
+        } else {
+            "pmtiles-v3"
+        };
+        pmtiles::Header::parse_format(&head, bytes, format)?;
+        (format, None)
+    } else if head.starts_with(&v3::MAGIC) {
+        temp.seek(SeekFrom::Start(v3::HEADER_BYTES as u64))?;
+        temp.read_exact(&mut head)?;
+        let header = bundle::Header::parse(&head)?;
+        let mut reader = crate::grouped::Reader::open(temp.as_file_mut())?;
+        let rows = reader.layout.rows();
+        let documents = reader.layout.articles();
+        ensure!(rows > 0 && documents > 0, "empty grouped bundle");
+        for row in [0, rows - 1] {
+            reader.group(row)?;
+        }
+        for id in [0, documents - 1] {
+            reader.article(DocumentId(id))?;
+        }
+        ("omnibin", Some(hex(&header.model_tag())))
     } else {
-        let h = bundle::Header::parse(&head)?;
-        ensure!(h.article_count() > 0 && h.clusters() > 0, "empty bundle");
-        let mut prefix = vec![0; h.directory_len()];
-        temp.rewind()?;
-        temp.read_exact(&mut prefix)?;
-        let dir = bundle::Directory::parse(&prefix)?;
-        let last = omnipotent_format::DocumentId(h.article_count() - 1);
-        temp.seek(SeekFrom::Start(dir.article_pair_offset(last)?))?;
-        let mut pair = [0; 16];
-        temp.read_exact(&mut pair)?;
-        dir.article_range(last, pair, bytes)?;
-        ("omnibin-v2", Some(hex(&h.model_tag())))
+        bail!("expected an OMNIBIN collection or a native PMTiles archive");
     };
     let old = index.collections.iter().find(|v| v.id == id);
     let generation = old
@@ -319,9 +333,33 @@ struct Cache {
     etag: Option<String>,
     signed: String,
 }
+fn watch_path(origin: &Origin, dir: &Path) -> PathBuf {
+    let name = hex(&sync::sha256(
+        format!("{}:{}/index.json", origin.publisher, origin.url).as_bytes(),
+    ));
+    dir.join(format!("watch-{name}.json"))
+}
+fn cached(origin: &Origin, dir: &Path) -> Result<Watch> {
+    let path = watch_path(origin, dir);
+    if !path.try_exists()? {
+        return Ok(Watch::default());
+    }
+    let c: Cache = serde_json::from_slice(&fs::read(path)?)?;
+    Ok(Watch {
+        bytes: c.signed.into_bytes(),
+        etag: c.etag,
+    })
+}
 fn poll(origin: &Origin, agent: &ureq::Agent, dir: &Path) -> Result<sync::Verified> {
-    let pin = decode(&origin.publisher)?;
-    let url = format!("{}/index.json", origin.url);
+    fetch_index(&origin.url, Some(origin), agent, dir)
+}
+fn fetch_index(
+    base: &str,
+    origin: Option<&Origin>,
+    agent: &ureq::Agent,
+    dir: &Path,
+) -> Result<sync::Verified> {
+    let url = format!("{base}/index.json");
     let uri: ureq::http::Uri = url.parse()?;
     ensure!(
         uri.scheme_str() == Some("https")
@@ -329,23 +367,18 @@ fn poll(origin: &Origin, agent: &ureq::Agent, dir: &Path) -> Result<sync::Verifi
                 && matches!(uri.host(), Some("127.0.0.1" | "localhost" | "[::1]"))),
         "expected HTTPS or localhost"
     );
-    let name = hex(&sync::sha256(
-        format!("{}:{url}", origin.publisher).as_bytes(),
-    ));
-    let path = dir.join(format!("watch-{name}.json"));
-    let mut watch = Watch::default();
+    let mut watch = origin
+        .map(|o| cached(o, dir))
+        .transpose()?
+        .unwrap_or_default();
+    let publisher = origin.map(|o| o.publisher.as_str());
     let mut req = agent.get(&url);
-    if path.try_exists()? {
-        let c: Cache = serde_json::from_slice(&fs::read(&path)?)?;
-        watch.bytes = c.signed.into_bytes();
-        watch.etag = c.etag;
-        if let Some(tag) = &watch.etag {
-            req = req.header("If-None-Match", tag);
-        }
+    if let Some(tag) = &watch.etag {
+        req = req.header("If-None-Match", tag);
     }
     let res = req.call()?;
     if res.status() == 304 {
-        return Ok(watch.update(&pin, None)?);
+        return Ok(watch.observe(publisher, None)?);
     }
     ensure!(res.status() == 200, "unexpected index status");
     let etag = res
@@ -358,7 +391,19 @@ fn poll(origin: &Origin, agent: &ureq::Agent, dir: &Path) -> Result<sync::Verifi
         .into_reader()
         .take(MAX_INDEX as u64 + 1)
         .read_to_end(&mut bytes)?;
-    let index = watch.update(&pin, Some((etag, bytes)))?;
+    let discovered;
+    let source = if let Some(source) = origin {
+        source
+    } else {
+        discovered = Origin {
+            url: base.into(),
+            publisher: SignedIndex::claimed_publisher(&bytes)?,
+        };
+        watch = cached(&discovered, dir)?;
+        &discovered
+    };
+    let path = watch_path(source, dir);
+    let index = watch.observe(Some(&source.publisher), Some((etag, bytes)))?;
     let c = Cache {
         etag: watch.etag,
         signed: String::from_utf8(watch.bytes)?,
@@ -448,7 +493,8 @@ pub fn run(options: Options) -> Result<()> {
             key,
             id,
             input,
-        } => stage(&root, &key, id, &input),
+            terrarium,
+        } => stage(&root, &key, id, &input, terrarium),
         Action::Sync {
             config,
             store,

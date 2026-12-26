@@ -95,6 +95,10 @@ fn reads_across_parquet_batches_and_returns_conversion_errors() -> Result<()> {
     let mut writer = ArrowWriter::try_new(file.try_clone()?, batch.schema(), None)?;
     writer.write(&batch)?;
     writer.close()?;
+    let tail = articles_from(file.try_clone()?, 64)?.collect::<Vec<_>>();
+    assert_eq!(tail.len(), 2);
+    assert!(tail[0].is_err() && tail[1].is_ok());
+    assert!(articles_from(file.try_clone()?, 67).is_err());
     let mut articles = articles(file)?;
     for _ in 0..64 {
         assert_eq!(articles.next().unwrap()?.title, "Café");
@@ -138,6 +142,43 @@ fn null_section_text_is_still_invalid() {
     let mut item = row();
     item.sections = Some(r#"[{"type":"paragraph","value":null}]"#.into());
     assert!(convert(item).is_err());
+}
+
+#[test]
+fn deep_sections_are_bounded_and_bad_link_bytes_do_not_drop_articles() -> Result<()> {
+    let mut page = row();
+    let section = r#"[{"type":"section","name":"[[[","has_parts":"#;
+    let paragraph = r#"[{"type":"paragraph","value":"X","links":[{"url":"https://en.wikipedia.org/wiki/%FF","text":"X"}]}]"#;
+    page.sections = Some(format!(
+        "{}{}{}",
+        section.repeat(68),
+        paragraph,
+        "}]".repeat(68)
+    ));
+    let article = convert(page)?;
+    assert!(matches!(
+        article.links[0].target,
+        LinkTarget::Unresolved { .. }
+    ));
+    assert_eq!(
+        article.links[0].original_target.as_deref(),
+        Some("https://en.wikipedia.org/wiki/%FF")
+    );
+    let mut page = row();
+    page.sections = Some(format!(
+        "{}{}{}",
+        section.repeat(120),
+        paragraph,
+        "}]".repeat(120)
+    ));
+    assert!(
+        convert(page)
+            .unwrap_err()
+            .root_cause()
+            .to_string()
+            .contains("depth 224")
+    );
+    Ok(())
 }
 
 #[test]

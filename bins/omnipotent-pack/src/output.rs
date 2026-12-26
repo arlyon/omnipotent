@@ -1,7 +1,9 @@
+mod direct;
 mod shard;
 mod stream;
 use super::Package;
 use anyhow::{Context, Result, ensure};
+pub use direct::finalize_grouped_workers;
 use ndarray::{Array2, Array3, ArrayView1, Axis};
 use omnipotent_format::{
     bundle::{
@@ -10,15 +12,16 @@ use omnipotent_format::{
     package::PassageRef,
     v3,
 };
-use rand::{SeedableRng, rngs::StdRng};
+use rand::{SeedableRng, rngs::StdRng, seq::index};
 use reductive::{
-    kmeans::{KMeans, NIterationsCondition, RandomInstanceCentroids},
+    kmeans::{KMeans, KMeansWithCentroids, NIterationsCondition, RandomInstanceCentroids},
     pq::{Pq, QuantizeVector, TrainPq},
 };
 pub use shard::{recode, shard};
 use std::{
     io::{BufWriter, Write},
     path::Path,
+    thread,
 };
 use zerocopy::{FromBytes, IntoBytes};
 
@@ -26,7 +29,10 @@ const SAMPLE: u64 = 8192;
 
 fn reduce(worker: &Package, bytes: &[u8]) -> Result<[f32; DIMENSIONS]> {
     let raw = worker.checked_vector(bytes)?;
-    let values: [f32; DIMENSIONS] = core::array::from_fn(|i| raw[i].get());
+    normalize(core::array::from_fn(|i| raw[i].get()))
+}
+
+fn normalize(values: [f32; DIMENSIONS]) -> Result<[f32; DIMENSIONS]> {
     let norm = values.iter().map(|v| v * v).sum::<f32>().sqrt();
     ensure!(norm.is_finite() && norm > 0., "invalid 256d embedding norm");
     Ok(values.map(|v| v / norm))
@@ -58,7 +64,11 @@ fn train(worker: &Package, clusters: usize) -> Result<(Array2<f32>, Pq<f32>)> {
             .context("missing training vector")?;
         data.extend(reduce(worker, &vector)?);
     }
-    let residuals = Array2::from_shape_vec((samples as usize, DIMENSIONS), data)?;
+    train_samples(data, clusters)
+}
+
+fn train_samples(data: Vec<f32>, clusters: usize) -> Result<(Array2<f32>, Pq<f32>)> {
+    let residuals = Array2::from_shape_vec((data.len() / DIMENSIONS, DIMENSIONS), data)?;
     let mut rng = StdRng::seed_from_u64(42);
     let centers = if clusters == 0 {
         Array2::zeros((0, DIMENSIONS))
@@ -68,16 +78,34 @@ fn train(worker: &Package, clusters: usize) -> Result<(Array2<f32>, Pq<f32>)> {
             .context("empty training set")?
             .insert_axis(Axis(0))
     } else {
-        residuals
-            .k_means(
-                Axis(0),
-                clusters,
-                RandomInstanceCentroids::new(&mut rng),
-                NIterationsCondition(10),
-            )
-            .0
+        train_centers(residuals.view(), clusters, &mut rng)
     };
     fit_pq(residuals, centers, rng)
+}
+
+#[cfg(test)]
+#[test]
+fn training_repeats_coarse_centers_and_subquantizers() -> Result<()> {
+    let samples = (0..300)
+        .flat_map(|row| {
+            (0..DIMENSIONS).map(move |i| ((row * 31 + i * 7 + row * i) % 1021) as f32 * 0.001)
+        })
+        .collect::<Vec<_>>();
+    let (a, pq_a) = train_samples(samples.clone(), 4)?;
+    let (b, pq_b) = train_samples(samples, 4)?;
+    assert_eq!(a, b);
+    assert_eq!(pq_a.subquantizers(), pq_b.subquantizers());
+    Ok(())
+}
+
+fn train_centers(data: ndarray::ArrayView2<'_, f32>, k: usize, rng: &mut StdRng) -> Array2<f32> {
+    // The upstream initializer iterates a randomly seeded HashSet, even with a fixed RNG.
+    // Sort the sampled indices so centroid labels and tie-breaking are reproducible.
+    let mut selected = index::sample(rng, data.nrows(), k).into_vec();
+    selected.sort_unstable();
+    let mut centers = data.select(Axis(0), &selected);
+    data.kmeans_with_centroids(Axis(0), centers.view_mut(), NIterationsCondition(10));
+    centers
 }
 
 fn fit_pq(
@@ -103,7 +131,47 @@ fn fit_pq(
             }),
         )
     } else {
-        Pq::train_pq_using(SUBVECTORS, 8, 10, 1, residuals.view(), &mut rng)?
+        let seeds = (0..SUBVECTORS)
+            .map(|_| StdRng::from_rng(&mut rng))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let threads = thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .min(12);
+        let block = SUBVECTORS.div_ceil(threads);
+        let books = thread::scope(|scope| {
+            let handles: Vec<_> = seeds
+                .chunks(block)
+                .enumerate()
+                .map(|(batch, seeds)| {
+                    let data = residuals.view();
+                    scope.spawn(move || {
+                        seeds
+                            .iter()
+                            .cloned()
+                            .enumerate()
+                            .flat_map(|(i, mut rng)| {
+                                let start = (batch * block + i) * SUB_DIM;
+                                let points = data.slice(ndarray::s![.., start..start + SUB_DIM]);
+                                train_centers(points, CODEWORDS, &mut rng).into_iter()
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            let mut books = Vec::with_capacity(SUBVECTORS * CODEWORDS * SUB_DIM);
+            for handle in handles {
+                books.extend(
+                    handle
+                        .join()
+                        .map_err(|_| anyhow::anyhow!("PQ training worker panicked"))?,
+                );
+            }
+            Ok::<_, anyhow::Error>(books)
+        })?;
+        Pq::new(
+            None,
+            Array3::from_shape_vec((SUBVECTORS, CODEWORDS, SUB_DIM), books)?,
+        )
     };
     ensure!(
         centers

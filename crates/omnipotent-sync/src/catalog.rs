@@ -1,0 +1,180 @@
+//! Platform-independent catalogue wire contract and release policy.
+use crate::{Release, hex};
+use alloc::string::String;
+use alloc::vec::Vec;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Collection {
+    #[serde(default)]
+    pub auto: bool,
+    pub publisher: String,
+    pub release: Release,
+}
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Available {
+    pub publisher: String,
+    pub release: Release,
+    pub compatible: bool,
+    /// Bytes already downloaded for this exact artifact, including a zero-byte reservation.
+    pub staged: Option<u64>,
+    /// Additional allocatable space needed, not counting a reserved flash extent.
+    pub required: u64,
+    pub blocked: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum TransferPhase {
+    Downloading,
+    Verifying,
+    Activating,
+    Pausing,
+    Cancelling,
+}
+
+#[derive(Clone, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Transfer {
+    pub job: u64,
+    pub id: String,
+    pub generation: u64,
+    pub bytes: u64,
+    pub total: u64,
+    pub phase: TransferPhase,
+}
+impl Transfer {
+    pub fn new(job: u64, release: &Release, bytes: u64) -> Self {
+        Self {
+            job,
+            id: release.id.clone(),
+            generation: release.generation,
+            bytes,
+            total: release.bytes,
+            phase: TransferPhase::Downloading,
+        }
+    }
+    pub fn stop(&mut self, job: u64, discard: bool) -> crate::Result<()> {
+        if self.job != job
+            || !matches!(
+                self.phase,
+                TransferPhase::Downloading | TransferPhase::Verifying
+            )
+        {
+            return Err(crate::Error::Conflict);
+        }
+        self.phase = if discard {
+            TransferPhase::Cancelling
+        } else {
+            TransferPhase::Pausing
+        };
+        Ok(())
+    }
+    pub fn report(&mut self, phase: TransferPhase, bytes: u64) -> crate::Result<()> {
+        if matches!(
+            self.phase,
+            TransferPhase::Pausing | TransferPhase::Cancelling
+        ) {
+            return Err(crate::Error::Interrupted);
+        }
+        self.phase = phase;
+        self.bytes = bytes;
+        Ok(())
+    }
+}
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CatalogSource {
+    pub url: String,
+    pub publisher: String,
+}
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PhysicalFlash {
+    pub total: u64,
+    pub firmware: u64,
+    pub reserved: u64,
+}
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct LibraryState {
+    pub flash: Option<PhysicalFlash>,
+    pub visible: bool,
+    pub sources: Vec<CatalogSource>,
+    pub installed: Vec<Collection>,
+    pub available: Vec<Available>,
+    pub free: u64,
+    pub capacity: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(with = "u64"))]
+    pub largest: Option<u64>,
+    pub partial: u64,
+    pub transfer: Option<Transfer>,
+    pub busy: Option<String>,
+    pub error: Option<String>,
+}
+
+pub const ORIGIN: &str = "https://pub-421e77d4c3e34754b91e6573105c5198.r2.dev";
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Deserialize, Serialize, Debug)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Action {
+    Add {
+        url: String,
+    },
+    Refresh {
+        url: String,
+    },
+    Forget {
+        url: String,
+    },
+    Download {
+        publisher: String,
+        id: String,
+    },
+    Pause {
+        job: u64,
+    },
+    Cancel {
+        job: u64,
+    },
+    AutoUpdate {
+        publisher: String,
+        id: String,
+        enabled: bool,
+    },
+    Remove {
+        publisher: String,
+        id: String,
+    },
+    SetLocal {
+        visible: bool,
+    },
+    ClearPartial,
+}
+
+pub fn advertised(
+    publisher: &str,
+    release: &Release,
+    model: &[u8; 8],
+    reserved: &str,
+) -> Available {
+    let compatible = release.id != reserved
+        && match release.format.as_str() {
+            "omnibin" => release.model_tag.as_deref() == Some(hex(model).as_str()),
+            "pmtiles-v3" | omnipotent_format::pmtiles::TERRARIUM => release.model_tag.is_none(),
+            _ => false,
+        };
+    Available {
+        publisher: publisher.into(),
+        release: release.clone(),
+        compatible,
+        staged: None,
+        required: release.bytes,
+        blocked: false,
+    }
+}

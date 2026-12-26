@@ -214,9 +214,7 @@ fn invalid_sources_fail_explicitly() {
 #[test]
 fn finalized_bundle_streams_article_and_metadata() {
     use omnipotent_format::package::{ARTICLE_MEDIA_TYPE, EmbeddingProfile, Resource};
-    use omnipotent_format::{
-        Article, DocumentId, Provenance, ResourceId, ResourceKey, SourceId, bundle::Bundle,
-    };
+    use omnipotent_format::{Article, DocumentId, Provenance, ResourceId, ResourceKey, SourceId};
     use omnipotent_pack::Package;
     use std::collections::BTreeMap;
     let dir = tempfile::tempdir().unwrap();
@@ -228,7 +226,10 @@ fn finalized_bundle_streams_article_and_metadata() {
         document_template: String::new(),
         query_template: String::new(),
     };
-    let mut package = Package::create(&dir.path().join("worker"), &profile).unwrap();
+    let samples: Vec<_> = (0..100).map(|i| format!("Test article {i} with structured encyclopaedia content, citation {i} and another sentence.")).collect();
+    let dictionary = zstd::dict::from_samples(&samples, 1024).unwrap();
+    let mut package =
+        Package::create_hybrid(&dir.path().join("worker"), &profile, &dictionary).unwrap();
     let provenance = Provenance {
         origin_uri: None,
         language: None,
@@ -257,15 +258,23 @@ fn finalized_bundle_streams_article_and_metadata() {
             links: Vec::new(),
             extra: BTreeMap::new(),
         };
-        package.add_article(&article, &[]).unwrap();
+        package
+            .add_grouped(
+                &article,
+                &omnipotent_embed::chunkers::GroupedArticle {
+                    spans: vec![],
+                    groups: vec![],
+                },
+            )
+            .unwrap();
     }
     package.finish_preparation().unwrap();
     package.finish_embedding().unwrap();
     package.finalize(&path).unwrap();
     let bytes = fs::read(&path).unwrap();
-    let expected = Bundle::parse(&bytes)
+    let expected = omnipotent_pack::grouped::Reader::open(std::io::Cursor::new(&bytes))
         .unwrap()
-        .article_bytes(DocumentId(0))
+        .article(DocumentId(0))
         .unwrap();
     assert!(expected.len() > omnipotent_nanofish::STREAM_BUFFER_SIZE);
     {

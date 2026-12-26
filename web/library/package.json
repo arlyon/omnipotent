@@ -1,0 +1,26 @@
+{
+  "name": "omnipotent-library-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "kernel": "clang --target=wasm32 -O3 -msimd128 -nostdlib -ffreestanding -Wl,--no-entry -Wl,--export=project -Wl,--export=__heap_base -Wl,--strip-all inference/q4.c -o inference/q4.wasm",
+    "dev": "npm run kernel && vite",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "build": "npm run kernel && vite build && node pwa.mjs && node budget.mjs",
+    "test:embedding": "npm run kernel && node --experimental-strip-types --test inference/parity.test.mjs",
+    "test": "node --experimental-strip-types --test src/search.test.ts service-worker.test.mjs"
+  },
+  "dependencies": {
+    "@huggingface/tokenizers": "0.3.0",
+    "fets": "0.8.15",
+    "maplibre-gl": "6.23.1",
+    "svelte": "5.63.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "onnxruntime-web": "1.31.1",
+    "svelte-check": "4.8.2",
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
+  }
+}

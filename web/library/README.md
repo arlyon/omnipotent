@@ -1,0 +1,33 @@
+# Omnipotent Library UI
+
+A static Svelte + TypeScript browser client for Omnipotent’s device HTTP API. feTS types the calls from `src/openapi.ts`; neither the API description nor model weights ship inside the UI. The feTS runtime ships in the initial JavaScript bundle. SvelteKit, a Node production server, and third-party requests are not needed.
+
+The shared Rust route table in `crates/omnipotent-sync/src/routes.rs` drives dispatch and the OpenAPI 3.1 contract. Regenerate from the repository root with `cargo run --locked -p omnipotent-sync --features schema --example openapi > web/library/src/openapi.ts`. Do not edit the generated file. `cargo test --locked -p omnipotent-sync --features contract-tests` validates response bodies in the flash tests. `cargo test --locked -p omnipotent-linux --example library_preview --features omnipotent-sync/contract-tests` checks the Linux adapter over loopback. Neither feature is required by the firmware.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm test
+npm run build
+OMNIPOTENT_DEVICE=http://127.0.0.1:8787 npm run dev
+```
+
+Point `OMNIPOTENT_DEVICE` at a local instance of the device HTTP API (for example the `flash_device` emulator). The development proxy listens on loopback and forwards only the API headers the device needs. The device HTTP parser currently accepts up to 16 headers, which ordinary browsers can exceed. For firmware asset serving, see the `https-library` instructions in `firmware/esp32s31/README.md`. Settings opens directly. Use a trusted LAN: any client that can reach the device can manage it.
+
+Run `library_preview --registry PORT STORE` with a private store for desktop management. A new store fetches the official signed HTTPS index; use Settings → Collections → Browse to download verified releases. Removing the source persists across restarts. `library_preview BUNDLE PORT STORE` is a separate local-file testing mode. Set `OMNIPOTENT_DEVICE` to that loopback host, run `npm run build`, then `./node_modules/.bin/vite preview --host 127.0.0.1 --port 4173 --strictPort`. Use `/settings` to browse collections, add trusted source URLs, manage downloads, inspect storage and adjust preferences. Hardware sections depend on reported status. Any client that can reach the API can manage the library. The preview port is not part of the API contract.
+
+`npm run dev` and `npm run build` require Clang with the wasm32 target and `wasm-ld`. They compile `inference/q4.c` into the worker. This is a text-only, single-query CPU runtime using WebAssembly SIMD, not a generic ONNX interpreter or a WebGPU runtime. It processes projections in 32-token tiles while attending over all tokens (up to 384).
+
+`inference/layout.json` is generated from the exact pinned graph. To reproduce it, run `node inference/layout.mjs "$OMNIPOTENT_BROWSER_MODEL/model_q4.onnx"`. The graph and ONNX Runtime are development-only. For `npm run test:embedding`, provide that graph alongside the three pinned model files in `OMNIPOTENT_BROWSER_MODEL`. This compares embeddings and 256-coordinate quantization against the original runtime, including tile boundaries and the query limit.
+
+Opening Search starts the embedding worker automatically. With `OMNIPOTENT_BROWSER_MODEL` set to a local cache directory, the preview can host the pinned model. Settings can disable hosting without deleting the files. When hosting is off, uncached files come directly from Hugging Face unless Offline only is enabled. The browser verifies and caches the files and uses a dedicated worker for inference. Only query vectors go to Omnipotent. Visiting an article does not start inference or fetch model weights.
+
+On trusted HTTPS or loopback, the production service worker caches the unseeded shell, static assets and inference code. The browser's install command is available on supported platforms. The app prefers current HTML and never caches live Settings data. A replacement worker activates after existing tabs close. Without the library, the home page lists up to 20 recently opened articles saved in this browser, scoped to collection, generation and document. Settings → Preferences → Clear articles removes them separately from the model. External images, search and management require connectivity. Browser storage may be evicted.
+
+Article links are scoped to collection, installed generation, and document ID. Reloading the route reads that specific article without first having to connect, search, or load general collection metadata.
+
+`npm run build` fails above 48 KiB gzip for the initial UI, including feTS, or 56 KiB gzip with the article reader. Fonts, model and inference worker are separate. The on-demand MapLibre renderer, styles and worker have a separate 512 KiB gzip budget.
+
+## Maps
+
+Install a signed `pmtiles-v3` vector collection through Settings, then open `/map`. The local style targets Protomaps layers. For optional terrain, stage a matching PMTiles archive with `omnipotent-pack registry stage --terrarium` (512 px lossless WebP, Terrarium RGB encoding). This declares `pmtiles-v3-terrarium` in the signed release; ordinary WebP imagery is not elevation. Install both collections with identical coverage bounds to get shaded relief in 2D and elevation when tilted. The browser requires WebGL 2 and access to the library, not an internet connection. Map name search is limited to places, points of interest and streets in the visible tiles, not an archive-wide geocoder. Use `geo:43.78,11.25` in Search or `/map?at=43.78,11.25` to open a position. The location control requests permission only when used. Selecting a named feature can start a regular text search of installed collections. See `verification/geo.md` for the Florence example and attribution.

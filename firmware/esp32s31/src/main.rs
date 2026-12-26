@@ -2,12 +2,17 @@
 #![no_main]
 
 use embassy_executor::Spawner;
-use embassy_net::{Runner, Stack, StackResources, tcp::TcpSocket};
+use embassy_net::{Runner, StackResources};
+#[cfg(not(feature = "flash-library"))]
+use embassy_net::{Stack, tcp::TcpSocket};
+#[cfg(not(feature = "flash-library"))]
 use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex,
     semaphore::{GreedySemaphore, Semaphore},
 };
-use embassy_time::{Duration, Timer, with_timeout};
+#[cfg(not(feature = "flash-library"))]
+use embassy_time::with_timeout;
+use embassy_time::{Duration, Timer};
 use esp_backtrace as _;
 use esp_hal::{clock::CpuClock, ram, rng::Rng, timer::timg::TimerGroup};
 use esp_println::println;
@@ -17,10 +22,21 @@ use esp_radio::wifi::{
 };
 use static_cell::StaticCell;
 
+#[cfg(feature = "https-library")]
+mod clock;
+#[cfg(not(feature = "https-library"))]
 mod http;
+#[cfg(feature = "https-library")]
+mod https;
+#[cfg(feature = "flash-library")]
+mod mirror;
 #[cfg(feature = "sync")]
 extern crate alloc;
-#[cfg(feature = "sync")]
+#[cfg(feature = "flash-library")]
+mod high_bank;
+#[cfg(feature = "flash-library")]
+mod library;
+#[cfg(all(feature = "sync", not(feature = "flash-library")))]
 mod sync;
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -32,13 +48,20 @@ const RECLAIMED_RAM_SIZE: usize = {
     let range = esp_metadata_generated::memory_range!("DRAM2_UNINIT");
     range.end - range.start
 };
+#[cfg(not(feature = "flash-library"))]
 static ACTIVE_REQUESTS: GreedySemaphore<CriticalSectionRawMutex> = GreedySemaphore::new(2);
 
 #[esp_hal::main]
 async fn main(spawner: Spawner) -> ! {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    // esp-alloc selects the first suitable region. Keep ordinary HTTPS allocations
+    // (including TLS session state) out of the radio's internal-only heap.
+    #[cfg(feature = "https-library")]
+    esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: RECLAIMED_RAM_SIZE);
     esp_alloc::heap_allocator!(size: 36 * 1024);
+    #[cfg(all(feature = "flash-library", not(feature = "https-library")))]
+    esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);
     let timer = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timer.timer0);
 
@@ -70,7 +93,7 @@ async fn main(spawner: Spawner) -> ! {
 
     let rng = Rng::new();
     let seed = (u64::from(rng.random()) << 32) | u64::from(rng.random());
-    static RESOURCES: StaticCell<StackResources<5>> = StaticCell::new();
+    static RESOURCES: StaticCell<StackResources<10>> = StaticCell::new();
     let (stack, runner) = embassy_net::new(
         interface,
         embassy_net::Config::dhcpv4(Default::default()),
@@ -80,15 +103,24 @@ async fn main(spawner: Spawner) -> ! {
     println!("Omnipotent S31: joining Wi-Fi");
     spawner.spawn(connection(controller).expect("Wi-Fi task allocation failed"));
     spawner.spawn(network(runner).expect("Network task allocation failed"));
-    #[cfg(feature = "sync")]
+    #[cfg(feature = "flash-library")]
+    {
+        if let Err(error) = library::run(stack, peripherals.FLASH).await {
+            println!("library disabled: {:?}", error);
+        }
+        core::future::pending().await
+    }
+    #[cfg(all(feature = "sync", not(feature = "flash-library")))]
     if let Some(config) = option_env!("OMNIPOTENT_SYNC_CONFIG") {
         spawner.spawn(sync::watch(stack, config).expect("Sync task allocation failed"));
     }
 
     // Two active connections plus one accepted backlog slot, as on C6.
+    #[cfg(not(feature = "flash-library"))]
     for _ in 0..3 {
         spawner.spawn(http(stack).expect("HTTP task allocation failed"));
     }
+    #[cfg(not(feature = "flash-library"))]
     loop {
         stack.wait_config_up().await;
         if let Some(config) = stack.config_v4() {
@@ -98,6 +130,7 @@ async fn main(spawner: Spawner) -> ! {
     }
 }
 
+#[cfg(not(feature = "flash-library"))]
 #[embassy_executor::task(pool_size = 3)]
 async fn http(stack: Stack<'static>) {
     let mut rx = [0; 4096];
@@ -136,6 +169,22 @@ async fn connection(mut controller: WifiController<'static>) {
     loop {
         if controller.connect_async().await.is_ok() {
             println!("Wi-Fi connected");
+            #[cfg(feature = "flash-library")]
+            {
+                let samples = async {
+                    loop {
+                        library::signal(controller.rssi().ok());
+                        Timer::after_secs(10).await;
+                    }
+                };
+                let _ = embassy_futures::select::select(
+                    controller.wait_for_disconnect_async(),
+                    samples,
+                )
+                .await;
+                library::disconnected();
+            }
+            #[cfg(not(feature = "flash-library"))]
             let _ = controller.wait_for_disconnect_async().await;
             println!("Wi-Fi disconnected; reconnecting");
         } else {

@@ -238,11 +238,8 @@ fn compressed_groups_resume_and_reject_corruption() -> Result<()> {
     let mut broken = bytes.clone();
     let pair = reader.layout.pair_offset(DocumentId(0))? as usize;
     broken[pair + 8..pair + 16].fill(255);
-    assert!(
-        grouped::Reader::open(std::io::Cursor::new(broken))?
-            .article(DocumentId(0))
-            .is_err()
-    );
+    // Mount now validates the final frame boundary, before any article is read.
+    assert!(grouped::Reader::open(std::io::Cursor::new(broken)).is_err());
     assert!(grouped::Reader::open(std::io::Cursor::new(&bytes[..512])).is_err());
     let other = dir.path().join("other");
     let mut second = Package::create_hybrid(&other, &profile, &dict)?;
@@ -260,6 +257,25 @@ fn compressed_groups_resume_and_reject_corruption() -> Result<()> {
     w.articles
         .insert(0u32.to_be_bytes(), reader.frame(DocumentId(0))?)?;
     drop(w);
+    let direct1 = dir.path().join("direct1.bin");
+    let direct4 = dir.path().join("direct4.bin");
+    let overlapping = [path.clone(), other.clone(), path.clone()];
+    finalize_grouped_workers(&overlapping, &direct1, 1)?;
+    finalize_grouped_workers(&overlapping, &direct4, 4)?;
+    assert_eq!(fs::read(&direct1)?, fs::read(&direct4)?);
+    let mut direct = grouped::Reader::open(fs::File::open(&direct4)?)?;
+    assert_eq!(direct.layout.articles(), 2);
+    assert_eq!(direct.layout.rows(), 4);
+    assert_eq!(direct.layout.header().spans, 6);
+    assert_eq!(direct.frame(DocumentId(1))?, other_frame.as_ref());
+    let mut direct_ids = vec![];
+    for row in 0..4 {
+        direct.spans(row, |p| {
+            direct_ids.push(p.resource().0);
+            Ok(())
+        })?;
+    }
+    assert_eq!(direct_ids, [0, 0, 0, 1, 1, 1]);
     let merged = merge(&[path.clone(), other], &dir.path().join("merged"))?;
     merged.verify_hybrid()?;
     let merged_file = dir.path().join("merged.bin");
@@ -315,6 +331,38 @@ fn merge_remaps_and_exports_searchable_bundle_without_model() -> Result<()> {
 }
 
 #[test]
+fn merge_batches_articles_and_rejects_uncommitted_duplicate_identities() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let input = dir.path().join("source");
+    let mut worker = Package::create(&input, &profile())?;
+    for i in 0..257 {
+        worker.add_article(&sample_article(&format!("article-{i}"))?, &[])?;
+    }
+    worker.finish_preparation()?;
+    worker.finish_embedding()?;
+    drop(worker);
+
+    let merged = merge(&[input.clone()], &dir.path().join("merged"))?;
+    assert_eq!(merged.progress.documents, 257);
+    for i in [0u32, 255, 256] {
+        let record = merged.articles.get(i.to_be_bytes())?.unwrap();
+        assert_eq!(Record::parse(&record)?.title()?, format!("article-{i}"));
+    }
+
+    let worker = Package::open(&input)?;
+    let first = worker.articles.get(0u32.to_be_bytes())?.unwrap();
+    worker.articles.insert(1u32.to_be_bytes(), first)?;
+    drop(worker);
+    let broken = dir.path().join("broken");
+    let error = merge(&[input], &broken).err().unwrap();
+    assert!(error.to_string().contains("duplicate resource identity"));
+    let partial = Package::open(&broken)?;
+    assert_eq!(partial.progress.documents, 0);
+    assert!(partial.articles.iter().next().is_none());
+    Ok(())
+}
+
+#[test]
 fn late_writer_error_does_not_publish_partial_bundle() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let source = dir.path().join("worker");
@@ -329,7 +377,7 @@ fn late_writer_error_does_not_publish_partial_bundle() -> Result<()> {
 }
 
 #[test]
-fn v2_stream_matches_independent_column_fixture() -> Result<()> {
+fn pq_stream_matches_independent_column_fixture() -> Result<()> {
     // One cluster; normalized rows (1,0,0) and (0,3/5,4/5). The small-sample
     // packer repeats the two residuals alternately in its first subquantizer.
     let dir = tempfile::tempdir()?;
@@ -351,7 +399,7 @@ fn v2_stream_matches_independent_column_fixture() -> Result<()> {
     let bytes = fs::read(path)?;
 
     // No production layout, score or offset helpers in the reference encoder.
-    let mut expected = b"OMNIBIN\x02".to_vec();
+    let mut expected = b"OMNIPQ8\0".to_vec();
     expected.extend([1u32, 1].map(u32::to_le_bytes).concat());
     expected.extend([114, 127, 109, 222, 100, 37, 58, 165]); // model tag for "fixture"
     expected.extend(b"PQ8I\x07\x07\x08\0");

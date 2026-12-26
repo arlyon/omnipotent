@@ -1,4 +1,4 @@
-//! Fixed-workspace, single-frame OMNIBIN v3 reader. The caller provides
+//! Fixed-workspace, single-frame OMNIBIN reader. The caller provides
 //! storage and an exclusive arena, including the resident dictionary.
 #![no_std]
 
@@ -111,6 +111,9 @@ impl<'a> Decoder<'a> {
         })
     }
 
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
     pub fn articles(&self) -> u32 {
         self.layout.articles()
     }

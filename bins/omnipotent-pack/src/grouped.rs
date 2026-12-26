@@ -18,10 +18,17 @@ impl<R: Read + Seek> Reader<R> {
     pub fn open(mut file: R) -> Result<Self> {
         let len = file.seek(SeekFrom::End(0))?;
         file.rewind()?;
-        // Maximum directory: 32 bytes + sentinel + 256 pairs + padding.
-        let mut prefix = [0; v3::HEADER_BYTES + 2112];
+        let mut prefix = [0; v3::DIRECTORY_PREFIX_BYTES];
         file.read_exact(&mut prefix)?;
         let layout = Layout::parse(&prefix, len)?;
+        // The final boundary ties the advertised frame arena to the actual file length.
+        if let Some(last) = layout.articles().checked_sub(1) {
+            let doc = DocumentId(last);
+            let mut pair = [0; 16];
+            file.seek(SeekFrom::Start(layout.pair_offset(doc)?))?;
+            file.read_exact(&mut pair)?;
+            layout.frame(doc, &pair)?;
+        }
         Ok(Self {
             file,
             layout,

@@ -33,7 +33,7 @@ struct File<'a> {
 }
 impl<'a> File<'a> {
     fn parse(raw: &'a [u8]) -> Self {
-        assert_eq!(&raw[..8], b"OMNIBIN\x02");
+        assert_eq!(&raw[..8], b"OMNIPQ8\0");
         let n = word(raw, 8);
         let rows = word(raw, 32 + 4 * n);
         let start = (36 + 8 * n).next_multiple_of(16);

@@ -51,12 +51,20 @@ curl --fail -H 'Content-Type: application/json' --data-binary @query.json "http:
 
 `query.json` contains only `{"embedding":[…]}`: exactly 256 integers from −127 to 127, not all zero. Use the bundle's model and query template, then quantize its first 256 dimensions with `omnipotent_format::bundle::quantize`. Send a Content-Length of at most 2048 bytes. Unknown fields, including text queries, are rejected. The response contains `us` (device search time) and ten ranked `hits` with `row`, `score`, `document`, `node`, `start` and `end` from the mounted bundle. This unauthenticated example has one listener; wait for it to reopen between requests. Do not expose it to the internet.
 
-## Optional read-only OMNIBIN v3 benchmark
+## Shared library application
+
+`sh decoder/build.sh flash-library --offline` builds the same `omnipotent_sync::library::App` as `library_preview` and the NOR emulator. Run it from this directory so the freestanding Zstd headers and floating-point ABI are set. The decoder is shared at `crates/omnipotent-decoder`. The library feature replaces the sample HTTP server. Only the Wi-Fi settings below are needed for LAN mirrors. No source addresses or publisher keys need provisioning. Never put real credentials into source control.
+
+For the HTTPS variant, run `python3 pack_ui.py /path/to/web/library/dist /private/build/ui` after the UI production build (Python Brotli required). Set `OMNIPOTENT_UI_ASSETS` to the absolute path of the emitted `assets.rs`, `OMNIPOTENT_CERT_DER` to a device certificate with a matching SAN, and `OMNIPOTENT_KEY_DER` to its private DER key. Set `OMNIPOTENT_CA_PEM` to an absolute path to an up-to-date public TLS CA bundle in PEM format (e.g. the Mozilla roots distributed by certifi). The board needs DHCP DNS and outbound SNTP (UDP 123) to check certificate validity; a missing clock fails closed. Build with `sh decoder/build.sh flash-library --offline --features https-library` and use `https.csv` instead of `library.csv`. This layout reserves the first 2 MiB for system and firmware, leaving 30 MiB for the library, including 32 KiB of metadata. The HTTPS driver requires the tested GD25Q256 and dedicated four-byte commands for the entire volume. For expansion from the 14 MiB HTTPS layout only, keep the same 0x200000 base and preserve both metadata banks; do not format the volume. Other layout changes can destroy data. The firmware contains secrets: protect the build directory and image. Browser trust is separate from serving HTTPS and must be established before using the app. The UI includes its own WASM kernel; the model files are downloaded by the browser, not stored on the board.
+
+This is **not a deployment image**. The HTTPS build accepts signed indexes over HTTPS with IPv4 DNS and bounded Content-Length responses. It verifies the first index with its declared key, then pins that key for refreshes. Private IPv4 HTTP mirrors remain available for LAN testing, but do not authenticate the initial publisher. Anyone with network access can manage the device. Use a trusted LAN and do not forward its ports. `library.csv` is a development layout, not a migration. Its 15 MiB writable volume cannot install the public 20 MB release. The host NOR emulator has a larger simulated partition and can test reads across the 16 MiB boundary without touching hardware.
+
+## Optional read-only grouped OMNIBIN benchmark
 
 From `firmware/esp32s31`, with Clang and `llvm-ar` on PATH:
 
 ```sh
-cargo test --locked -p omnipotent-decoder --target x86_64-unknown-linux-gnu
+(cd ../.. && cargo test --locked -p omnipotent-decoder)
 OMNIPOTENT_V3_BYTES=871428 sh decoder/build.sh
 ```
 

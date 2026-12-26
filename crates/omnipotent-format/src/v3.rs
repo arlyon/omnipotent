@@ -1,4 +1,4 @@
-//! OMNIBIN v3, little endian. One 4 KiB page precedes the unchanged PQ8I search
+//! OMNIBIN v1, little endian. One 4 KiB page precedes the internal PQ8I search
 //! prefix. Then: (document, first, count) triples, u64 frame boundaries,
 //! independent Zstd frames, (node, start, end) triples and the shared dictionary.
 //! All positions are absolute u64 file offsets, even on a 32-bit reader.
@@ -6,9 +6,11 @@ mod address;
 use crate::{DocumentId, RecordError, bundle::Directory, package::PassageRef};
 use core::ops::Range;
 
-pub const MAGIC: [u8; 8] = *b"OMNIBIN\x03";
+pub const MAGIC: [u8; 8] = *b"OMNIBIN\x01";
 // Keep the original page alignment of every search read.
 pub const HEADER_BYTES: usize = 4096;
+/// The envelope and the largest supported inner search directory (256 clusters).
+pub const DIRECTORY_PREFIX_BYTES: usize = HEADER_BYTES + 2112;
 pub const ENTRY_BYTES: usize = 12;
 pub const MAX_DICT: u32 = 1 << 20;
 

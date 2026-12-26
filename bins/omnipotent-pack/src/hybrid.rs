@@ -167,6 +167,14 @@ impl Package {
     }
 
     pub(super) fn checked_spans(&self) -> Result<u32> {
+        self.visit_grouped(|_, _| Ok(()), |_, _, _| Ok(()))
+    }
+
+    pub(super) fn visit_grouped(
+        &self,
+        mut article: impl FnMut(u32, &[u8]) -> Result<()>,
+        mut group: impl FnMut(u32, &[u8], &[u8]) -> Result<()>,
+    ) -> Result<u32> {
         ensure!(self.hybrid.is_some(), "expected a v3 worker");
         let mut codec = Codec::open(&self.meta)?;
         ensure!(
@@ -196,6 +204,7 @@ impl Package {
                 self.identities.get(identity)?.as_deref() == Some(key.as_ref()),
                 "incorrect article identity"
             );
+            article(docs, &frame)?;
             while let Some((id, payload)) = &pending {
                 ensure!(
                     id.as_ref() == groups.to_be_bytes(),
@@ -234,6 +243,7 @@ impl Package {
                                     .all(|b| f32::from_le_bytes(*b).is_finite()),
                             "invalid worker vector"
                         );
+                        group(docs, payload, v)?;
                         embedded += 1;
                         next_vector = vectors.next().map(|r| r.into_inner()).transpose()?;
                     }

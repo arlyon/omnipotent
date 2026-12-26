@@ -1,45 +1,85 @@
-use std::{cell::OnceCell, io, path::Path, sync::Arc};
+use std::{
+    cell::OnceCell,
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    os::unix::fs::FileExt,
+    path::Path,
+    sync::Arc,
+};
 
 use nanofish::Error;
 use omnipotent_format::{
     DocumentId, LocalId,
-    bundle::Bundle,
     package::{ARTICLE_MEDIA_TYPE, ObjectRef, Resource, ResourceKind},
 };
 use omnipotent_nanofish::{FileStat, FileStore};
+use omnipotent_pack::grouped::Reader;
+
+/// Pin the inode while providing independent offsets across concurrent requests.
+#[derive(Clone)]
+struct Cursor {
+    file: Arc<File>,
+    len: u64,
+    position: u64,
+}
+impl Read for Cursor {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let n = self.file.read_at(out, self.position)?;
+        self.position += n as u64;
+        Ok(n)
+    }
+}
+impl Seek for Cursor {
+    fn seek(&mut self, seek: SeekFrom) -> io::Result<u64> {
+        self.position = match seek {
+            SeekFrom::Start(position) => Some(position),
+            SeekFrom::End(offset) => self.len.checked_add_signed(offset),
+            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
+        }
+        .filter(|&position| position <= self.len)
+        .ok_or(io::ErrorKind::InvalidInput)?;
+        Ok(self.position)
+    }
+}
 
 #[derive(Clone)]
-pub(crate) struct BundleMount(Arc<[u8]>);
+pub(crate) struct BundleMount(Cursor);
 impl BundleMount {
     pub(crate) fn open(path: &Path) -> io::Result<Self> {
-        let bytes = std::fs::read(path)?;
-        Bundle::parse(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        Ok(Self(bytes.into()))
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        let source = Cursor {
+            file: Arc::new(file),
+            len,
+            position: 0,
+        };
+        Reader::open(source.clone()).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        Ok(Self(source))
     }
-    pub(crate) fn files(&self) -> BundleFiles<'_> {
+    pub(crate) fn files(&self) -> BundleFiles {
         BundleFiles {
-            bundle: Bundle::parse(&self.0).expect("validated immutable bundle"),
+            source: self.0.clone(),
             entry: OnceCell::new(),
         }
     }
 }
 
-pub(crate) struct BundleFiles<'a> {
-    bundle: Bundle<'a>,
-    entry: OnceCell<Entry<'a>>,
+pub(crate) struct BundleFiles {
+    source: Cursor,
+    entry: OnceCell<Entry>,
 }
-struct Entry<'a> {
+struct Entry {
     path: String,
-    record: &'a [u8],
+    record: Vec<u8>,
     metadata: Option<Vec<u8>>,
 }
-impl Entry<'_> {
+impl Entry {
     fn body(&self) -> &[u8] {
-        self.metadata.as_deref().unwrap_or(self.record)
+        self.metadata.as_deref().unwrap_or(&self.record)
     }
 }
 
-impl FileStore for BundleFiles<'_> {
+impl FileStore for BundleFiles {
     fn stat(&self, path: &str) -> Option<FileStat<'_>> {
         if self.entry.get().is_none() {
             let suffix = path.strip_prefix("/resources/")?;
@@ -50,10 +90,15 @@ impl FileStore for BundleFiles<'_> {
                 return None;
             }
             let document = DocumentId(id.parse().ok()?);
-            let record = self.bundle.article_bytes(document).ok()?;
-            let article = omnipotent_format::Record::parse(record).ok()?;
+            let record = Reader::open(self.source.clone())
+                .ok()?
+                .article(document)
+                .ok()?;
             let metadata = if metadata {
-                let article = article.to_owned().ok()?;
+                let article = omnipotent_format::Record::parse(&record)
+                    .ok()?
+                    .to_owned()
+                    .ok()?;
                 let resource = Resource {
                     id: article.id,
                     title: article.title,

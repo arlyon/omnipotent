@@ -15,7 +15,7 @@ fn grouped_offsets_are_wide_and_independent_of_decompression() {
     };
     let h = Header::new(1, 2, "test", 6, 6);
     let mut prefix = envelope.encode().to_vec();
-    assert_eq!(&prefix[..8], b"OMNIBIN\x03");
+    assert_eq!(&prefix[..8], b"OMNIBIN\x01");
     assert_eq!(prefix.len(), 4096);
     prefix.extend(h.as_bytes());
     prefix.extend([0, 2, 1].map(U32::new).as_bytes());
@@ -198,11 +198,11 @@ fn empty_bundle_requires_both_sentinels_and_exact_eof() {
 }
 
 #[test]
-fn v2_header_wire_layout_and_precision_limits() {
+fn pq_header_wire_layout_and_precision_limits() {
     let h = Header::new(256, 0x12345678, "test", 14, 0);
     let bytes = h.as_bytes();
     assert_eq!(bytes.len(), 32);
-    assert_eq!(&bytes[..8], b"OMNIBIN\x02");
+    assert_eq!(&bytes[..8], b"OMNIPQ8\0");
     assert_eq!(&bytes[8..16], &[0, 1, 0, 0, 0x78, 0x56, 0x34, 0x12]);
     assert_eq!(&bytes[24..], b"PQ8I\x0e\x00\x08\x00");
     assert_eq!(Header::parse(bytes).unwrap().clusters(), 256);
@@ -224,7 +224,7 @@ fn v2_header_wire_layout_and_precision_limits() {
 }
 
 #[test]
-fn streaming_and_borrowed_reads_agree_on_unaligned_v2_bytes() {
+fn streaming_and_borrowed_reads_agree_on_unaligned_pq_bytes() {
     // Two empty clusters followed by one nonempty cluster; build independently
     // of the offset accessors to catch reader/writer layout drift.
     let mut storage = vec![0xff];

@@ -1,0 +1,375 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { libraryState, type Bootstrap, type LibraryAction, type readPreview, type readStatus } from './api.ts';
+  import { modelCache, modelPath, modelBytes } from './model-assets.ts';
+  import { preferences, change } from './preferences.svelte.ts';
+  import { clearArticles } from './offline.svelte.ts';
+  let articlesCleared = $state(false);
+  import Button from './ui/Button.svelte';
+  import Input from './ui/Input.svelte';
+  import Switch from './ui/Switch.svelte';
+
+  let { preview, status, stopLoading, catalog = $bindable(), hosting = $bindable() }: {
+    catalog: Bootstrap['catalog'] | undefined;
+    hosting: Bootstrap['hosting'] | undefined;
+    preview: NonNullable<Awaited<ReturnType<typeof readPreview>>>;
+    status: Awaited<ReturnType<typeof readStatus>> | undefined;
+    stopLoading: () => void;
+  } = $props();
+  const sections = [
+    ['storage','Storage','M3 13h18l-3-9H6l-3 9v6a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-6M6 16.5h1m3 0h1'],
+    ['collections','Collections','M4 4h4v16H4zM11 4v16m3-15 4-1 4 15-4 1z'],
+    ['sources','Sources','M9 15l6-6M7 11l-2 2a4.3 4.3 0 0 0 6 6l2-2M11 7l2-2a4.3 4.3 0 0 1 6 6l-2 2'],
+    ['model','Search model','M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0'],
+    ['power','Power','M3 6h15q2 0 2 2v8q0 2-2 2H3q-2 0-2-2V8q0-2 2-2Zm20 5v2M5 10v4m3-4v4m3-4v4m3-4v4'],
+    ['network','Network','M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 4h.01'],
+    ['preferences','Preferences','M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0'],
+  ];
+  const battery = $derived(status?.battery.state === 'unsupported' ? undefined : status?.battery);
+  const wifi = $derived(status?.wifi.state === 'unsupported' ? undefined : status?.wifi);
+  const links = $derived(sections.filter(([id]) => id === 'power' ? battery : id === 'network' ? wifi : true));
+  let active = $state('storage');
+  let saving = $state(false);
+  let cached = $state(false);
+  let loading = $state(false);
+  let url = $state('');
+  let error = $state('');
+  let modelError = $state('');
+  let editor = $state('');
+  let timer: ReturnType<typeof setTimeout>;
+  let closed = false;
+  const busy = $derived(loading || !!catalog?.busy);
+  const transfer = $derived(catalog?.transfer);
+  const phaseNames = { downloading:'Downloading', verifying:'Verifying', activating:'Activating', pausing:'Pausing', cancelling:'Cancelling' };
+  const extent = $derived(catalog?.largest ?? catalog?.free ?? 0);
+  const available = $derived(catalog?.available.filter((item, i, all) => {
+    const same = (other: Pick<typeof item, 'publisher' | 'release'>) => other.release.id === item.release.id && other.publisher === item.publisher;
+    return !all.some((other, j) => same(other) && (other.release.generation > item.release.generation ||
+      (other.release.generation === item.release.generation && j < i))) &&
+      !catalog?.installed.some(other => same(other) && other.release.generation >= item.release.generation);
+  }) ?? []);
+  function displayName(id: string) {
+    if (id === 'uk-map') return 'United Kingdom · Map';
+    if (id === 'uk-terrain') return 'United Kingdom · Terrain';
+    return id === 'wikipedia-en-flash-20mb' ? 'English Wikipedia · 20 MB edition' : id;
+  }
+  function size(n: number) {
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 ** 2) return `${+(n / 1024).toFixed(1)} KiB`;
+    const unit = n >= 1024 ** 4 ? 4 : n >= 1024 ** 3 ? 3 : 2;
+    return `${+(n / 1024 ** unit).toFixed(1)} ${['MiB','GiB','TiB'][unit - 2]}`;
+  }
+  const storage = $derived.by(() => {
+    if (!catalog) return [];
+    const collections = (catalog.visible ? preview.bytes ?? 0 : 0) + catalog.installed.reduce((sum, entry) => sum + entry.release.bytes, 0);
+    const model = hosting?.bytes ?? 0;
+    const partial = catalog.partial ?? 0;
+    const other = Math.max(0, catalog.capacity - catalog.free - collections - model - partial);
+    return [
+      { label:'Firmware', bytes:catalog.flash?.firmware ?? 0, color:'oklch(46% .06 245)' },
+      { label:'System & reserved', bytes:(catalog.flash?.reserved ?? 0) + (catalog.flash ? other : 0), color:'oklch(64% .02 249)' },
+      { label:'Collections', bytes:collections, color:'var(--accent)' },
+      { label:'Model', bytes:model, color:'oklch(74% .13 70)' },
+      { label:'Temporary', bytes:partial, color:'oklch(70% .025 249)' },
+      { label:'Other', bytes:catalog.flash ? 0 : other, color:'oklch(44% .035 254)' },
+      { label:'Free', bytes:catalog.free, color:'var(--line)' },
+    ].filter(entry => entry.bytes > 0);
+  });
+
+  async function run(action?: LibraryAction) {
+    if (loading) return;
+    clearTimeout(timer);
+    if (!action && document.hidden) {
+      timer = setTimeout(() => void run(), 3000);
+      return;
+    }
+    loading = true;
+    error = '';
+    try {
+      const next = await libraryState(action);
+      if (closed) return;
+      catalog = next;
+      timer = setTimeout(() => void run(), catalog.busy ? 700 : 30000);
+      if (catalog.busy) return;
+      if (catalog.error === 'Space') error = 'Not enough space for a separate verified copy. Installed collections have not changed.';
+      else if (catalog.error === 'Signature') error = 'The index signature is invalid or the publisher key changed.';
+      else if (catalog.error === 'Io') error = 'Could not reach the source. Check the URL and network connection.';
+      else if (catalog.error) error = catalog.error;
+      else if (editor === 'add' && catalog.sources.some(s => s.url === url.trim().replace(/\/index\.json$|\/$/, ''))) {
+        url = ''; editor = '';
+      }
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : 'Library unavailable.';
+      error = action?.action === 'remove' ? `Couldn’t remove ${displayName(action.id)}. ${reason}`
+        : action?.action === 'forget' ? `Couldn’t remove ${action.url}. ${reason}` : reason;
+    }
+    finally { loading = false; }
+  }
+  let modelRequest = 0;
+  async function model(enabled?: boolean) {
+    const request = ++modelRequest;
+    saving = enabled !== undefined;
+    modelError = '';
+    try {
+      const res = await fetch(`${modelPath}/manifest.json`, {
+        mode:'same-origin', redirect:'error', cache:'no-store',
+        ...(enabled === undefined ? {} : { method:'POST', headers:{ 'X-Omnipotent-Hosting':enabled?'on':'off' } }),
+      });
+      if (!res.ok) throw new Error();
+      const next = await res.json();
+      if (!closed && request === modelRequest) hosting = next;
+    } catch { if (request === modelRequest) modelError = 'Could not access model hosting. Check the local host and retry.'; }
+    finally { if (request === modelRequest) saving = false; }
+  }
+  function save(values: Partial<typeof preferences>) {
+    if (!change(values)) error = 'Browser storage unavailable. Preferences will reset on reload.';
+  }
+  function track() {
+    const current = links.filter(([id]) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= 100);
+    active = current.at(-1)?.[0] ?? 'storage';
+  }
+  function jump() {
+    const element = document.getElementById(location.hash.slice(1));
+    if (element) element.scrollIntoView();
+    track();
+  }
+  $effect(() => {
+    const id = active;
+    void tick().then(() => {
+      if (!closed) document.querySelector(`nav[aria-label="Settings sections"] [href="#${id}"]`)?.scrollIntoView({ block:'nearest', inline:'nearest' });
+    });
+  });
+  let initialJump = true;
+  $effect(() => {
+    if (initialJump && catalog && links.some(([id]) => location.hash === `#${id}`)) {
+      initialJump = false;
+      void tick().then(() => { if (!closed) jump(); });
+    }
+  });
+  onMount(() => {
+    if (location.pathname !== '/settings') history.replaceState({}, '', `/settings#${location.pathname.slice(1)}`);
+    if (!hosting) void model();
+    if ('caches' in window) void caches.has(modelCache).then(value => cached = value).catch(() => {});
+    // A seeded page can paint and accept input before any revalidation.
+    if (!catalog) void run();
+    else timer = setTimeout(() => void run(), catalog.busy || catalog.error ? 700 : 3000);
+    const refreshHosting = hosting?.configurable ? setTimeout(() => { if (!saving) void model(); }, 3000) : undefined;
+    window.addEventListener('scroll',track);
+    window.addEventListener('hashchange',jump);
+    return () => {
+      closed = true; clearTimeout(timer); clearTimeout(refreshHosting);
+      window.removeEventListener('scroll',track);
+      window.removeEventListener('hashchange',jump);
+    };
+  });
+</script>
+
+{#snippet icon(path: string)}
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>
+{/snippet}
+{#snippet options(name: string, key: string)}
+  <button class="plain" aria-expanded={editor === key} aria-label={`Options for ${name}`} onclick={() => editor = editor === key ? '' : key}>•••</button>
+{/snippet}
+
+<div class="directory">
+  <aside>
+    <h1>Settings</h1>
+    <nav aria-label="Settings sections">
+      {#each links as [id, label, path]}
+        <a href={`#${id}`} aria-current={active === id ? 'location' : undefined}>{@render icon(path)}{label}</a>
+      {/each}
+    </nav>
+  </aside>
+  <div class="list">
+    {#if error}<div class="notice" role="alert">{error} <Button onclick={() => run()}>Reload</Button></div>
+    {:else if !transfer && (catalog?.busy || !catalog)}<div class="notice" role="status">{catalog?.busy ?? 'Opening library'}…</div>{/if}
+    {#if catalog}
+      <section id="storage">
+        <h2>Storage</h2>
+        <div class="meter">
+          <div class="heading">{size(catalog.free)} free {#if catalog.capacity}<small>of {size(catalog.flash?.total ?? catalog.capacity)}</small>{/if}</div>
+          {#if catalog.capacity}<div class="bar" aria-hidden="true">{#each storage as item}<i style:background={item.color} style:flex={item.bytes}></i>{/each}</div>{/if}
+          <div class="legend">{#each storage as item}<span><i style:background={item.color}></i>{item.label} <b>{size(item.bytes)}</b></span>{/each}</div>
+        </div>
+        {#if catalog.partial !== undefined}
+          <div class="row"><div>Temporary files<small>{catalog.partial ? `${size(catalog.partial)} of incomplete downloads` : 'No incomplete downloads'}</small></div>
+            {#if !transfer && (catalog.partial || catalog.available.some(item => item.staged != null || item.blocked))}<Button disabled={busy} onclick={() => { if (confirm('Clear incomplete downloads? They will restart from the beginning.')) void run({action:'clear_partial'}); }}>Clear</Button>{/if}
+          </div>
+        {/if}
+      </section>
+      <section id="collections">
+        <div class="heading"><h2>Collections</h2><button class="action" aria-expanded={editor === 'browse'} onclick={() => editor = editor === 'browse' ? '' : 'browse'}>{editor === 'browse' ? 'Close' : '+ Browse'}</button></div>
+        {#if transfer}
+          {const active = $derived(transfer)}
+          {const percent = $derived(Math.floor(active.bytes * 100 / active.total))}
+          <div class="transfer">
+            <div class="heading"><div>{displayName(active.id)}<small role="status">{phaseNames[active.phase]} · Generation {active.generation}</small></div><strong>{percent}%</strong></div>
+            <progress aria-label="Downloaded bytes" value={active.bytes} max={active.total}></progress>
+            <div class="controls"><small>{size(active.bytes)} of {size(active.total)}</small>
+              {#if active.phase === 'downloading' || active.phase === 'verifying'}
+                <Button disabled={loading} onclick={() => run({action:'pause', job:active.job})}>Pause</Button>
+                <Button disabled={loading} onclick={() => { if (confirm('Discard this incomplete download? The installed copy will stay available.')) void run({action:'cancel',job:active.job}); }}>Cancel</Button>
+              {/if}
+            </div>
+            {#if catalog.installed.some(item => item.release.id === active.id && item.auto)}<small>Pausing or cancelling also turns off automatic updates for this collection.</small>{/if}
+          </div>
+        {/if}
+        {#if catalog.visible && preview.title && preview.articles !== undefined && preview.bytes !== undefined}
+          <div class="row">{@render icon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20')}<div>{preview.title}<small>{preview.articles.toLocaleString()} articles</small></div><small>{size(preview.bytes)}</small>{@render options(preview.title,'local')}</div>
+          {#if editor === 'local'}<div class="editor">The original file will stay on disk.<Button disabled={busy} onclick={() => { editor = ''; void run({action:'set_local',visible:false}); }}>Remove from library</Button></div>{/if}
+        {:else if !catalog.installed.length}<p>No installed collections.</p>{/if}
+        {#each catalog.installed as { publisher, release, auto }}
+          <div class="row">{@render icon(sections[1][2])}<div>{displayName(release.id)}<small>Generation {release.generation}</small></div><small>{size(release.bytes)}</small>{@render options(release.id,`book:${release.id}`)}</div>
+          {#if editor === `book:${release.id}`}
+            <div class="editor browse">
+              <div class="row"><div>Automatic updates<small>Check every 15 minutes. Keep the installed copy until its replacement is verified.</small></div>
+                <Switch label={`Automatic updates for ${displayName(release.id)}`} checked={auto} disabled={busy || (!auto && preferences.offline)} onCheckedChange={enabled => void run({action:'auto_update',id:release.id,publisher,enabled})} />
+              </div>
+              <div class="row"><div>{auto ? 'Turn off automatic updates before removing.' : 'Delete the downloaded copy?'}</div><Button disabled={busy || auto} onclick={() => { editor = ''; void run({ action:'remove', id:release.id, publisher }); }}>Remove download</Button></div>
+            </div>
+          {/if}
+        {/each}
+        {#snippet offer(item: Bootstrap['catalog']['available'][number])}
+          {const { publisher, release, compatible, staged, required, blocked } = $derived(item)}
+          {const updating = $derived(catalog?.installed.some(entry => entry.release.id === release.id && entry.publisher === publisher))}
+          <div class="row"><div>{displayName(release.id)}<small>Generation {release.generation} · {size(release.bytes)}</small>
+            {#if !compatible}<small>Incompatible format or model ({release.format})</small>
+            {:else if blocked}<small>Resume or clear the other incomplete download first.</small>
+            {:else if required > extent}<small>Needs {size(required)} of contiguous space. {size(extent)} available. {updating ? 'The installed copy stays in place.' : ''}</small>
+            {:else if staged != null}<small>{size(staged)} downloaded</small>{/if}</div>
+            {#if compatible}<Button disabled={busy || preferences.offline || blocked || required > extent} onclick={() => run({action:'download', id:release.id, publisher})}>{staged != null ? 'Resume' : updating ? 'Update' : 'Download'}</Button>{/if}
+          </div>
+        {/snippet}
+        {#if editor !== 'browse'}
+          {#each available as item}
+            {#if item.release.id !== transfer?.id && (item.staged != null || catalog.installed.some(entry => entry.release.id === item.release.id && entry.publisher === item.publisher))}{@render offer(item)}{/if}
+          {/each}
+        {:else}
+          <div class="editor browse">
+            {#if !catalog.visible && !preview.registry_only && preview.title}<div class="row"><div>{preview.title}<small>Local file</small></div><Button disabled={busy} onclick={() => run({ action:'set_local', visible:true })}>Restore</Button></div>{/if}
+            {#each available as item}{#if item.release.id !== transfer?.id}{@render offer(item)}{/if}{/each}
+            {#if !catalog.sources.length}<p><a href="#sources" onclick={() => editor = 'add'}>Add a source</a> to find more collections.</p>
+            {:else if !available.length && (catalog.visible || preview.registry_only)}<p>All collections are up to date.</p>{/if}
+          </div>
+        {/if}
+      </section>
+      <section id="sources">
+        <div class="heading"><h2>Sources</h2><button class="action" aria-expanded={editor === 'add'} onclick={() => editor = editor === 'add' ? '' : 'add'}>{editor === 'add' ? 'Cancel' : '+ Add source'}</button></div>
+        {#if editor === 'add'}
+          <form class="editor" onsubmit={e => { e.preventDefault(); if (!busy && !preferences.offline) void run({action:'add',url:url.trim()}); }}>
+            <label for="source">Index URL</label>
+            <Input id="source" type="url" required bind:value={url} placeholder="https://example.org/index.json" maxlength={1500} />
+            <Button type="submit" class="primary" disabled={busy || preferences.offline}>Add</Button>
+          </form>
+        {/if}
+        {#if preferences.offline}<p>Turn off Offline only to connect to sources.</p>{/if}
+        {#each catalog.sources as source}
+          <div class="row">{@render icon(sections[2][2])}<div>{source.url}/index.json<small>Signature verified</small></div>
+            <button class="plain" aria-label={`Refresh ${source.url}`} disabled={busy || preferences.offline} onclick={() => run({ action:'refresh',url:source.url })}>{@render icon('M20 10a8 8 0 1 0-1.3 7M20 4v6h-6')}</button>
+            {@render options(source.url,source.url)}
+          </div>
+          {#if editor === source.url}<div class="editor">Installed collections will stay on this device.<Button disabled={busy} onclick={() => { editor = ''; void run({action:'forget',url:source.url}); }}>Remove source</Button></div>{/if}
+        {:else}{#if editor !== 'add'}<p>No sources yet. Add a signed index to browse downloads.</p>{/if}{/each}
+      </section>
+    {/if}
+    <section id="model">
+      <h2>Search model</h2>
+      {#if hosting?.configurable}
+        <div class="row"><div>Host model on Omnipotent<small>{hosting.hosted ? 'Browsers can load the model from this device.' : 'Browsers without a cached copy download from Hugging Face.'}</small></div>
+          <Switch label="Host model on Omnipotent" disabled={saving || preferences.offline} checked={hosting.hosted} onCheckedChange={value => void model(value)} />
+        </div>
+      {/if}
+      <div class="row"><div>EmbeddingGemma 2<small>Q4 · {size(modelBytes)} · Runs in this browser</small></div>
+        {#if saving}<small>Updating…</small>{:else if cached}<Button onclick={async () => { try { await caches.delete(modelCache); cached = false; } catch { modelError = 'Could not clear the browser cache.'; } }}>Clear cache</Button>{/if}
+      </div>
+      {#if modelError}<p role="alert">{modelError}</p>{/if}
+    </section>
+    {#if battery}
+      <section id="power"><h2>Power</h2><div class="row">
+        {#if battery.state === 'not_present'}<div>Battery<small>No battery connected</small></div>
+        {:else}
+          <div>Battery<small>{battery.state.charAt(0).toUpperCase() + battery.state.slice(1)}{#if battery.state === 'discharging' && battery.seconds} · About {Math.round(battery.seconds / 60)} minutes remaining{/if}</small></div>
+          {battery.state === 'full' ? 100 : battery.percent}%
+        {/if}
+      </div></section>
+    {/if}
+    {#if wifi}
+      <section id="network"><h2>Network</h2><div class="row"><div>Wi-Fi<small>{wifi.state === 'connected' ? 'Connected' : 'Disconnected'}</small></div>{#if wifi.state === 'connected' && wifi.dbm != null}{wifi.dbm} dBm{/if}</div></section>
+    {/if}
+    <section id="preferences">
+      <h2>Preferences</h2>
+      <div class="row"><div>Offline only<small>Prevent external downloads, source checks and online images in this browser.</small></div><Switch label="Offline only" checked={preferences.offline} disabled={saving} onCheckedChange={offline => { if (offline) stopLoading(); save({offline}); }} /></div>
+      <div class="row"><div>Online images<small>Load images from Wikimedia as you read.</small></div><Switch label="Online images" disabled={preferences.offline} checked={preferences.images && !preferences.offline} onCheckedChange={images => save({images})} /></div>
+      {#if 'caches' in window}
+        <div class="row"><div>Saved articles<small>Keep up to 20 recently opened articles in this browser for offline reading. Images aren’t saved.</small></div>
+          <Button disabled={articlesCleared} onclick={async () => {
+            try { await clearArticles(); articlesCleared = true; }
+            catch { error = 'Could not clear saved articles.'; }
+          }}>{articlesCleared ? 'Cleared' : 'Clear articles'}</Button>
+        </div>
+      {/if}
+      <div class="row"><div>Remember searches<small>Suggest the last eight searches in this browser. Turning this off clears them.</small></div><Switch label="Remember searches" disabled={false} checked={preferences.history} onCheckedChange={history => save({history})} /></div>
+    </section>
+  </div>
+</div>
+
+<style>
+  .directory { display:grid; grid-template-columns:14rem minmax(0,1fr); gap:5rem; align-items:start; margin-top:3.25rem; }
+  aside { position:sticky; top:2rem; }
+  h1,h2 { margin:0; font-weight:600; }
+  h1 { font-size:2rem; letter-spacing:-.055em; line-height:1.18; }
+  h2 { font-size:1.27rem; letter-spacing:-.035em; line-height:1.25; display:flex; align-items:center; min-height:2.65rem; }
+  nav { margin-top:1.8rem; display:grid; gap:.15rem; }
+  nav a { display:flex; gap:.75rem; align-items:center; min-height:44px; padding:.7rem .85rem; color:var(--muted); border-radius:.55rem; text-decoration:none; font-size:.95rem; }
+  nav a:hover,.plain:hover { background:oklch(95% .009 240); color:var(--ink); }
+  nav a[aria-current],.action:hover { color:var(--accent); background:oklch(95% .027 35); font-weight:600; }
+  svg { width:1.22rem; height:1.22rem; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  section { scroll-margin-top:2rem; }
+  section+section { margin-top:2.55rem; }
+  section:last-child { min-height:calc(100svh - 6rem); }
+  .heading,.row,.editor,.legend,.legend span { display:flex; align-items:center; justify-content:space-between; gap:.8rem; }
+  .row { min-height:4.15rem; padding:.89rem 0; border-bottom:1px solid var(--line); font-size:.975rem; }
+  .row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .row:last-child { border:0; }
+  .transfer { padding:.85rem 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  progress { display:block; width:100%; height:.55rem; accent-color:var(--accent); margin:.6rem 0; }
+  .controls { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+  .controls small { margin-right:auto; }
+  .row > svg { color:var(--muted); }
+  p,small,.editor,.notice { color:var(--muted); font-size:.875rem; line-height:1.45; }
+  small { display:block; margin-top:.18rem; }
+  .meter { padding:1.25rem 0 1.4rem; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  .bar { display:flex; height:.85rem; border-radius:.3rem; overflow:hidden; gap:2px; margin:.8rem 0 1rem; }
+  .bar i { min-width:2px; }
+  .legend { flex-wrap:wrap; justify-content:start; gap:.5rem 1.15rem; font-size:.825rem; color:var(--muted); }
+  .legend span { gap:.35rem; }
+  .legend i { width:.54rem; height:.54rem; border-radius:50%; }
+  b { font-weight:400; color:var(--ink); }
+  button { border:0; background:none; font:600 .9rem Allo,sans-serif; min-height:44px; min-width:44px; color:inherit; border-radius:.55rem; cursor:pointer; }
+  .plain { display:grid; place-items:center; margin-inline:-.4rem; letter-spacing:.1rem; }
+  .action { color:var(--accent); margin-right:-.5rem; padding:0 .5rem; }
+  button:disabled { opacity:.5; cursor:default; }
+  .editor { flex-wrap:wrap; padding:1rem; background:oklch(95% .009 240); border-radius:.55rem; }
+  .browse { display:block; }
+  form label { width:100%; }
+  form :global(input) { flex:1 1 13rem; }
+  .notice { position:sticky; top:.5rem; background:var(--paper); padding:.6rem 0; z-index:1; }
+  [role=alert] { color:var(--accent); }
+  @media(prefers-reduced-motion:no-preference) { nav a, button { transition:color .16s,background-color .16s; } .editor { animation:open .18s ease-out; } }
+  @keyframes open { from { opacity:0; transform:translateY(4px); } }
+  @media(max-width:64rem) { .directory { grid-template-columns:12rem minmax(0,1fr); gap:3rem; } }
+  @media(max-width:50rem) {
+    .directory { display:block; margin-top:1.6rem; }
+    aside { position:sticky; top:-2.9rem; background:var(--paper); z-index:2; }
+    h1 { font-size:1.8rem; }
+    nav { display:flex; overflow:auto; scrollbar-width:none; margin:.65rem -1rem 1rem; padding:.35rem 1rem; background:var(--paper); }
+    nav a { flex:none; gap:.5rem; font-size:.9rem; }
+    section { scroll-margin-top:4rem; }
+    .row { gap:.65rem; }
+    .row > svg { display:none; }
+    .notice { top:3.6rem; }
+    .legend { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; }
+    .legend span { display:grid; grid-template-columns:auto 1fr; gap:0 .45rem; }
+    .legend b { grid-column:2; }
+  }
+</style>

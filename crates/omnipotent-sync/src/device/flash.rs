@@ -1,0 +1,439 @@
+//! Partition-relative NOR volume. The two metadata banks are copy-on-write;
+//! payload sectors are never shared between an active and an incoming generation.
+use super::{Installed, Settings};
+use crate::{Active, Error, Hash, Release, Result, SLOT, Store, decode, sha256};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
+use core::cell::RefCell;
+use serde::{Deserialize, Serialize};
+
+pub const SECTOR: usize = 4096;
+const BANK: usize = SECTOR * 4;
+const DATA: usize = BANK * 2;
+const HEADER: usize = 48;
+const MAGIC: &[u8; 4] = b"OMF1";
+const CHECKPOINT: usize = SECTOR * 64;
+
+/// An exclusively reserved partition, not an absolute address space. `replace`
+/// must erase and durably program exactly one aligned sector before returning.
+pub trait Flash {
+    /// Whole chip and running application image sizes, if backed by physical NOR.
+    fn chip_and_firmware_bytes(&self) -> Option<(usize, usize)>;
+    fn capacity(&self) -> usize;
+    fn read(&mut self, offset: usize, dst: &mut [u8]) -> Result<()>;
+    fn replace(&mut self, offset: usize, sector: &[u8; SECTOR]) -> Result<()>;
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Pending {
+    item: Installed,
+    written: usize,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Root {
+    settings: Settings,
+    active: Vec<Installed>,
+    pending: Option<Pending>,
+}
+
+fn occupied(bytes: u64) -> Result<usize> {
+    usize::try_from(bytes)
+        .ok()
+        .and_then(|n| n.checked_next_multiple_of(SECTOR))
+        .filter(|n| *n > 0)
+        .ok_or(Error::Space)
+}
+impl Root {
+    fn gaps(&self, capacity: usize) -> Result<Vec<(usize, usize)>> {
+        let mut cursor = DATA;
+        let mut gaps = Vec::new();
+        let mut items = self
+            .active
+            .iter()
+            .chain(self.pending.iter().map(|p| &p.item))
+            .collect::<Vec<_>>();
+        items.sort_unstable_by_key(|item| item.offset);
+        for item in items {
+            item.release.validate()?;
+            item.subscription().scope()?;
+            if item.slot > 1 || item.offset % SECTOR != 0 || item.offset < cursor {
+                return Err(Error::Integrity);
+            }
+            if item.offset > cursor {
+                gaps.push((cursor, item.offset - cursor));
+            }
+            cursor = item
+                .offset
+                .checked_add(occupied(item.release.bytes)?)
+                .ok_or(Error::Space)?;
+            if cursor > capacity {
+                return Err(Error::Space);
+            }
+        }
+        if cursor < capacity {
+            gaps.push((cursor, capacity - cursor));
+        }
+        Ok(gaps)
+    }
+}
+
+pub struct Volume<F> {
+    pub(crate) flash: F,
+    root: Root,
+    epoch: u64,
+    // Bytes after the most recent full sector are deliberately volatile.
+    buffer: Box<[u8; SECTOR]>,
+    poisoned: bool,
+}
+fn load<F: Flash>(flash: &mut F, bank: usize) -> Result<Option<(u64, Root)>> {
+    let mut head = [0; HEADER];
+    flash.read(bank * BANK, &mut head)?;
+    if head.iter().all(|&b| b == 0xff) {
+        return Ok(None);
+    }
+    let n = u32::from_le_bytes(head[12..16].try_into().unwrap()) as usize;
+    if &head[..4] != MAGIC || n > BANK - HEADER {
+        return Err(Error::Integrity);
+    }
+    let mut data = vec![0; 16 + n];
+    data[..16].copy_from_slice(&head[..16]);
+    flash.read(bank * BANK + HEADER, &mut data[16..])?;
+    if sha256(&data) != head[16..] {
+        return Err(Error::Integrity);
+    }
+    let epoch = u64::from_le_bytes(head[4..12].try_into().unwrap());
+    if epoch == 0 || epoch as usize % 2 != bank {
+        return Err(Error::Integrity);
+    }
+    let root: Root = serde_json::from_slice(&data[16..]).map_err(|_| Error::Integrity)?;
+    root.gaps(flash.capacity())?;
+    if let Some(p) = &root.pending {
+        if p.written as u64 > p.item.release.bytes
+            || (p.written % SECTOR != 0 && p.written as u64 != p.item.release.bytes)
+        {
+            return Err(Error::Integrity);
+        }
+    }
+    Ok(Some((epoch, root)))
+}
+impl<F: Flash> Volume<F> {
+    pub fn open(mut flash: F) -> Result<Self> {
+        if flash.capacity() <= DATA || flash.capacity() % SECTOR != 0 {
+            return Err(Error::Space);
+        }
+        let mut roots = Vec::new();
+        let mut damaged = false;
+        for bank in 0..2 {
+            match load(&mut flash, bank) {
+                Ok(Some(v)) => roots.push(v),
+                Ok(None) => {}
+                Err(Error::Integrity) => damaged = true,
+                Err(e) => return Err(e),
+            }
+        }
+        let (epoch, root) = match roots.into_iter().max_by_key(|r| r.0) {
+            Some(v) => v,
+            None if damaged => return Err(Error::Integrity),
+            None => (0, Root::default()),
+        };
+        Ok(Self {
+            flash,
+            root,
+            epoch,
+            buffer: Box::new([0xff; SECTOR]),
+            poisoned: false,
+        })
+    }
+    pub fn into_flash(self) -> F {
+        self.flash
+    }
+    pub fn installed(&self) -> &[Installed] {
+        &self.root.active
+    }
+    pub fn settings(&self) -> &Settings {
+        &self.root.settings
+    }
+    pub fn free(&self) -> Result<(usize, usize)> {
+        let gaps = self.root.gaps(self.flash.capacity())?;
+        Ok((
+            gaps.iter().map(|g| g.1).sum(),
+            gaps.iter().map(|g| g.1).max().unwrap_or(0),
+        ))
+    }
+    pub fn capacity(&self) -> usize {
+        self.flash.capacity() - DATA
+    }
+    pub fn physical(&self) -> Result<Option<crate::catalog::PhysicalFlash>> {
+        let Some((total, firmware)) = self.flash.chip_and_firmware_bytes() else {
+            return Ok(None);
+        };
+        // Include boot space, spare application space and both metadata banks.
+        let reserved = total
+            .checked_sub(self.capacity())
+            .and_then(|n| n.checked_sub(firmware))
+            .ok_or(Error::Integrity)?;
+        Ok(Some(crate::catalog::PhysicalFlash {
+            total: total as u64,
+            firmware: firmware as u64,
+            reserved: reserved as u64,
+        }))
+    }
+    pub fn progress(&self) -> Option<(&Installed, usize)> {
+        self.root.pending.as_ref().map(|p| (&p.item, p.written))
+    }
+    fn save(&mut self, next: Root) -> Result<()> {
+        if self.poisoned {
+            return Err(Error::Io);
+        }
+        next.gaps(self.flash.capacity())?;
+        let epoch = self.epoch.checked_add(1).ok_or(Error::Space)?;
+        let body = serde_json::to_vec(&next).map_err(|_| Error::Invalid)?;
+        if body.len() > BANK - HEADER {
+            return Err(Error::Space);
+        }
+        let mut data = Vec::with_capacity(BANK);
+        data.extend(MAGIC);
+        data.extend(epoch.to_le_bytes());
+        data.extend((body.len() as u32).to_le_bytes());
+        data.extend(&body);
+        let digest = sha256(&data);
+        data.resize((HEADER + body.len()).next_multiple_of(SECTOR), 0xff);
+        data.copy_within(16..16 + body.len(), HEADER);
+        data[16..HEADER].copy_from_slice(&digest);
+        let bank = epoch as usize % 2;
+        // Write header last. On ambiguous I/O failure only a remount can safely
+        // decide which generation owns each extent.
+        self.poisoned = true;
+        for (i, sector) in data.chunks_exact(SECTOR).enumerate().rev() {
+            self.flash.replace(
+                bank * BANK + i * SECTOR,
+                sector.try_into().map_err(|_| Error::Invalid)?,
+            )?;
+        }
+        if load(&mut self.flash, bank)?.map(|r| r.0) != Some(epoch) {
+            return Err(Error::Integrity);
+        }
+        self.epoch = epoch;
+        self.root = next;
+        self.poisoned = false;
+        Ok(())
+    }
+    pub fn configure(&mut self, settings: Settings) -> Result<()> {
+        let mut next = self.root.clone();
+        next.settings = settings;
+        self.save(next)
+    }
+    pub fn remove(&mut self, id: &str) -> Result<()> {
+        let mut next = self.root.clone();
+        let old = next.active.len();
+        next.active.retain(|x| x.release.id != id);
+        if next
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.item.release.id == id)
+        {
+            next.pending = None;
+        } else if old == next.active.len() {
+            return Err(Error::Invalid);
+        }
+        self.save(next)
+    }
+    pub(super) fn prepare(&mut self, publisher: String, release: Release) -> Result<()> {
+        if self.poisoned {
+            return Err(Error::Io);
+        }
+        if let Some(old) = self.root.active.iter().find(|a| a.release.id == release.id) {
+            if old.publisher != publisher {
+                return Err(Error::Conflict);
+            }
+            if old.release.generation >= release.generation {
+                return Err(Error::Rollback);
+            }
+        }
+        if let Some(p) = &self.root.pending {
+            if p.item.publisher == publisher && p.item.release == release {
+                return Ok(());
+            }
+            return Err(Error::Conflict);
+        }
+        let n = occupied(release.bytes)?;
+        let offset = self
+            .root
+            .gaps(self.flash.capacity())?
+            .into_iter()
+            .find(|g| g.1 >= n)
+            .ok_or(Error::Space)?
+            .0;
+        let mut next = self.root.clone();
+        next.pending = Some(Pending {
+            item: Installed {
+                publisher,
+                release,
+                offset,
+                slot: 0,
+            },
+            written: 0,
+        });
+        self.buffer.fill(0xff);
+        self.save(next)
+    }
+    /// Only sector-aligned, durable progress may enter the next configuration record.
+    pub(super) fn suspend(&mut self) {
+        if let Some(p) = &mut self.root.pending {
+            if p.written as u64 != p.item.release.bytes {
+                p.written -= p.written % SECTOR;
+                self.buffer.fill(0xff);
+            }
+        }
+    }
+    /// Persist a manual stop together with its policy so reboot cannot restart it.
+    pub(super) fn stop_transfer(&mut self, id: &str, discard: bool) -> Result<()> {
+        self.suspend();
+        let mut next = self.root.clone();
+        if !next
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.item.release.id == id)
+        {
+            return Err(Error::Conflict);
+        }
+        if discard {
+            next.pending = None;
+        }
+        for policy in next
+            .settings
+            .subscriptions
+            .iter_mut()
+            .filter(|p| p.id == id)
+        {
+            policy.auto = false;
+        }
+        self.save(next)
+    }
+    pub(super) fn cancel(&mut self) -> Result<()> {
+        if self.root.pending.is_some() {
+            let mut next = self.root.clone();
+            next.pending = None;
+            self.save(next)?;
+        }
+        Ok(())
+    }
+    fn pending(&self, d: &Hash) -> Result<&Pending> {
+        if self.poisoned {
+            return Err(Error::Io);
+        }
+        let p = self.root.pending.as_ref().ok_or(Error::Invalid)?;
+        if &decode::<32>(&p.item.release.sha256)? != d {
+            return Err(Error::Conflict);
+        }
+        Ok(p)
+    }
+    fn append(&mut self, d: &Hash, offset: u64, mut bytes: &[u8]) -> Result<()> {
+        let p = self.pending(d)?;
+        let (start, total) = (p.item.offset, p.item.release.bytes as usize);
+        if offset != p.written as u64 || bytes.len() > total - p.written {
+            return Err(Error::Invalid);
+        }
+        while !bytes.is_empty() {
+            let p = self.root.pending.as_mut().ok_or(Error::Invalid)?;
+            let at = p.written % SECTOR;
+            let take = bytes.len().min(SECTOR - at);
+            self.buffer[at..at + take].copy_from_slice(&bytes[..take]);
+            bytes = &bytes[take..];
+            let end = p.written + take;
+            if end % SECTOR == 0 || end == total {
+                self.flash.replace(start + p.written - at, &self.buffer)?;
+                self.buffer.fill(0xff);
+            }
+            p.written = end;
+            if end % CHECKPOINT == 0 || end == total {
+                self.save(self.root.clone())?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Synchronous sector access only. No RefCell borrow survives network I/O.
+pub(super) struct Writer<'a, F>(pub &'a RefCell<Volume<F>>, pub &'a core::cell::Cell<bool>);
+impl<F: Flash> Store for Writer<'_, F> {
+    fn slots(&mut self, scope: &Hash) -> Result<[[u8; SLOT]; 2]> {
+        let mut slots = [[0; SLOT]; 2];
+        for item in self.0.borrow().installed() {
+            if &item.subscription().scope()? == scope {
+                let r = &item.release;
+                let slot = item.slot;
+                slots[slot] = Active {
+                    slot,
+                    generation: r.generation,
+                    digest: decode(&r.sha256)?,
+                    bytes: r.bytes,
+                }
+                .encode(scope);
+            }
+        }
+        Ok(slots)
+    }
+    fn available(&self) -> Result<u64> {
+        let v = self.0.borrow();
+        let p = v.root.pending.as_ref().ok_or(Error::Invalid)?;
+        Ok(p.item.release.bytes - p.written as u64)
+    }
+    fn staged_len(&self, d: &Hash) -> Result<u64> {
+        Ok(self.0.borrow().pending(d)?.written as u64)
+    }
+    fn read(&mut self, d: &Hash, offset: u64, buf: &mut [u8]) -> Result<usize> {
+        if self.1.get() {
+            return Err(Error::Interrupted);
+        }
+        let mut v = self.0.borrow_mut();
+        let p = v.pending(d)?;
+        if offset > p.written as u64 || buf.len() > p.written - offset as usize {
+            return Err(Error::Invalid);
+        }
+        let at = p.item.offset + offset as usize;
+        v.flash.read(at, buf)?;
+        Ok(buf.len())
+    }
+    fn append(&mut self, d: &Hash, offset: u64, bytes: &[u8]) -> Result<()> {
+        if self.1.get() {
+            return Err(Error::Interrupted);
+        }
+        self.0.borrow_mut().append(d, offset, bytes)
+    }
+    fn discard_staging(&mut self, d: &Hash) -> Result<()> {
+        self.0.borrow().pending(d)?;
+        self.0.borrow_mut().cancel()
+    }
+    fn promote(&mut self, d: &Hash) -> Result<()> {
+        let v = self.0.borrow();
+        let p = v.pending(d)?;
+        if p.written as u64 != p.item.release.bytes {
+            return Err(Error::Interrupted);
+        }
+        Ok(())
+    }
+    fn commit(&mut self, scope: &Hash, slot: usize, record: &[u8; SLOT]) -> Result<()> {
+        if self.1.get() {
+            return Err(Error::Interrupted);
+        }
+        let mut slots = [[0; SLOT]; 2];
+        slots[slot] = *record;
+        let active = Active::recover(scope, &slots).ok_or(Error::Integrity)?;
+        let mut v = self.0.borrow_mut();
+        let p = v.pending(&active.digest)?;
+        if p.item.subscription().scope()? != *scope
+            || active.generation != p.item.release.generation
+            || active.bytes != p.written as u64
+        {
+            return Err(Error::Conflict);
+        }
+        let mut next = v.root.clone();
+        next.active.retain(|a| a.release.id != p.item.release.id);
+        next.active.push(Installed {
+            slot,
+            ..p.item.clone()
+        });
+        next.pending = None;
+        v.save(next)
+    }
+}

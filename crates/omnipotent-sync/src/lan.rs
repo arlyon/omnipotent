@@ -1,14 +1,81 @@
-//! Single-request, bounded HTTP/1.1 client for a signed LAN mirror. Supply a new
+//! Single-request, bounded HTTP/1.1 client for a signed HTTP(S) mirror. Supply a new
 //! connected socket for each poll or install. No redirects, credentials or chunking.
 use crate::{Error, Hash, MAX_INDEX, Remote, Result, Verified, Watch};
 use alloc::{format, string::String, vec};
 use core::net::SocketAddrV4;
 use embedded_io_async::{Read, Write};
 
+/// The normalized directory containing index.json and its object tree.
+#[derive(Debug)]
+pub struct Endpoint<'a> {
+    pub base: &'a str,
+    pub host: &'a str,
+    pub port: u16,
+    pub tls: bool,
+    authority: &'a str,
+    prefix: &'a str,
+}
+impl<'a> Endpoint<'a> {
+    pub fn parse(input: &'a str) -> Result<Self> {
+        let base = input.trim().trim_end_matches('/');
+        let base = base.strip_suffix("/index.json").unwrap_or(base);
+        if base.len() > 1500
+            || !base.bytes().all(|b| b.is_ascii_graphic())
+            || base.contains(['@', '?', '#', '\\'])
+        {
+            return Err(Error::Invalid);
+        }
+        let (scheme, rest) = base.split_once("://").ok_or(Error::Invalid)?;
+        let tls = match scheme {
+            "https" => true,
+            "http" => false,
+            _ => return Err(Error::Unsupported),
+        };
+        let split = rest.find('/').unwrap_or(rest.len());
+        let (authority, prefix) = rest.split_at(split);
+        let (host, port) = match authority.split_once(':') {
+            Some((host, p)) if p.bytes().all(|b| b.is_ascii_digit()) => {
+                (host, p.parse::<u16>().map_err(|_| Error::Invalid)?)
+            }
+            Some(_) => return Err(Error::Invalid),
+            None => (authority, if tls { 443 } else { 80 }),
+        };
+        if port == 0
+            || host.len() > 253
+            || host.split('.').any(|s| {
+                s.is_empty()
+                    || s.len() > 63
+                    || s.starts_with('-')
+                    || s.ends_with('-')
+                    || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+            || prefix.split('/').any(|s| matches!(s, "." | ".."))
+        {
+            return Err(Error::Invalid);
+        }
+        if !tls
+            && !host
+                .parse::<core::net::Ipv4Addr>()
+                .is_ok_and(|a| a.is_private() || a.is_loopback())
+        {
+            return Err(Error::Unsupported);
+        }
+        Ok(Self {
+            base,
+            host,
+            port,
+            tls,
+            authority,
+            prefix,
+        })
+    }
+}
+
 pub struct Lan<S> {
     socket: S,
-    address: SocketAddrV4,
-    buffer: [u8; 1536],
+    authority: String,
+    prefix: String,
+    buffer: [u8; 3072],
     start: usize,
     end: usize,
     remaining: u64,
@@ -20,12 +87,25 @@ impl<S: Read + Write> Lan<S> {
         }
         Ok(Self {
             socket,
-            address,
-            buffer: [0; 1536],
+            authority: format!("{address}"),
+            prefix: String::new(),
+            buffer: [0; 3072],
             start: 0,
             end: 0,
             remaining: 0,
         })
+    }
+    /// `socket` must already have verified the TLS peer for HTTPS endpoints.
+    pub fn connected(socket: S, endpoint: &Endpoint<'_>) -> Self {
+        Self {
+            socket,
+            authority: endpoint.authority.into(),
+            prefix: endpoint.prefix.into(),
+            buffer: [0; 3072],
+            start: 0,
+            end: 0,
+            remaining: 0,
+        }
     }
     async fn get(
         &mut self,
@@ -54,8 +134,8 @@ impl<S: Read + Write> Lan<S> {
             String::new()
         };
         let request = format!(
-            "GET /{path} HTTP/1.1\r\nHost: {}\r\n{condition}Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
-            self.address
+            "GET {}/{path} HTTP/1.1\r\nHost: {}\r\n{condition}Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
+            self.prefix, self.authority
         );
         self.socket
             .write_all(request.as_bytes())
@@ -145,12 +225,20 @@ impl<S: Read + Write> Lan<S> {
         self.remaining = size;
         Ok((code, tag))
     }
-    pub async fn poll(mut self, pin: &Hash, state: &mut Watch, max: usize) -> Result<Verified> {
+    pub async fn poll(self, pin: &Hash, state: &mut Watch, max: usize) -> Result<Verified> {
+        self.observe(Some(&crate::hex(pin)), state, max).await
+    }
+    pub async fn observe(
+        mut self,
+        publisher: Option<&str>,
+        state: &mut Watch,
+        max: usize,
+    ) -> Result<Verified> {
         let (code, tag) = self
             .get("index.json", state.etag.as_deref(), 0, None)
             .await?;
         if code == 304 {
-            return state.update(pin, None);
+            return state.observe(publisher, None);
         }
         if self.remaining > max.min(MAX_INDEX) as u64 {
             return Err(Error::TooLarge);
@@ -160,7 +248,7 @@ impl<S: Read + Write> Lan<S> {
         while cursor < data.len() {
             cursor += Remote::read(&mut self, &mut data[cursor..]).await?;
         }
-        state.update(pin, Some((tag, data)))
+        state.observe(publisher, Some((tag, data)))
     }
 }
 impl<S: Read + Write> Remote for Lan<S> {

@@ -1,6 +1,6 @@
-//! OMNIBIN v2, little endian: header, cluster boundaries, centroid Q30 inverse
+//! Internal PQ8 search columns: header, cluster boundaries, centroid Q30 inverse
 //! norms, zero padding to 16 bytes, centroids, residual codebooks, PQ codes,
-//! vectors, vector Q30 inverse norms, passage refs, u64 article offsets and records.
+//! vectors and vector Q30 inverse norms.
 //! The reader borrows unaligned files; SIMD consumers copy into aligned buffers.
 use crate::{DocumentId, Record, RecordError, package::PassageRef};
 use alloc::{collections::BinaryHeap, vec, vec::Vec};
@@ -10,7 +10,7 @@ use zerocopy::{
     little_endian::{U32, U64},
 };
 
-const MAGIC: [u8; 8] = *b"OMNIBIN\x02";
+const MAGIC: [u8; 8] = *b"OMNIPQ8\0";
 pub const DIMENSIONS: usize = 256;
 pub const SUBVECTORS: usize = 32;
 pub const CODEWORDS: usize = 256;

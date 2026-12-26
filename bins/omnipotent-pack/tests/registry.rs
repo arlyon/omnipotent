@@ -1,3 +1,8 @@
+use omnipotent_format::{
+    Article, DocumentId, Provenance, ResourceId, ResourceKey, SourceId, Text, bundle,
+    package::PassageRef, v3,
+};
+use omnipotent_pack::grouped::Reader;
 use omnipotent_sync::{Active, Error, SignedIndex, Subscription, Watch, decode, hex, sha256};
 use ring::{
     rand::SystemRandom,
@@ -12,6 +17,170 @@ use std::{
     thread,
     time::Duration,
 };
+use zerocopy::IntoBytes;
+
+#[test]
+fn grouped_preview_stages_and_installs_from_a_separate_prefix() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let samples: Vec<_> = (0..256)
+        .map(|i| {
+            format!(
+                "Preview article {i}: some test content and a reference {}",
+                i * 7
+            )
+        })
+        .collect();
+    let dictionary = zstd::dict::from_samples(&samples, 1024).unwrap();
+    let model = format!(
+        "{}@{}",
+        omnipotent_embed::MODEL,
+        omnipotent_embed::MODEL_REVISION
+    );
+    let header = bundle::Header::new(1, 1, &model, 0, 0);
+    let article = Article {
+        id: ResourceId {
+            source: SourceId::new("preview").unwrap(),
+            key: ResourceKey::new("one").unwrap(),
+        },
+        title: "One".into(),
+        description: None,
+        abstract_text: Some(Text::plain("Sample text")),
+        provenance: Provenance {
+            origin_uri: None,
+            language: None,
+            revision: None,
+            licenses: vec![],
+            extra: Default::default(),
+        },
+        parts: vec![],
+        tables: vec![],
+        references: vec![],
+        assets: vec![],
+        links: vec![],
+        extra: Default::default(),
+    };
+    let mut encoder = zstd::bulk::Compressor::with_dictionary(15, &dictionary).unwrap();
+    encoder.include_checksum(true).unwrap();
+    let frame = encoder
+        .compress(&omnipotent_format::record::encode(&article).unwrap())
+        .unwrap();
+    let mut body = v3::Header {
+        spans: 1,
+        dictionary_bytes: dictionary.len().try_into().unwrap(),
+        dictionary_sha256: sha256(&dictionary),
+    }
+    .encode()
+    .to_vec();
+    body.extend_from_slice(header.as_bytes());
+    for n in [0u32, 1, 1] {
+        // Cluster boundaries and inverse norm.
+        body.extend_from_slice(&n.to_le_bytes());
+    }
+    let search_columns = size_of::<bundle::Vector>()
+        + size_of::<bundle::Books>()
+        + size_of::<bundle::Code>()
+        + size_of::<bundle::Vector>()
+        + size_of::<u32>();
+    body.resize(
+        v3::HEADER_BYTES + header.directory_len() + search_columns,
+        0,
+    );
+    body.extend_from_slice(
+        &v3::Group {
+            document: DocumentId(0),
+            first: 0,
+            count: 1,
+        }
+        .encode(),
+    );
+    body.extend_from_slice(&0u64.to_le_bytes());
+    body.extend_from_slice(&(frame.len() as u64).to_le_bytes());
+    body.extend_from_slice(&frame);
+    body.extend_from_slice(
+        &PassageRef::new(DocumentId(0), None, 0, 11)
+            .unwrap()
+            .as_bytes()[4..],
+    );
+    body.extend_from_slice(&dictionary);
+    let input = dir.join("preview.bin");
+    fs::write(&input, &body).unwrap();
+    let secret = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+    let pair = Ed25519KeyPair::from_pkcs8(secret.as_ref()).unwrap();
+    let publisher = hex(pair.public_key().as_ref());
+    fs::write(dir.join("signing.der"), secret.as_ref()).unwrap();
+    let stage = [
+        "stage",
+        "--root",
+        "public",
+        "--key",
+        "signing.der",
+        "--input",
+        "preview.bin",
+        "--id",
+        "wikipedia-preview",
+    ];
+    pack(dir, &stage, true);
+    let signed = fs::read(dir.join("public/index.json")).unwrap();
+    let verified = SignedIndex::verify(&signed, &decode(&publisher).unwrap()).unwrap();
+    let release = &verified.collections[0];
+    assert_eq!(release.format, "omnibin");
+    assert_eq!(release.sha256, hex(&sha256(&body)));
+    let mut corrupt = body.clone();
+    *corrupt.last_mut().unwrap() ^= 1;
+    fs::write(input, corrupt).unwrap();
+    pack(dir, &stage, false);
+    assert_eq!(fs::read(dir.join("public/index.json")).unwrap(), signed);
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = serde_json::json!({"indexes":[{"url":format!("http://{}/previews/wikipedia",listener.local_addr().unwrap()),"publisher":publisher}],"subscriptions":[{"publisher":publisher,"id":"wikipedia-preview","pinned":null}]});
+    fs::write(dir.join("watch.json"), config.to_string()).unwrap();
+    let object_path = release.path().unwrap();
+    let server = thread::spawn(move || {
+        for (path, bytes) in [
+            ("index.json", signed.as_slice()),
+            (object_path.as_str(), body.as_slice()),
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let requests = BufReader::new(&mut stream)
+                .lines()
+                .map(Result::unwrap)
+                .take_while(|line| !line.is_empty())
+                .collect::<Vec<_>>();
+            assert!(requests[0].starts_with(&format!("GET /previews/wikipedia/{path} HTTP/1.1")));
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            )
+            .unwrap();
+            stream.write_all(bytes).unwrap();
+        }
+    });
+    pack(
+        dir,
+        &[
+            "sync",
+            "--config",
+            "watch.json",
+            "--store",
+            "installed",
+            "--apply",
+        ],
+        true,
+    );
+    server.join().unwrap();
+    let file = fs::File::open(dir.join("installed").join(&release.sha256)).unwrap();
+    let mut reader = Reader::open(file).unwrap();
+    assert_eq!(reader.group(0).unwrap().document, DocumentId(0));
+    assert_eq!(
+        reader.article(DocumentId(0)).unwrap(),
+        omnipotent_format::record::encode(&article).unwrap()
+    );
+}
 
 fn map(value: u8) -> Vec<u8> {
     let mut bytes = vec![0; 512];
@@ -61,6 +230,133 @@ fn stage(dir: &Path, bytes: &[u8]) -> Vec<u8> {
         true,
     );
     fs::read(dir.join("public/index.json")).unwrap()
+}
+
+#[test]
+fn desktop_pause_resume_cancel_and_unattended_update() {
+    use omnipotent_pack::registry::desktop::Desktop;
+    use omnipotent_sync::catalog::{Action, LibraryState};
+    use std::{sync::mpsc, time::Instant};
+    fn wait(store: &mut Desktop, done: impl Fn(&LibraryState) -> bool) -> LibraryState {
+        let start = Instant::now();
+        loop {
+            store.finish();
+            let s = store.status().unwrap();
+            assert!(s.error.is_none(), "{:?}", s.error);
+            if done(&s) {
+                return s;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "timed out waiting for {:?}",
+                s.busy
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let secret = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+    let publisher = hex(Ed25519KeyPair::from_pkcs8(secret.as_ref())
+        .unwrap()
+        .public_key()
+        .as_ref());
+    fs::write(dir.join("signing.der"), secret.as_ref()).unwrap();
+    let first = map(10);
+    let second = map(20);
+    let one = stage(dir, &first);
+    let two = stage(dir, &second);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (release, gate) = mpsc::channel();
+    let server = thread::spawn(move || {
+        for (i, bytes) in [one.as_slice(), &first, &first, &first[128..], &two, &second]
+            .into_iter()
+            .enumerate()
+        {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let request = BufReader::new(&stream)
+                .lines()
+                .map(|line| line.unwrap())
+                .take_while(|l| !l.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n")
+                .to_lowercase();
+            assert_eq!(request.contains("range: bytes=128-"), i == 3);
+            let status = if i == 3 {
+                "206 Partial Content\r\nContent-Range: bytes 128-511/512"
+            } else {
+                "200 OK"
+            };
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            )
+            .unwrap();
+            if i == 1 || i == 2 {
+                stream.write_all(&bytes[..128]).unwrap();
+                gate.recv_timeout(Duration::from_secs(8)).unwrap();
+            } else {
+                stream.write_all(bytes).unwrap();
+            }
+        }
+    });
+    let root = dir.join("desktop");
+    let open = || Desktop::open(root.clone(), "local").unwrap();
+    let mut store = open();
+    let idle = |s: &LibraryState| s.busy.is_none();
+    store.start(Action::Add { url }).unwrap();
+    wait(&mut store, idle);
+    let download = || Action::Download {
+        publisher: publisher.clone(),
+        id: "city".into(),
+    };
+    for cancel in [true, false] {
+        store.start(download()).unwrap();
+        let s = wait(&mut store, |s| {
+            s.transfer.as_ref().is_some_and(|t| t.bytes == 128)
+        })
+        .transfer
+        .unwrap();
+        assert_eq!(s.total, 512);
+        let job = s.job;
+        assert!(store.start(Action::Cancel { job: job + 1 }).is_err());
+        store
+            .start(if cancel {
+                Action::Cancel { job }
+            } else {
+                Action::Pause { job }
+            })
+            .unwrap();
+        release.send(()).unwrap();
+        let state = wait(&mut store, idle);
+        assert_eq!(state.partial, if cancel { 0 } else { 128 });
+        assert!(state.installed.is_empty());
+    }
+    drop(store);
+    let mut store = open();
+    let paused = store.status().unwrap();
+    assert_eq!(paused.available[0].staged, Some(128));
+    assert_eq!(paused.available[0].required, 384);
+    store.start(download()).unwrap();
+    assert_eq!(wait(&mut store, idle).installed[0].release.generation, 1);
+    store
+        .start(Action::AutoUpdate {
+            publisher,
+            id: "city".into(),
+            enabled: true,
+        })
+        .unwrap();
+    assert!(wait(&mut store, idle).installed[0].auto);
+    drop(store);
+    let updated = wait(&mut open(), idle);
+    assert_eq!(updated.installed[0].release.generation, 2);
+    assert!(updated.installed[0].auto);
+    server.join().unwrap();
 }
 
 #[test]

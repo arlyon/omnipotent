@@ -1,8 +1,9 @@
 //! Fjall workers and offline bundle assembly.
 pub mod grouped;
+pub mod registry;
 mod hybrid;
 mod output;
-pub use output::{recode, shard};
+pub use output::{finalize_grouped_workers, recode, shard};
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +21,7 @@ use omnipotent_format::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -203,7 +205,7 @@ impl Package {
         DocumentId(self.progress.documents)
     }
 
-    fn insert_identity(&self, batch: &mut WriteBatch, bytes: &[u8]) -> Result<()> {
+    fn new_identity_key(&self, bytes: &[u8]) -> Result<Vec<u8>> {
         ensure!(
             bytes.len() <= MAX_ARTICLE_BYTES,
             "article exceeds package size limit"
@@ -214,9 +216,13 @@ impl Package {
             !self.identities.contains_key(&identity)?,
             "duplicate resource {source}/{key}"
         );
+        Ok(identity)
+    }
+
+    fn insert_identity(&self, batch: &mut WriteBatch, bytes: &[u8]) -> Result<()> {
         batch.insert(
             &self.identities,
-            identity,
+            self.new_identity_key(bytes)?,
             self.progress.documents.to_be_bytes(),
         );
         Ok(())
@@ -457,36 +463,43 @@ pub fn merge(inputs: &[PathBuf], output: &Path) -> Result<Package> {
             "embedding profiles differ"
         );
         let document_base = target.progress.documents;
-        for row in source.articles.iter() {
-            let (key, bytes) = row.into_inner()?;
-            let id = u32::from_be_bytes(key.as_ref().try_into()?);
-            ensure!(
-                id == target.progress.documents - document_base,
-                "non-contiguous article keys"
-            );
+        let mut articles = source.articles.iter().peekable();
+        while articles.peek().is_some() {
             let mut batch = target.batch();
-            if let Some(codec) = &mut source.hybrid {
-                target.insert_identity(&mut batch, &codec.decode(&bytes)?)?;
-                batch.insert(
-                    &target.articles,
-                    target.progress.documents.to_be_bytes(),
-                    bytes,
+            let mut progress = target.progress;
+            // The database only sees committed identities, so also reject duplicates
+            // within this batch before writing either the articles or their progress.
+            let mut pending = HashSet::new();
+            let mut stored_bytes = 0;
+            for row in articles.by_ref().take(256) {
+                let (key, bytes) = row.into_inner()?;
+                let id = u32::from_be_bytes(key.as_ref().try_into()?);
+                ensure!(
+                    id == progress.documents - document_base,
+                    "non-contiguous article keys"
                 );
-            } else {
-                target.insert_article(&mut batch, &bytes)?;
+                let identity = if let Some(codec) = &mut source.hybrid {
+                    target.new_identity_key(&codec.decode(&bytes)?)?
+                } else {
+                    target.new_identity_key(&bytes)?
+                };
+                ensure!(
+                    pending.insert(identity.clone()),
+                    "duplicate resource identity in article batch"
+                );
+                let key = progress.documents.to_be_bytes();
+                stored_bytes += bytes.len() + identity.len();
+                batch.insert(&target.identities, identity, key);
+                batch.insert(&target.articles, key, bytes);
+                progress.documents = progress
+                    .documents
+                    .checked_add(1)
+                    .context("too many articles")?;
+                if stored_bytes >= 16 * 1024 * 1024 {
+                    break;
+                }
             }
-            let documents = target
-                .progress
-                .documents
-                .checked_add(1)
-                .context("too many articles")?;
-            target.advance(
-                batch,
-                Progress {
-                    documents,
-                    ..target.progress
-                },
-            )?;
+            target.advance(batch, progress)?;
         }
         let mut passages = source.passages.iter();
         loop {

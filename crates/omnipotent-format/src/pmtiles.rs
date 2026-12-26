@@ -1,4 +1,7 @@
-//! Native PMTiles v3 vector archive offsets. Decompression belongs to the caller.
+//! Native PMTiles v3 archive offsets. Decompression belongs to the caller.
+/// Signed format for 512px lossless WebP DEMs with Terrarium RGB encoding.
+/// A WebP tile type alone cannot distinguish elevation from imagery.
+pub const TERRARIUM: &str = "pmtiles-v3-terrarium";
 use crate::{
     RecordError,
     geo::{Bounds, hilbert},
@@ -34,9 +37,18 @@ pub struct Header {
 }
 impl Header {
     pub fn parse(raw: &[u8], size: u64) -> Result<Self, RecordError> {
+        Self::parse_format(raw, size, "pmtiles-v3")
+    }
+    pub fn parse_format(raw: &[u8], size: u64, format: &str) -> Result<Self, RecordError> {
+        let tile_type = match format {
+            "pmtiles-v3" => 1,
+            TERRARIUM => 4,
+            _ => return Err(Invalid),
+        };
         if raw.len() < 127
             || &raw[..8] != b"PMTiles\x03"
-            || raw[99] != 1
+            || raw[99] != tile_type
+            || (format == TERRARIUM && raw[98] != 1)
             || !matches!(raw[97], 1 | 2)
             || !matches!(raw[98], 1 | 2)
             || raw[100] > raw[101]

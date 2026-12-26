@@ -12,14 +12,23 @@ use anyhow::{Context, Result};
 use omnipotent_format::*;
 use parquet::arrow::{ProjectionMask, arrow_reader::ParquetRecordBatchReaderBuilder};
 use percent_encoding::percent_decode_str;
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, de::DeserializeOwned};
 use url::Url;
 
 /// Reads a shard incrementally. Only consumed columns and a small batch of rows
 /// are decoded; each returned article owns its contents independently of the file.
 /// Errors are returned, never silently skipped. Language comes from each record.
 pub fn articles(file: File) -> Result<impl Iterator<Item = Result<Article>>> {
+    articles_from(file, 0)
+}
+
+/// Start at a physical Parquet row, independent of failed or duplicate records.
+pub fn articles_from(file: File, offset: usize) -> Result<impl Iterator<Item = Result<Article>>> {
     let builder = ParquetRecordBatchReaderBuilder::try_new(file)?;
+    anyhow::ensure!(
+        offset <= builder.metadata().file_metadata().num_rows() as usize,
+        "offset beyond source"
+    );
     let columns = [
         "identifier",
         "name",
@@ -48,6 +57,7 @@ pub fn articles(file: File) -> Result<impl Iterator<Item = Result<Article>>> {
     );
     let batches = builder
         .with_projection(projection)
+        .with_offset(offset)
         .with_batch_size(64)
         .build()?;
     let mut batches = batches.enumerate();
@@ -70,12 +80,45 @@ pub fn articles(file: File) -> Result<impl Iterator<Item = Result<Article>>> {
     }))
 }
 
-fn json_list<T: DeserializeOwned>(value: Option<String>) -> Result<Vec<T>> {
-    value
-        .map(|s| serde_json::from_str(&s))
-        .transpose()
-        .map(|v| v.unwrap_or_default())
-        .map_err(Into::into)
+fn json_list<T: DeserializeOwned + Send>(value: Option<String>) -> Result<Vec<T>> {
+    let Some(s) = value else {
+        return Ok(Vec::new());
+    };
+    match serde_json::from_str(&s) {
+        Ok(items) => return Ok(items),
+        Err(e) if e.to_string().starts_with("recursion limit exceeded") => (),
+        Err(e) => return Err(e.into()),
+    }
+    // Wikimedia's nested lists can exceed serde_json's 128-container limit.
+    // Bound nesting before retrying on a larger stack, ignoring quoted delimiters.
+    let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
+    for byte in s.bytes() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if quoted => escaped = true,
+            b'"' => quoted = !quoted,
+            _ if quoted => (),
+            b'[' | b'{' => {
+                depth += 1;
+                anyhow::ensure!(depth <= 224, "Wikipedia JSON exceeds depth 224");
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => (),
+        }
+    }
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(32 << 20)
+            .spawn_scoped(scope, || {
+                let mut de = serde_json::Deserializer::from_str(&s);
+                de.disable_recursion_limit();
+                let items = Vec::<T>::deserialize(&mut de)?;
+                de.end()?;
+                Ok(items)
+            })?
+            .join()
+            .map_err(|_| anyhow::anyhow!("deep JSON parser stopped"))?
+    })
 }
 
 fn convert(row: source::Row) -> Result<Article> {
@@ -219,7 +262,13 @@ impl Converter {
         let Some(title) = url.path().strip_prefix("/wiki/") else {
             return Ok(LinkTarget::External);
         };
-        let title = percent_decode_str(title).decode_utf8()?.replace('_', " ");
+        let Ok(title) = percent_decode_str(title).decode_utf8() else {
+            // Keep original_target, but never guess an identity from lossy UTF-8.
+            return Ok(LinkTarget::Unresolved {
+                reason: "invalid UTF-8 in source URL".into(),
+            });
+        };
+        let title = title.replace('_', " ");
         let fragment = url.fragment().map(str::to_owned);
         if title == self.article.title {
             return Ok(LinkTarget::Fragment(match fragment {
