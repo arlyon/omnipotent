@@ -1,0 +1,34 @@
+---
+title: Troubleshooting
+description: Start with the symptom you see. Check the connection, model and storage before deleting anything.
+---
+
+## The library opens but the internet is down
+
+Try an installed article or map. If it opens, the local connection is working. Search also needs the browser’s embedding model. Missing online pictures don’t mean the article text is damaged.
+
+Turn on **Settings → Preferences → Offline only** to prevent external downloads, source checks and online images. This doesn’t create a local copy of the entire library.
+
+## Omnipotent is out of reach
+
+1. Check the development board’s serial console for a boot message, a Wi-Fi connection and its current IP address.
+2. Join the same local network and open the same address as before. An internet connection alone won’t get you back to the appliance.
+3. Select **Reconnect** or reload the page. If a web app update was interrupted, close all its tabs and open it again while connected.
+
+If you previously opened the standalone app and its interface is cached, **Saved articles** can still be available. Check the generation under each title. Don’t clear browser storage while it holds your only readable copy. A first visit can’t work offline.
+
+## Search won’t start
+
+Check that you’re using trusted HTTPS or localhost. In **Settings → Models**, check **Search embeddings**. If a compatible model is already installed on the appliance, choose it. Otherwise allow a download from a trusted source, then select **Retry**.
+
+Use **Clear cache** only when you can download the files again. Clearing a model in the browser doesn’t remove it from the appliance. If you can search but not generate answers, check [Summaries & chat](/docs/assistants/) instead.
+
+## A download stopped
+
+Return to **Collections** and look for **Resume**. If another download is blocking it, finish that download first. Check **Storage** for temporary files. Clearing an incomplete download loses its progress, not the last verified installation.
+
+If you expected the collection on a card, check the [firmware and flash layout](/docs/device/). The S31 library uses onboard flash, not the mainboard’s microSD slot. Formatting the card won’t fix a failed flash download.
+
+## The publisher key changed
+
+Stop the update. Keep the installed collection and confirm the address and key change with the publisher through an independent channel. Removing and re-adding the source discards the continuity check. Don’t bypass a certificate warning to complete a download.

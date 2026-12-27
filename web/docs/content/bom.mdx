@@ -1,0 +1,47 @@
+---
+title: Bill of materials
+description: Find a component on the board, inspect its schematic and export the parts with confirmed ordering codes.
+---
+
+import Bom from '../app/bom';
+
+**Engineering samples only. Do not fabricate or power these boards.** The two carriers are unrouted and the S31’s mechanical clearance is unresolved.
+
+## Find a component
+
+Choose a board and select a reference in the table. The drawing switches to the relevant copper layer and marks the centre of the component’s pads. Both layers are shown from above. Open **Interactive PCB** to zoom in, select individual pads and trace nets.
+
+<Bom />
+
+## Read the quantities
+
+A row represents a schematic reference, not necessarily one part to buy. On the [power base](/docs/power/), J2 represents four Mill-Max spring pins. On the [mainboard](/docs/mainboard/), J1 is a pattern of exposed targets, not another four pins. The host’s J2 and J3 targets also need no purchased connector.
+
+**DNP** means do not populate. The display’s R1 and R2 represent mutually exclusive alternatives. Neither is included in the sourcing list. The radio’s A2 layout retains its A1 schematic; use the board revision when checking dimensions.
+
+## Source parts with Octopart
+
+1. [Download the sourcing CSV](/docs/boards/octopart.csv). It covers all four boards, independent of the active filter. Only non-DNP references with an explicit manufacturer and MPN are included.
+2. Open the [Octopart BOM Tool](https://octopart.com/bom-tool) and choose **Upload file**. Uploading shares the file with Octopart. No information is sent automatically.
+3. Check the manufacturer, exact suffix, package and quantity before comparing offers. A distributor match is not engineering approval for a substitute.
+
+The CSV is **not a complete shopping list**. For example, the eFuse value `TPS259470LRPW` identifies the device and package but does not specify the ordering suffix. Use the full board CSV to see unassigned parts and reserved footprints.
+
+## Inspect the design files
+
+Each board has schematic PDF and SVG exports, placement coordinates, a STEP outline without components, and the electrical and layout check reports. Open the DRC report’s `unconnected_items` list to distinguish open connections from clearance violations. A clean report does not establish electrical safety, assembly clearance or signal integrity.
+
+The site builds these files from [the KiCad projects](https://github.com/arlyon/omnipotent/tree/14aff01/hardware) with KiBot and KiCad CLI. See [Hardware architecture](/docs/hardware/) for the release constraints.
+
+## Rebuild the artifacts
+
+With Python 3, Podman and npm available, run this from the repository root:
+
+```sh
+cd web/docs
+npm run hardware
+```
+
+The first run pulls the pinned KiCad 10 and KiBot image. Processing runs without network access on a temporary copy of the hardware projects. The output is in `web/docs/public/boards`. The full documentation build runs this step automatically.
+
+To correct a sourcing record, update `Manufacturer`, `MPN` and `Datasheet` on the schematic symbol and synchronise the PCB fields. Set `UnitsPerFootprint` only when one footprint represents several purchased parts. Rebuild and check the sourcing CSV against the manufacturer’s exact ordering code.

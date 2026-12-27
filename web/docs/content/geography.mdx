@@ -1,0 +1,42 @@
+---
+title: "Map internals"
+description: "Follow a map from its OMNIBIN resource envelope through PMTiles lookup, decompression, terrain selection and browser rendering."
+---
+
+## An envelope around a native archive
+
+A map enters the library as an [OMNIBIN collection](/docs/omnibin/), not a standalone PMTiles index entry. The Rust [`wrap` function](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-format/src/pmtiles.rs) emits a resource directory and manifest; the native archive follows verbatim, retaining its embedded attribution.
+
+The resource declares map kind, payload length and media type. Vector maps use `application/vnd.pmtiles`; terrain adds `encoding=terrarium`. That distinction matters: a WebP tile alone does not identify elevation.
+
+## Two directories, different jobs
+
+The outer resource directory locates the archive inside its container. The inner PMTiles directory locates tiles inside that archive.
+
+The Rust [map reader](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/maps.rs) visits map resources in mounted OMNIBIN collections and creates payload-relative views. Header parsing checks section bounds, overlap, tile type and compression declarations before exposing geographic bounds and zoom limits.
+
+`GET /maps` supplies archive identity, generation, coverage, zoom range and a terrain marker. This is header-derived metadata: the parser checks the native metadata section’s range but does not expose its JSON through the map listing.
+
+## Finding one tile
+
+For example, `GET /tiles/uk-map/1/0/0/0` addresses the root tile of generation `1`, provided that archive exists and includes that zoom.
+
+The reader converts zoom and coordinates into a Hilbert-based tile identifier. Starting at the root directory, it scans columnar varints to find either a tile run or a leaf-directory reference. Section-relative offsets become bounded payload reads.
+
+Compression has two separate boundaries:
+
+| Data | Handling |
+| --- | --- |
+| Gzip directory | Rust inflates it, caps expansion and checks CRC and decoded length. |
+| Gzip vector tile | Rust preserves the compressed bytes and marks the response as gzip. |
+| Terrarium tile | Rust requires uncompressed tile storage and validates the lossless WebP signature and dimensions. |
+
+The [HTTP response layer](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/routes.rs) emits `Content-Encoding: gzip` when indicated, leaving tile decompression to HTTP content decoding rather than directory inflation.
+
+## Turning bytes into geography
+
+The browser’s [local style](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/map-style.ts) gives MapLibre generation-qualified tile URLs, bounds and zoom limits. Its vector layers target roads, water, buildings, places and points of interest; label expressions prefer English names before falling back to native names.
+
+[MapView](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/MapView.svelte) selects terrain only when its bounds exactly match the vector archive. Separate raster-DEM sources serve hillshade and the elevation mesh, using Terrarium encoding. Tilting activates terrain; building extrusion separately uses vector `height` properties.
+
+The archive therefore supplies geometry and elevation, while the browser supplies styling and interaction. See [Maps](/docs/maps/) for the reader-facing view.

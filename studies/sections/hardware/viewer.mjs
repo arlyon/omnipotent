@@ -12,13 +12,13 @@ function assemblyPose(model,step){
       if(mesh.userData.part==='cap'||cartridge.includes(mesh.userData.part))mesh.position.y-=clearance;
     }
   }
-  const cap=model.getObjectByName('cap').position.y;
+  const cap=model.getObjectByName('cap_red').position.y;
   const bolt=model.getObjectByName('screw1').position.y;
   const sled=model.getObjectByName('cradle').position.y;
   // Only span the exposed portions of the fastener axes.
   const lines=[];
-  for(const [x,z] of [[-.029,.0137],[.0333,-.0107]]){
-    if(bolt+.003<cap-.005)lines.push([x,z,bolt+.003,cap-.005]);
+  for(const [x,z] of [[-.02879,.01328],[.03296,-.01036]]){
+    if(bolt+.0042<cap-.005)lines.push([x,z,bolt+.0042,cap-.005]);
     if(cap<sled)lines.push([x,z,cap,sled]);
   }
   if(clearance>0)for(const x of [-.034,.034])lines.push([x,0,-clearance,0]);

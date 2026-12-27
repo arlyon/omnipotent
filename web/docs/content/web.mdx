@@ -1,0 +1,34 @@
+---
+title: Search application
+description: Search collections, read articles, explore maps and run local AI in the browser.
+---
+
+## Application entrypoint
+
+[main.ts](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/main.ts) mounts the search application. It can connect directly to a library host without downloading the Rust backend. In the [WASM web build](/docs/browser/), a browser shell mounts the same component and connects it to a local device worker.
+
+The library is a Svelte 5/TypeScript client built with Vite, without a production Node server. [App.svelte](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/App.svelte) coordinates search, settings, articles, maps and chat, loading readers and heavier features on demand. [The shared device adapter](https://github.com/arlyon/omnipotent/blob/14aff01/web/shared/device.ts) supplies fetch and navigation: standalone operation uses browser history, while embedded operation injects transport and maintains a separate route stack.
+
+## Application modules
+
+| Area | Implementation | Responsibility |
+| --- | --- | --- |
+| [Search](/docs/embeddings/) | [embedding.worker.ts](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/embedding.worker.ts) | Encode the question locally; the host ranks passages |
+| [Reading](/docs/reading/) | [ArticleReader.svelte](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/ArticleReader.svelte) | Present an article from a specific collection generation |
+| [Maps](/docs/maps/) | [MapView.svelte](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/MapView.svelte) | Render map data from the library |
+| [Local AI](/docs/assistants/) | [Chat.svelte](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/Chat.svelte) | Run a conversation using browser-side inference |
+| [Collections](/docs/collections/) | [Settings.svelte](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/Settings.svelte) | Manage sources, transfers and installed collections |
+
+## Requests and inference
+
+The [feTS client](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/api.ts) derives request and response types from generated `openapi.ts`; the schema is a type-only import. Calls target the current origin, reject redirects and use the shared transport. Failed mutations are not automatically replayed.
+
+For example, searching “London” runs tokenization and the pinned embedding encoder in a [dedicated worker](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/embedding.worker.ts), using a custom WebAssembly SIMD kernel. The worker quantizes 256 coordinates and the client posts that vector to `/search`. Opening a result navigates to a collection-, generation- and document-scoped article route; reading alone does not start inference.
+
+[Local chat](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/chat-model.ts) uses Wllama with pinned LFM2.5 GGUF weights, preferring hardware WebGPU and falling back to CPU WebAssembly. Cross-origin isolation permits up to four CPU threads; otherwise it uses one.
+
+## Storage and delivery
+
+Preferences use localStorage; search assets use Cache Storage; chat weights use OPFS when available. A separate article cache retains up to 20 articles. The [service worker](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/service-worker.js) caches application assets, prefers live navigation and supplies an offline shell without caching management responses. Browser storage remains evictable.
+
+Vite development proxies API requests to loopback. For S31 HTTPS delivery, [pack_ui.py](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/pack_ui.py) Brotli-compresses production assets and emits Rust includes plus a shell for request-specific bootstrap data. Model weights are not bundled with the UI.

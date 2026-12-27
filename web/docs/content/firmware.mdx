@@ -1,0 +1,46 @@
+---
+title: "Firmware"
+description: "Choose an ESP32-S31 firmware variant and distinguish compilation checks from device, network, and storage validation."
+---
+
+See the [dependency graph](/docs/graph/) to compare the [S31](/docs/s31/) and [C6](/docs/c6/) adapters with the [Linux host](/docs/linux/) and [search application](/docs/web/).
+
+## Runtime and target
+
+The S31 firmware is a freestanding Rust application: `no_std`, `no_main`, esp-hal, esp-rtos and Embassy provide the runtime rather than a Linux userspace. Embassy supplies asynchronous tasks and an IPv4 network stack with DHCP and TCP. The ESP32-C6 firmware is a separate target, not an interchangeable image.
+
+The [application entry point](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/src/main.rs) also distinguishes display preparation from display operation: it stages e-paper payloads without panel I/O. Firmware compilation is not evidence of a working display.
+
+## Choose the workload
+
+The [feature manifest](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/Cargo.toml) separates the application from the `catalog` example.
+
+| Build selection | Purpose and boundary |
+| --- | --- |
+| Default application | Built-in OPDS catalog and sample EPUB over HTTP; no SD-card or user-library reads. |
+| `flash-library` | Writable NOR library using the shared `omnipotent_sync::library::App`; replaces the sample server. |
+| `https-library` | Includes `flash-library`, adding TLS, DNS and clock-dependent certificate validation. |
+| `catalog` | Device search and storage benchmarks. |
+| `catalog` with `article-bench` | Read-only grouped OMNIBIN decoding benchmark over onboard NOR, not SDMMC. |
+| `catalog` with `cancel-bench` or `http-bench` | Worker cancellation checks or an in-memory TCP cancellation harness; select separately. |
+| `catalog` with `wifi-search` | Live, read-only vector-search server instead of the in-memory HTTP benchmark. |
+
+## Compile without a board
+
+Use the repository's documented Rust toolchain, `1.99.1`, with `riscv32imafc-unknown-none-elf` available. Run Cargo inside `firmware/esp32s31` so its target and linker configuration apply. A credential-free application build is:
+
+```sh
+cd firmware/esp32s31
+env -u OMNIPOTENT_WIFI_SSID -u OMNIPOTENT_WIFI_PASSWORD \
+  cargo build --locked --release
+```
+
+For the writable library, use `sh decoder/build.sh flash-library --offline`. The wrapper selects Clang, `llvm-ar`, freestanding decoder headers and the S31 floating-point ABI. The [firmware README](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/README.md) documents additional HTTPS build inputs and partition requirements; the resulting image contains secrets.
+
+## Validate the right boundary
+
+Compilation and offline image checks do not establish boot or Wi-Fi correctness. Those still require a hardware smoke test. Decoder tests can run on the host with `cargo test --locked -p omnipotent-decoder`.
+
+For existing device benchmark captures, distinguish `S31 flash PASS`, cancellation `cancel PASS` markers and `S31 HTTP PASS`. The HTTP cancellation harness uses in-memory Ethernet frames, not live Wi-Fi. The [verification guide](https://github.com/arlyon/omnipotent/blob/14aff01/verification/README.md) defines fixture and result checks; see also [verification](/docs/verification/).
+
+Network exposure remains a separate concern. The sample HTTP server is unauthenticated, and the library build is explicitly not a deployment image: anyone with network access can manage it. HTTPS does not remove that boundary. Storage benchmarks measure NOR or PSRAM paths, not an SD-card workflow. Consult [OMNIBIN](/docs/omnibin/) for the collection container rather than treating benchmark fixtures as standalone library entries.

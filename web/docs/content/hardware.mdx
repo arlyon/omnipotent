@@ -1,0 +1,44 @@
+---
+title: "Hardware architecture"
+description: "Trace the connections between the ESP32-S31, the radio, the e-paper display and the USB-C power base."
+---
+
+## The board stack
+
+Omnipotent’s [hardware definition](https://github.com/arlyon/omnipotent/blob/14aff01/hardware/README.md) comprises an A2 mainboard and radio carrier, an A1 display carrier, and an A0 direct power base. The mainboard and base are routed electrical studies; both peripheral carriers remain unrouted. These are not fabrication-ready or powered designs: the inverted S31 module does not clear the host in the provisional assembly.
+
+| Board | Envelope | Responsibility |
+| --- | --- | --- |
+| Mainboard | 73.2 × 28 mm capsule | Provisional S31 connection, protected input, converters, native four-bit microSD and module targets |
+| Radio carrier | 23.5 × 23.65 mm | Core1262 radio and complementary RF-switch control |
+| Display carrier | 34 × 26 mm | Local boost/charge pump and 24-way panel FPC |
+| USB-C base | 73.2 × 28 mm capsule | Switched VBUS and source-current detection, without battery charging |
+
+Open the [interactive bill of materials](/docs/bom/) to locate a reference on either side of a board, inspect the circuit diagram or download the component list.
+
+## How the boards fit together
+
+Both peripheral carriers sit above the mainboard, with components up and their backs facing the host front. Mainboard J2 mates with radio J1; mainboard J3 mates with display J2. The radio alone rotates 180° about its drill origin.
+
+The host exposes copper targets in two-by-five arrays on 2.54 mm pitch. Carrier spring footprints reserve positions, not orderable parts. Actual springs, lands, finish, stroke, retention and hard stops remain unresolved.
+
+Underside J1 provides `BAT_RAW`, ground, SDA and SCL to the battery-sled interface. The [sled CAD notes](https://github.com/arlyon/omnipotent/blob/14aff01/docs/cad/battery-sled/README.md) describe a three-cell mechanical fit prototype, not a completed battery circuit. Structural shoulders, rather than cells or contacts, carry stack load. See [mechanical design](/docs/mechanics/).
+
+## Shared SPI, distinct contracts
+
+Both peripheral ports carry `3V3_SYS`, ground, SPI clock, MOSI, MISO, chip select, reset and busy. Pin 9 distinguishes them: `RADIO_DIO1` is a host input, while `DISP_DC` is a host output. Separate slot keying is required; neither hot swap nor automatic detection is supported.
+
+For example, the display carrier leaves pin 5, `SPI_MISO`, unconnected because it is write-only. Its panel rails and driver circuitry stay local; panel bias voltages do not cross the host interface. The A0 display interface is incompatible with A1.
+
+## Power targets and release holds
+
+The mainboard path is:
+
+```text
+BAT_RAW → eFuse → measurement link → ~4.93 V converter
+        → Schottky diode → 5V_SYS → peripheral converter → ~3.31 V 3V3_SYS
+```
+
+The 3.0–5.25 V input target is not a guaranteed operating range. USB can backfeed the peripheral converter; simultaneous sources remain unqualified. The [direct power base](https://github.com/arlyon/omnipotent/blob/14aff01/hardware/power-base/README.md) supplies switched USB VBUS, not charging. See [power architecture](/docs/power/).
+
+Release depends on resolving populated S31 clearance, connector mating and retention, panel-flex details, radio antenna clearance, power transients and source coordination. CAD registration and ERC/DRC do not establish enclosure fit, tolerance margins or signal integrity.

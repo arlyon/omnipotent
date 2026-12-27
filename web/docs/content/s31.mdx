@@ -1,0 +1,22 @@
+---
+title: ESP32-S31 firmware
+description: "Trace the S31 board adapter from shared library APIs to NOR storage and browser delivery."
+---
+
+## Board adapter
+
+The S31 firmware binds Embassy networking and ESP peripherals to shared application code; it is not a separate library implementation. The [entry point](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/src/main.rs) supplies Wi-Fi, DHCP, task scheduling and display staging through `omnipotent-display`. Panel payloads are prepared but GPIO and refresh operations remain disabled. The library adapter reports Wi-Fi signal strength and no battery. See [firmware](/docs/firmware/) for build and validation boundaries.
+
+## Feature-dependent shared code
+
+The [manifest](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/Cargo.toml) makes these connections explicit. Default firmware serves `omnipotent-nanofish` sample files. `sync` adds signed notification watching without a writable store; `flash-library` enables the shared `omnipotent-sync` device backend and `omnipotent-index` workspace. Its [library adapter](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/src/library.rs) connects `Device`, embedded search and `library::App`, while a concurrent worker refreshes sources and processes transfers. `article-bench` separately enables `omnipotent-decoder` for benchmarks.
+
+## NOR boundaries and CPU constraints
+
+The adapter validates the unique `omni-library` partition, including type, bounds and non-overlap, before opening the device. It never formats storage. HTTP library storage spans `0x100000`–`0x1000000`; HTTPS spans `0x200000`–`0x2000000`.
+
+The [upper-bank driver](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/src/high_bank.rs) detects the board's GD25Q256 and uses dedicated four-byte commands rather than changing the executable flash addressing mode. Sector replacement erases 4 KiB, programs 64-byte bursts and verifies readback. It requires exclusive flash ownership with core 1 stopped. Consequently, the writable server runs on core 0 without PIE and uses scalar search, with a 512 KiB cache and 2 MiB arena.
+
+## HTTP API versus HTTPS UI
+
+For example, selecting `flash-library` exposes the shared application over port 80, but does not embed the browser UI. Selecting `https-library` also enables DNS, UDP and TLS. Its [HTTPS adapter](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/src/https.rs) listens on port 443, serves embedded Brotli assets, injects bootstrap data into the HTML shell and delegates remaining requests to the shared application. Six socket listeners share a mutex-protected application workspace; TLS allocations preferentially use PSRAM to preserve internal radio memory.

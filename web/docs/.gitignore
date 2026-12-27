@@ -2,5 +2,7 @@ node_modules/
 .next/
 .source/
 out/
+/public/boards/
+/app/packages.json
 next-env.d.ts
 *.tsbuildinfo

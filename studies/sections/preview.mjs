@@ -66,7 +66,7 @@ function swatches(node){
     if(e.type==='pointerup'||drag.active)change({finish:e.type==='pointerup'?drag.name:state.finish});drag=null;
   };
 }
-function cad(host,{yaw=-.44,pitch=.18,open=false,maxZoom=1}={}){
+function cad(host,{yaw=-.44,pitch=.18,open=false,maxZoom=1,onReady}={}){
   host.classList.add('cad');
   const drawing=host.querySelector('.cad-device');
   if(!drawing){
@@ -85,7 +85,7 @@ function cad(host,{yaw=-.44,pitch=.18,open=false,maxZoom=1}={}){
     };
     try{
       const {createModel}=await import('../../js/model.mjs');
-      instance=await createModel(host,{onReady(){},onFailure:fallback,maxZoom});
+      instance=await createModel(host,{onReady,onFailure:fallback,maxZoom,screenCanvas:drawing?.querySelector('canvas')});
       if(!instance.palette)return;
       host.removeAttribute('aria-describedby');
       colours.add(instance);instance.setView(yaw,pitch);
@@ -105,7 +105,26 @@ let navigation;
 function stickyHeader(){
   navigation=document.createElement('header');navigation.className='product-nav';
   navigation.innerHTML=`<a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 25V7h6v12h5V7h6v12h5V7h2v18H4Z"/></svg>Omnipotent</a><div class="samples"></div><nav><a href="/docs/" target="_top">Docs</a><a data-workbench="build">Workbench ↗</a></nav>`;
-  swatches(navigation.querySelector('.samples'));links(navigation);
+  const samples=navigation.querySelector('.samples');
+  swatches(samples);links(navigation);
+  const toggle=document.createElement('button');
+  toggle.type='button';toggle.className='finish-toggle';
+  toggle.popoverTargetElement=samples;
+  samples.before(toggle);
+  watch(({finish})=>{
+    toggle.setAttribute('aria-label',`Housing finish: ${finish}`);
+    toggle.style.setProperty('--a',finishes[finish][0]);
+    toggle.style.setProperty('--b',finishes[finish][1]);
+  });
+  const compact=matchMedia('(max-width:670px)');
+  function layout(){
+    toggle.hidden=!compact.matches;
+    samples.popover=compact.matches?'auto':null;
+  }
+  compact.addEventListener('change',layout);layout();
+  samples.addEventListener('click',()=>{
+    if(samples.matches(':popover-open'))samples.hidePopover();
+  });
   if(home)home.before(navigation);else document.body.append(navigation);
 }
 const lab={get state(){return state;},items,sizes,finishes,watch,set:change,swatches,cad,reduced,composed,estimate:()=>estimate(state),
@@ -150,7 +169,7 @@ function legacy(host,name){
 }
 // Independent phases avoid a fixed bounce. Pause the clock (not the pose)
 // while held, so release is continuous even with focus or hover remaining.
-function floatObject(root,object){
+function floatObject(root,object,floatParts){
   let time=0, last, frame;
   const held=new Set();
   function drift(now){
@@ -159,11 +178,12 @@ function floatObject(root,object){
     const y=5*Math.sin(time*.93)+3*Math.sin(time*.507)+2*Math.sin(time*1.327);
     const tilt=1.15*Math.sin(time*.61)+.56*Math.sin(time*1.083);
     object.style.transform=`translateY(${y}px) rotate(${tilt}deg)`;
+    floatParts?.(time);
     frame=requestAnimationFrame(drift);
   }
   function sync(){
     cancelAnimationFrame(frame);
-    if(reduced.matches){object.style.removeProperty('transform');return;}
+    if(reduced.matches){object.style.removeProperty('transform');floatParts?.(null);return;}
     if(document.hidden||held.size||!root.classList.contains('in-view'))return;
     last=performance.now();frame=requestAnimationFrame(drift);
   }
@@ -189,11 +209,12 @@ async function show(key,v){
   shadow.append(root);
   try{
     const {mount}=await import(`./${folder}/index.mjs`);
-    await mount(root,v,lab);links(root);section.dataset.ready='true';
+    const sectionMotion=await mount(root,v,lab);
+    links(root);section.dataset.ready='true';
     if(home&&key==='hero')home.querySelector('.static-intro')?.remove();
     const object=root.querySelector('.levitate');
     if(object||root.querySelector('.network')){
-      const sync=object&&floatObject(root,object);
+      const sync=object&&floatObject(root,object,sectionMotion?.floatParts);
       new IntersectionObserver(([entry])=>{
         root.classList.toggle('in-view',entry.isIntersecting);
         sync?.();

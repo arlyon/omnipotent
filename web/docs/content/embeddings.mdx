@@ -1,0 +1,50 @@
+---
+title: "Vector embeddings"
+description: "Follow a question and an article passage from pinned embedding models to the library search request."
+---
+
+## Two texts, one search boundary
+
+A question and a passage reach search by different routes. The browser embeds the question locally; the Rust packer prepares and embeds article passages before packaging them. Their prompts distinguish the role of each text rather than presenting both as undifferentiated prose.
+
+For example, a question about collecting rainwater enters the query template as:
+
+```text
+task: search result | query: How can I collect rainwater?
+```
+
+An illustrative article passage, with a heading followed by a blank line, enters the document template as:
+
+```text
+title: Rainwater | text: Collection
+
+Roof runoff can be collected.
+```
+
+These are example inputs, not retrieved evidence. The [Rust embedding definitions](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-embed/src/lib.rs) specify the document and query templates and pin the Google model revision. The [browser asset table](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/model-assets.ts) separately pins the ONNX-community export revision, tokenizer files, byte lengths and hashes. Those are distinct pins, not interchangeable model locations.
+
+## Truncation has two meanings
+
+Input length and vector width are separate constraints.
+
+| Boundary | What the implementation does |
+| --- | --- |
+| Article preparation | Splits passage text to fit the token budget, retaining source locations. |
+| Browser query | Rejects an overlong token sequence rather than silently shortening it. |
+| Output vector | Keeps a leading portion of the embedding for search. |
+
+The [article chunker](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-embed/src/chunkers/article.rs) includes title and heading context in each prompt. It prefers a whitespace boundary when splitting text and records the resulting passage’s source span. Tokenizer truncation is disabled in the Rust preparation path: fitting the passage is explicit work, not an invisible tokenizer side effect.
+
+The browser encoder likewise checks token length explicitly. After inference, the [embedding worker](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/embedding.worker.ts) slices the returned vector to the search width.
+
+## Quantization at different layers
+
+The browser loads quantized model weights, but that is not the same operation as quantizing a search vector. The worker takes the retained embedding components, finds their largest absolute value and rounds scaled components into signed integer values. It rejects an invalid or zero peak.
+
+On the passage side, the [packer output path](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-pack/src/output.rs) reduces stored embeddings to the search width and normalizes them. Finalization produces product-quantized codes and separately quantized vectors for reranking. These representations serve different stages of [ranking](/docs/ranking/); they are not alternative query formats.
+
+## The HTTP request carries the vector
+
+The [library API client](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/api.ts) posts to `/search` with a JSON body containing the `embedding` array. The question text is not an argument to this API function: the browser worker has already transformed it into the search representation.
+
+That boundary separates browser inference from device-side retrieval. The packaged passage representations belong to the collection’s search data; see [OMNIBIN](/docs/omnibin/) for the container boundary.

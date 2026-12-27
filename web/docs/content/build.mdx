@@ -1,0 +1,33 @@
+---
+title: "Build system"
+description: "Workspace boundaries, Cargo feature selection, generated artifacts, and web build entry points."
+---
+
+## Workspace boundaries
+
+The [root Cargo workspace](https://github.com/arlyon/omnipotent/blob/14aff01/Cargo.toml) includes `crates/*` and `bins/*`, excludes `firmware/*`, and uses resolver 3. Both firmware manifests declare independent workspaces. Run firmware commands inside `firmware/esp32c6` or `firmware/esp32s31` so their local Cargo configurations select the correct RISC-V target; root checks do not cover these builds. See [firmware](/docs/firmware/) and [packages](/docs/packages/).
+
+Root [mise.toml](https://github.com/arlyon/omnipotent/blob/14aff01/mise.toml) pins Rust 1.99.1 with Clippy, rustfmt, C6 and WebAssembly targets. Verification has its own toolchain in `verification/mise.toml`; root `mise run verify` delegates there.
+
+## Features and test dependencies
+
+Cargo features select capabilities; development dependencies support tests and examples rather than ordinary library consumers. For example, `omnipotent-index` keeps its decoder test dependency under a non-bare-metal target condition.
+
+In [omnipotent-sync](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/Cargo.toml), `device` enables `library`, `schema` enables `device` and schema generation, and `contract-tests` adds schema validation. These root-directory commands are exercised by the [contract workflow](https://github.com/arlyon/omnipotent/blob/14aff01/.github/workflows/library-contract.yml):
+
+```sh
+cargo test --locked -p omnipotent-sync --features contract-tests
+cargo test --locked -p omnipotent-linux --example library_preview --features omnipotent-sync/contract-tests
+```
+
+## Source-generated artifacts
+
+From the repository root, `mise run display` compiles the display source directly into `assets/display.wasm`; `mise run almanac` builds and copies `assets/almanac.wasm`. The contract workflow generates TypeScript using the `openapi` example and compares it with `web/library/src/openapi.ts`, detecting stale declarations. See [protocols](/docs/protocols/).
+
+The [browser build script](https://github.com/arlyon/omnipotent/blob/14aff01/web/workbench/build.mjs) reads Cargo's JSON artifact output to locate the browser WASM and copy it into `assets/device.wasm`.
+
+## Search application versus WASM web build
+
+In `web/library`, `npm run build` compiles `inference/q4.c` into SIMD WebAssembly with Clang, runs Vite, then generates PWA assets and checks budgets. `npm run check` and `npm test` are separate CI checks. See the [package scripts](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/package.json) and [search application](/docs/web/).
+
+From the same directory, `npm run build:workbench` compiles the query kernel, builds the Rust backend and uses [a separate Vite configuration](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/workbench.config.mjs) to bundle the browser shell and device worker. Choose this [WASM web build](/docs/browser/) when the browser must host the library itself.

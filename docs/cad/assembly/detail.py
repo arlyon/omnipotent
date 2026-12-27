@@ -61,18 +61,22 @@ def screw(r, head, length, depth):
     return body.cut(tool)
 
 
-# The cap screws sit below the plate. Insert bores are nominal reference clearances.
+# The flat heads bottom on the counterbore shoulders, not the seal rubber.
 barrel = rail.BBarrel.Shape
 inserts = []
 for i, sleeve in enumerate(rail.InsertEnvelopes.Shape.Solids, 1):
     x, y, _ = sleeve.CenterOfMass
     insert = ring(x, y, 0, 1.7, 1.25, 5)
     inserts.append(insert)
-    bolt = screw(1.23, 2.3, 8, 1.2).translated(V(x, y, -5))
+    bolt = screw(1.23, 2.3, 8, 1.2).translated(V(x, y, -3.8))
+    assert abs(bolt.optimalBoundingBox(False).ZMin - rail.Cap.Shape.optimalBoundingBox(False).ZMin) < 1e-5
+    assert not bolt.common(rail.ScrewSeals.Shape).Solids
     assert not bolt.common(insert).Solids and not bolt.common(rail.Cap.Shape).Solids
     part(f"screw{i}", bolt, "cap", "steel")
 part("inserts", compound(inserts), "shell", "brass")
-part("cap", rail.Cap.Shape, "cap", "red")
+part("cap", rail.Cap.Shape, "cap", "shell")
+part("faceSeal", rail.FaceSeal.Shape, "cap", "dark")
+part("headSeals", rail.ScrewSeals.Shape, "cap", "dark")
 part("pads", rail.SeatedPads.Shape, "cap", "dark")
 part("cradle", rail.Cradle.Shape, "sled", "dark")
 cover = rail.Panel.Shape
@@ -91,7 +95,7 @@ part(
     "carriers",
     compound([s for s in services[4:] if s.BoundBox.ZLength < 1]),
     "sled",
-    "green",
+    "mask",
 )
 part(
     "wiring",
@@ -311,7 +315,7 @@ with TemporaryDirectory() as folder:
             )
             populated("installedRadio", group, packages, False)
         for suffix, shape, finish in [
-            ("Laminate", solids[0], "green"),
+            ("Laminate", solids[0], "mask"),
             ("Pads", pads, "brass"),
             ("Silkscreen", ink, "ink"),
         ]:
@@ -319,7 +323,7 @@ with TemporaryDirectory() as folder:
             if group == "radio":
                 part("mounted" + suffix, place(shape, group), "lora", finish)
         if group == "host":
-            part("board", rail.Host.Shape, "board", "green")
+            part("board", rail.Host.Shape, "board", "mask")
             populated("components", group, packages, False)
             part(
                 "silkscreen",
@@ -336,13 +340,13 @@ with TemporaryDirectory() as folder:
                 "board",
                 "brass",
             )
-part(
-    "processor",
-    Part.read(str(HW / "lib/models/S31_Zero.step")),
-    "processor",
-    "dark",
-    study=True,
-)
+# The S31 study is three envelopes: PCB, package and USB connector.
+s31 = Part.read(str(HW / "lib/models/S31_Zero.step"))
+laminate, package, usb = sorted(s31.Solids, key=lambda s: s.BoundBox.ZLength)
+assert abs(laminate.BoundBox.ZLength - 1) < 1e-5
+part("processor", laminate, "processor", "moduleMask", study=True)
+part("processorPackage", package, "processor", "dark", study=True)
+part("processorUSB", usb, "processor", "steel", study=True)
 
 # Align the two provisional spring banks by pad centre, not by visual proximity.
 for group, tag in [("radio", "radioPort"), ("driver", "displayPort")]:

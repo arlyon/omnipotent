@@ -1,0 +1,39 @@
+---
+title: "Mechanical design"
+description: "The enclosure and battery-sled studies define nominal alignment and contact geometry while leaving tolerances, retention and physical qualification unresolved."
+---
+
+## Enclosure and sled
+
+Omnipotent’s mechanical studies separate the outer shell from the battery cartridge. The [rail-study generator](https://github.com/arlyon/omnipotent/blob/14aff01/docs/cad/assembly/rail_study.py) starts with the Round 9 shell and adds guides, end stops, board seats and a cap. These are screening geometries, not a released enclosure design.
+
+The [sled prototype](https://github.com/arlyon/omnipotent/blob/14aff01/docs/cad/battery-sled/README.md) holds three nominal 21700 cells in a side-loading frame. Its removable panel, contact-board keepers and wiring covers are modelled separately. Structural shoulders carry stack load rather than the cells or positive-terminal vents. Liner envelopes represent support around the cells; liner material, compression and actual cell tolerances remain unresolved.
+
+## Alignment is more than contact registration
+
+The rail study compares three guide layouts. Layout A intersects the panel’s pilot-hole volumes; layout C intersects service geometry. Layout B avoids both in the recorded model and includes a check that the reversed cartridge envelope interferes with the rails. This demonstrates nominal orientation discrimination, not qualified keying or retention.
+
+The [hardware notes](https://github.com/arlyon/omnipotent/blob/14aff01/hardware/README.md) register the mainboard’s underside contacts to the sled datum. Net identity remains authoritative when parts are turned over. Peripheral contact poses likewise do not establish enclosure fit: radio and display slots need separate keying, and their populated heights and insertion paths still require verification. See [Mainboard](/docs/mainboard/) for the board-side interfaces.
+
+## Contact stack
+
+The sled uses top-insert carrier-board envelopes for spring pins and bottom-insert target boards retained by a keeper. The carrier models are not PCB manufacturing files; solder clearances, traces, finished holes and target finish remain unspecified.
+
+For example, the documented free pin tip reaches `z=81.4953 mm`, while the next module’s target lies at `z=81.0 mm` when the shoulders meet. Their difference gives `0.4953 mm` nominal compression. That calculation establishes a geometric relationship, not compression across manufacturing tolerances.
+
+## Measurements versus validation
+
+The committed [rail measurements](https://github.com/arlyon/omnipotent/blob/14aff01/docs/cad/assembly/rail-study/measurements.json) distinguish clearances from overlaps:
+
+| Layout B measurement | Recorded value |
+| --- | ---: |
+| Liner gap | 1.6 mm |
+| Lid-bore gap | 2.38 mm |
+| Nominal reverse travel | 0.2 mm |
+| Compression at reverse stop | 0.2953 mm |
+
+These values describe the study’s solids, not guaranteed assembly margins. The [sled validation report](https://github.com/arlyon/omnipotent/blob/14aff01/docs/cad/battery-sled/generated/validation.json) records valid single solids, clear insertion sweeps and a clear nominal stacked interface, explicitly marked prototype-only.
+
+## Limits of the CAD evidence
+
+The sled is generator-parametric rather than a fully constrained assembly. Its checks do not establish printability, impact strength, thermal behaviour, contact life or electrical safety. Hardware notes also identify unresolved populated S31 interference; simplified models cannot dimension its cutouts. Final fasteners, alignment, tolerances and physical qualification remain open. Electrical protection and pack-connection constraints belong alongside this geometry in [Power](/docs/power/).

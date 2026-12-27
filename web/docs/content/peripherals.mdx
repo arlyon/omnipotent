@@ -1,0 +1,47 @@
+---
+title: "Display and radio"
+description: "The display and Core1262 carriers keep panel power and RF switching local while sharing the mainboard’s SPI interface."
+---
+
+## Two carriers, distinct responsibilities
+
+Omnipotent’s display carrier contains the panel electronics; the mainboard has no panel drive circuitry. The radio carrier contains a Waveshare Core1262, an inverter and bypass capacitors. Both carriers remain unrouted engineering studies: **not for fabrication or powering**.
+
+The [hardware contract](https://github.com/arlyon/omnipotent/blob/14aff01/hardware/README.md) distinguishes the A1 display interface from the incompatible A0 24-way host interface. Mainboard J2 mates with radio J1; mainboard J3 mates with display J2. See [Mainboard](/docs/mainboard/) for the host side.
+
+## Shared interface, different control signals
+
+The A1 ports share supply, ground and SPI nets, but their control signals are not interchangeable.
+
+| Pin | Radio | Display |
+| --- | --- | --- |
+| 1 | `3V3_SYS` | `3V3_SYS` |
+| 2 | `GND` | `GND` |
+| 3 | `SPI_SCK` | `SPI_SCK` |
+| 4 | `SPI_MOSI` | `SPI_MOSI` |
+| 5 | `SPI_MISO` | Open on this carrier |
+| 6 | `RADIO_CS` | `DISP_CS` |
+| 7 | `RADIO_RST` | `DISP_RST` |
+| 8 | `RADIO_BUSY` | `DISP_BUSY` |
+| 9 | `RADIO_DIO1` | `DISP_DC` |
+| 10 | `GND` | `GND` |
+
+For example, pin 9 is an input to the host on the radio port but an output from the host on the display port. The hardware contract therefore requires separately keyed slots, not interchangeable carriers. It specifies neither hot swapping nor automatic detection.
+
+## Display power stays beside the panel
+
+The [display schematic](https://github.com/arlyon/omnipotent/blob/14aff01/hardware/display-pogo/display-pogo.kicad_sch) connects write-only SPI and display control to provisional panel connector J1. Its local Waveshare-reference boost/charge-pump network includes Q1, L1, Schottky diodes and panel-rail capacitors. No panel bias rails cross the host interface.
+
+The intended panel is the 296 × 128 Waveshare G. Its actual flex orientation, pinout, contact side, rails and component ratings remain verification items. R1 and R2 are mutually exclusive, do-not-populate alternatives pending panel verification—not two resistors to populate together.
+
+## Core1262 RF control
+
+In the [radio schematic](https://github.com/arlyon/omnipotent/blob/14aff01/hardware/lora-carrier/lora-carrier.kicad_sch), DIO2 drives `TXEN` directly. U2, a `74LVC1G04`, inverts that signal for `RXEN`. The design requires firmware DIO2 RF-switch control; DIO1 is the separate host-facing signal.
+
+RF stays on the carrier. The ANT castellation is intentionally unused; the module variant, antenna and cable clearance remain release checks.
+
+## Assembly remains provisional
+
+Both carriers face component-side up above the mainboard, with their backs toward its front. The contact-registration pose rotates only the radio carrier by 180 degrees. This is not validated enclosure fit: the display overhangs the mainboard, and the radio overlaps the S31 in plan.
+
+The spring-reserve footprint is not an orderable spring component. Contact selection, retention, working stroke, hard stops and the populated clearance stack remain unresolved. [Mechanics](/docs/mechanics/) provides the companion assembly context.

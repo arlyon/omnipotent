@@ -1,0 +1,56 @@
+---
+title: "Mainboard"
+description: "The A2 mainboard connects the S31 module, protected power input, native SDMMC storage, and separate radio and display interfaces."
+---
+
+## A routed electrical study
+
+The A2 mainboard combines protected input, two converters, native four-bit microSD, and passive peripheral targets, without panel drive circuitry. The [hardware overview](https://github.com/arlyon/omnipotent/blob/14aff01/hardware/README.md) calls it a routed electrical study: the inverted S31 does not clear the host. Fabrication and powering are explicitly prohibited.
+
+## J1–J5 signal paths
+
+The [schematic](https://github.com/arlyon/omnipotent/blob/14aff01/hardware/mainboard/mainboard.kicad_sch) separates storage from peripheral SPI.
+
+| Connector | Electrical role |
+| --- | --- |
+| J1 | Underside sled targets: pin 1 `BAT_RAW`, 2 ground, 3 `SLED_SDA`, 4 `SLED_SCL`. |
+| J2 | Top radio targets, mating with radio-carrier J1. |
+| J3 | Top display targets, mating with display-carrier J2. |
+| J4 | Native four-bit SDMMC microSD socket. |
+| J5 | Provisional mate for the S31 module’s J2, not the mainboard radio port. |
+
+J2 and J3 share pins 1–5: `3V3_SYS`, ground, SCK, MOSI, and MISO. Pins 6–8 carry role-specific CS, reset, and busy; pin 10 is ground. Pin 9 differs electrically: radio DIO1 is an input to the host, while display DC is an output. Separate mechanical keying remains a requirement. The write-only display carrier leaves MISO unconnected; no panel bias rails cross this interface. See [Peripherals](/docs/peripherals/) for the carrier boundary.
+
+## J4 pin mapping
+
+| J4 pin | Net | J5 pin |
+| --- | --- | --- |
+| 1 | `SD_DAT2` | 33 |
+| 2 | `SD_DAT3` | 35 |
+| 3 | `SD_CMD` | 39 |
+| 4 | `3V3_SYS` | — |
+| 5 | `SD_CLK` | 37 |
+| 6 | `GND` | — |
+| 7 | `SD_DAT0` | 29 |
+| 8 | `SD_DAT1` | 31 |
+| SH | `GND` | — |
+
+For example, the DAT0 path is J4.7 → `SD_DAT0` → J5.29, rather than peripheral MISO. R10–R14 pull CMD and DAT0–3 high.
+
+## Voltage paths and test points
+
+The documented input path is J1.1 → TPS259470L eFuse → R29 measurement link → TPS63802 U2, nominally 4.93 V → Schottky D1 → `5V_SYS`. That rail feeds J5.2/4 and U3; U3 supplies `3V3_SYS`, nominally 3.31 V. J5.1 remains isolated.
+
+| Test point | Net |
+| --- | --- |
+| TP1 | `BAT_RAW` |
+| TP2 | `VIN_LINK` |
+| TP3 | `5V_SYS` |
+| TP4 | `3V3_SYS` |
+| TP5 | `GND` |
+
+## Unresolved constraints
+
+The 3.0–5.25 V source target is not a guaranteed operating range. Neither charging nor cell protection is provided. D1 is not a zero-leakage disconnect, and module USB can feed the peripheral converter through J5. Source sharing remains unqualified; the roughly 2 A input limit does not protect J5’s 300 mA-per-contact limit. [Power](/docs/power/) covers this boundary.
+
+Fit, GPIO routing, reset and USB access, power transients, and SD clock integrity remain release holds. ERC and DRC do not establish mechanical fit or signal integrity.

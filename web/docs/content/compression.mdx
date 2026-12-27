@@ -1,0 +1,44 @@
+---
+title: "Zstd compression"
+description: "OMNIBIN search collections store independently readable article frames backed by a validated shared Zstd dictionary."
+---
+
+## One article, one frame
+
+An OMNIBIN search collection stores each article in an independent Zstd frame. Reading one article does not require decompressing its neighbours. The packer's [codec](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-pack/src/hybrid.rs) uses a trained dictionary, compression level `15`, and frame checksums. Its dictionary must have a nonzero Zstd dictionary ID.
+
+The final [collection writer](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-pack/src/output/direct.rs) records the dictionary's length and SHA-256 digest in the header and appends the dictionary after the passage spans. This describes the search-collection layout, not a blanket compression rule for every resource payload. See [OMNIBIN](/docs/omnibin/) for the container context.
+
+## Locate the selected frame
+
+The [v1 layout](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-format/src/v1.rs) places a frame-boundary table after the search prefix and document groups. For `N` articles, the table contains `N + 1` little-endian `u64` boundaries. These stored boundaries are relative to the frame region; `Layout::frame` converts the selected pair into absolute file offsets.
+
+`Decoder::article` rejects an out-of-range `DocumentId` before reading its boundary pair. It reads exactly `16` boundary bytes, validates the selected range, then reads that frame. Boundary validation requires a nonempty range inside the frame region; the first article starts at its beginning and the last ends at its end.
+
+## Open, validate, decompress
+
+The [decoder](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-decoder/src/lib.rs) takes an exclusively borrowed arena and a callback that fills each destination from an absolute bundle offset. Opening parses the layout, reads the dictionary, checks its SHA-256 digest, and initializes static Zstd contexts with the dictionary resident in the arena.
+
+For a nonempty collection, these Rust statements read its first article. Here `read` is that storage callback; `arena` and `length` describe caller-owned workspace and bundle length:
+
+```rust
+let mut decoder = omnipotent_decoder::Decoder::open(
+    &mut arena, length, &mut read,
+)?;
+let bytes = decoder.article(
+    omnipotent_format::DocumentId(0), &mut read,
+)?;
+```
+
+Before returning `bytes`, the decoder requires a checksum-bearing frame, a matching dictionary ID, exactly one frame without trailing data, and a known nonzero content size. Decompression must produce that exact size, and `Record::parse` must accept the result. The returned slice borrows decoder storage, preventing another read from overwriting it while borrowed.
+
+## Limits and damaged input
+
+| Constraint | Decoder behaviour |
+| --- | --- |
+| Dictionary | Format permits `1` byte through `1 MiB`; dictionary initialization must also succeed. |
+| Decoded article | At most `16 MiB`, additionally bounded by available output scratch. |
+| Workspace | Arena holds contexts, dictionary, compressed input and output together. |
+| Corruption | Distinct errors cover storage, format, dictionary, frame, size and decompression failures. |
+
+The [decoder tests](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-decoder/tests/frames.rs) exercise checksum corruption, malformed boundaries, dictionary damage and insufficient workspace. They also demonstrate successful reads after an oversized article or a repaired damaged frame. These checks complement the broader [verification](/docs/verification/) material.

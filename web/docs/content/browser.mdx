@@ -1,0 +1,28 @@
+---
+title: WASM web build
+description: Run the Rust library backend in a browser worker alongside the search application.
+---
+
+## What this build adds
+
+The [search application](/docs/web/) uses `q4.wasm` to encode a question. This build adds **`device.wasm`**, which executes the library request, reads storage and ranks passages. These modules have separate entrypoints and different jobs.
+
+From `web/library`, `npm run build:workbench` builds the inference kernel, compiles [the Rust host](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-browser/src/lib.rs) and bundles [the browser shell](https://github.com/arlyon/omnipotent/blob/14aff01/web/workbench/main.js). For a client connecting to an existing host, use `npm run build` instead.
+
+## Client transport
+
+The browser host runs Rust locally. It does not connect to physical hardware. [DevicePanel.svelte](https://github.com/arlyon/omnipotent/blob/14aff01/web/workbench/DevicePanel.svelte) dynamically loads the library’s Svelte application and injects the selected volume’s request function through [embed](https://github.com/arlyon/omnipotent/blob/14aff01/web/shared/device.ts). Standalone library requests default to browser fetch; embedded requests use this injected transport.
+
+For example, an embedded `GET /library` becomes HTTP/1.1 bytes containing `Host: localhost`, JSON content type and content length. [device.mjs](https://github.com/arlyon/omnipotent/blob/14aff01/web/workbench/device.mjs) accepts only same-origin GET and POST requests, rejects frames exceeding 4,096 bytes with status 413, and transfers the byte buffer to the worker with a request ID and storage slot. It reconstructs a browser Response from the returned headers and body, explicitly decompressing gzip responses. This is an in-memory HTTP exchange, not a network request to `omnipotent.local`.
+
+## Worker and Rust execution
+
+The [worker](https://github.com/arlyon/omnipotent/blob/14aff01/web/workbench/device.worker.mjs) serializes commands, copies input into WASM memory and invokes the exported request function. The [Rust host](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-browser/src/lib.rs) runs the shared library App through nanofish’s HTTP stream handler. Installer jobs yield back to the worker event loop; registry reads resume them asynchronously.
+
+Search, maps and article reads span both volumes, with internal storage winning duplicate collection IDs. Settings and mutations target the selected volume. Unlike physical-device firmware, this host reports Wi-Fi and battery status as unsupported.
+
+## Boot and persistence
+
+Boot fetches `device.wasm`, instantiates its browser imports and mounts slot zero as the 3 GiB `omnipotent.flash` image. Rust opens the device and seeds its catalog from bundled `central.json` before readiness is reported.
+
+Standalone storage uses Origin Private File System synchronous access handles, requiring HTTPS or localhost. Durable writes flush staged payloads before checkpoint metadata. Removable media use separate named images in slot one. Embedded documents instead use sparse, document-owned memory snapshots: they survive worker restarts within that document but cannot access standalone persistent images.

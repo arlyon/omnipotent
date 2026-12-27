@@ -14,11 +14,18 @@ html{--nav-height:72px;--line:color-mix(in oklab,var(--ink) 18%,var(--paper));sc
 .product-nav nav a:hover{text-decoration:underline;text-underline-offset:4px}
 .product-nav :is(button,a):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .samples{display:flex;align-items:center;touch-action:pan-y;user-select:none;min-height:44px}
-.samples button{border:0;background:none;width:42px;height:44px;display:grid;place-items:center;cursor:pointer;padding:0;touch-action:pan-y;border-radius:8px}
-.samples button:before{content:'';width:29px;height:21px;border-radius:5px;background:linear-gradient(115deg,var(--a) 60%,var(--b) 61%);box-shadow:inset 0 0 0 1px #20212526,inset 0 2px 1px #ffffff40,inset 0 -2px 1px #15151624}
+.samples button,.finish-toggle:not([hidden]){border:0;background:none;width:42px;height:44px;display:grid;place-items:center;cursor:pointer;padding:0;touch-action:pan-y;border-radius:8px}
+.samples button:before,.finish-toggle:before{content:'';width:29px;height:21px;border-radius:5px;background:linear-gradient(115deg,var(--a) 60%,var(--b) 61%);box-shadow:inset 0 0 0 1px #20212526,inset 0 2px 1px #ffffff40,inset 0 -2px 1px #15151624}
 .samples [aria-pressed=true]:before{outline:1.5px solid var(--ink);outline-offset:3px}
 .samples output{font-size:13px;width:75px;margin-left:9px}
 @media(max-width:850px){.samples output{display:none}.samples button{width:37px}.product-nav{padding-inline:16px;font-size:14px}}
-@media(max-width:670px){html{--nav-height:94px}.product-nav{grid-template-columns:1fr auto;grid-template-rows:46px 46px}.samples{grid-area:2/1/3/3;justify-self:center}.samples button{width:44px}.product-nav nav{font-size:13px;gap:12px}.product-nav .brand{font-size:17px;gap:5px}}
+.samples[popover]:not(:popover-open){display:none}
+.samples[popover]{inset:var(--nav-height) 0 auto;margin:0 auto;padding:6px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 5px 14px color-mix(in oklab,var(--ink) 12%,transparent)}
+@media(max-width:670px){
+  html{--nav-height:54px}
+  .samples button,.product-nav .finish-toggle{width:44px}
+  .finish-toggle:after{content:'';width:5px;height:5px;border:solid var(--ink);border-width:0 1px 1px 0;transform:rotate(45deg);margin-top:-8px}
+  .product-nav nav{font-size:13px;gap:12px}.product-nav .brand{font-size:17px;gap:5px}
+}
 @media(max-width:360px){.product-nav{padding-inline:10px}.product-nav nav{gap:9px}}
 @media(prefers-reduced-transparency:reduce){.product-nav{background:var(--paper)}}

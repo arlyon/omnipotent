@@ -7,7 +7,9 @@ import { createEpaperSurface } from './epaper.mjs';
 import { epaperMaterial } from './epaper-material.mjs';
 import { collectionContent } from './collections.mjs';
 
-export async function createModel(host, { onReady, onFailure, onPose = () => {}, onViewChange = () => {}, maxZoom = 1 }) {
+export async function createModel(host, { onReady, onFailure, onPose = () => {}, onViewChange = () => {}, maxZoom = 1, screenCanvas }) {
+  // Paint the drawing before attempting WebGL so the fallback keeps its screen.
+  const display = createEpaperSurface({canvas:screenCanvas, state:screenCanvas ? 'ready' : 'blank'});
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
   renderer.setClearColor(0x000000, 0);
   renderer.domElement.setAttribute('aria-hidden', 'true');
@@ -23,7 +25,6 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
   const viewRight = new THREE.Vector3(1, 0, 0);
   const yawRotation = new THREE.Quaternion(), pitchRotation = new THREE.Quaternion();
   let viewYaw = 0, viewPitch = 0, drag = null;
-  const display = createEpaperSurface();
   const paper = epaperMaterial(display.canvas, renderer);
   let model, panel;
   let disposed = false, visible = true, frame = 0, currentSeated = 0, transition = null;
@@ -56,7 +57,7 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
       camera.top = halfHeight; camera.bottom = -halfHeight;
       camera.updateProjectionMatrix();
       separate(model, .43 * (1 - currentSeated));
-      const bottom = model.getObjectByName('screw1').position.y - .0062;
+      const bottom = model.getObjectByName('screw1').position.y - .005;
       model.position.y = -(.131 + bottom) / 2;
       const targetScale = latest.collecting && width >= 500 ? 0.84 : 1;
       modelScale = latest.reduced ? targetScale : THREE.MathUtils.lerp(modelScale, targetScale, 0.22);

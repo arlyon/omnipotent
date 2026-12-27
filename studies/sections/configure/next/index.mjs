@@ -1,23 +1,11 @@
 import { drawing, icon } from '../drawings.mjs';
+import { face as shell } from '../../device/plates.mjs';
 import { exchange, fitted } from './stack.mjs';
 import { layerOffsets } from '../../hardware/mechanics.mjs';
 
 import { bindModule, powerModules } from '../../../../js/module-tray.mjs';
 const illustration = src => `<img alt="" draggable="false" src="${src}">`;
-const shell = `<svg viewBox="0 0 100 152" aria-hidden="true" stroke="#252525" stroke-width=".55">
-  <defs><linearGradient id="gloss"><stop stop-opacity=".2"/><stop offset=".09" stop-color="white" stop-opacity=".37"/><stop offset=".2" stop-color="white" stop-opacity="0"/><stop offset=".82" stop-opacity="0"/><stop offset="1" stop-opacity=".3"/></linearGradient></defs>
-  <g transform="rotate(5 50 86)">
-    <g fill="var(--shell)"><path id="body" d="M10 141V55q0-13 13-13h54q13 0 13 13v86Z"/></g>
-    <path fill="var(--trim)" stroke="none" d="M65 42h12q13 0 13 13v80H40c-30-32 48-41 20-67q-9-14 5-26Z"/>
-    <path d="M10 135h80"/><rect x="20" y="8" width="9" height="34" rx="3" fill="#201f23"/><path fill="silver" d="M20 36h9v6h-9z"/>
-    <path fill="none" stroke-width="2" opacity=".4" stroke="white" d="M13 95V56q0-11 10-11h50"/>
-    <use href="#body" fill="url(#gloss)"/>
-    <rect x="26" y="57" width="54" height="30" rx="1.5" fill="#25242a"/><rect x="28" y="61" width="50" height="22" fill="#f1eee6"/>
-    <text x="31" y="68" font-family="monospace" stroke="none" font-size="4">OMNIPOTENT</text>
-    <path d="M31 71h44"/><text x="31" y="80" class="screen-size" font-family="monospace" stroke="none" font-size="7"/>
-    <path d="M16 55v68m37-8h23m-23 9h23" stroke="black" opacity=".22" stroke-width="5" stroke-linecap="round"/>
-    <path d="M17 55v68m36-10h23m-23 9h23" stroke="white" opacity=".45" stroke-width="2" stroke-linecap="round"/>
-  </g></svg>`;
+
 
 function markup(sizes) {
   return `<header><h2>Build your stack<span>.</span></h2>

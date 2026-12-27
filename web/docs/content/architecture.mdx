@@ -1,0 +1,67 @@
+---
+title: Software architecture
+description: The search application runs in the browser. A library host opens collections, ranks passages and returns articles.
+---
+
+import { RuntimeMap } from '../app/architecture';
+
+<RuntimeMap />
+
+## One application, three hosts
+
+The [search application](/docs/web/) owns the search box, reader, maps and local AI. It can talk to a physical [S31](/docs/s31/) or a [Linux library host](/docs/linux/) over the network. In both cases the library stays on the host.
+
+The [WASM web build](/docs/browser/) puts both sides in the browser. It mounts the same search application and runs the Rust backend in a separate worker. The browser now supplies the storage as well as the interface.
+
+**Two different WebAssembly files are involved.** `q4.wasm` helps the client encode questions, even when the library lives on a physical device. `device.wasm` runs the library backend. A client connected to a real device does not need that second file.
+
+[Explore entrypoints and their modules →](/docs/entrypoints/) · [Inspect package dependencies →](/docs/graph/)
+
+## Outside the search path
+
+The [collection packer](/docs/packer/) prepares article frames, embeddings and indexes ahead of time. A library host consumes its output rather than calling the packer on every query.
+
+The [ESP32-C6](/docs/c6/) and default S31 image serve an OPDS sample. The default Linux binary serves files. None of those file servers implements `POST /search`. For Linux search, the relevant executable is the `library_preview` example.
+
+## Follow a request
+
+The arrows below are messages between running components. In the WASM build the worker carries the same HTTP requests in memory.
+
+**Search**
+
+```text
+Search app → embedding worker : encode the question locally
+Search app → POST /search     : send 256 quantized coordinates
+Library    → index            : rank passages across collections
+Library    → search app       : return results and document identities
+```
+
+**Open an article**
+
+```text
+Reader → GET /resources/{collection}/{generation}/{id}
+Library → backend : find the exact mounted generation
+Decoder → ReadAt  : read the compressed frame
+Library → reader  : return the decoded article as JSON
+```
+
+**Install on writable flash**
+
+```text
+Search app → POST /library : request a download by publisher and ID
+Device → worker            : queue the transfer
+Worker → registry          : fetch release data into staging storage
+Device → catalogue         : publish after integrity checks succeed
+Search app → GET /library  : refresh the installed collection list
+```
+
+**Load an installed embedding model**
+
+```text
+Loader → GET /models : find a matching origin, revision and file set
+Loader → GET /models/{collection}/{generation}/{id} : read each file
+Loader → browser cache : retain validated files for reuse
+Worker → encoder : initialize inference on the client
+```
+
+See [model loading](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/model-loader.ts) for cache hits and alternative sources. The [module guide](/docs/modules/) maps each operation to the code that implements it.

@@ -118,7 +118,10 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Manufacturer" "Mill-Max" (at 0 0 0) (layer "F.Fab") (hide yes) (uuid "6ae8d12a-5672-4f78-a3fa-f25ad897a627"))
+		(property "MPN" "0906-0-15-20-76-14-11-0" (at 0 0 0) (layer "F.Fab") (hide yes) (uuid "95ea9c64-1e13-4459-982e-ab1e054c662d"))
+		(property "UnitsPerFootprint" "4" (at 0 0 0) (layer "F.Fab") (hide yes) (uuid "1131a1d8-7308-4e7f-af94-4cdff87a32e2"))
+		(property "Datasheet" "https://www.mill-max.com/products/pin/0906"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -429,7 +432,9 @@
 				(justify mirror)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Manufacturer" "Texas Instruments" (at 0 0 180) (layer "B.Fab") (hide yes) (uuid "806a7763-16ad-4090-a5cf-a17bc9230435"))
+		(property "MPN" "TLV75533PDBVR" (at 0 0 180) (layer "B.Fab") (hide yes) (uuid "512fe33c-2a2f-4da0-aa9a-b7aa2f122564"))
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tlv755p.pdf"
 			(at 0 0 180)
 			(layer "B.Fab")
 			(hide yes)
@@ -2205,7 +2210,9 @@
 				(justify mirror)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Manufacturer" "Texas Instruments" (at 0 0 180) (layer "B.Fab") (hide yes) (uuid "2f847b75-f650-4430-ac97-19112ef9edb2"))
+		(property "MPN" "TUSB320LAIRWBR" (at 0 0 180) (layer "B.Fab") (hide yes) (uuid "73cc1ebb-51bf-4968-96d3-3b7a1ebdfab9"))
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tusb320lai.pdf"
 			(at 0 0 180)
 			(layer "B.Fab")
 			(hide yes)
@@ -3034,7 +3041,9 @@
 				(justify mirror)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Manufacturer" "Texas Instruments" (at 0 0 180) (layer "B.Fab") (hide yes) (uuid "c40bc9a5-cadb-4de1-9076-0a9d5ea26d5c"))
+		(property "MPN" "SN74LVC1G02DBVR" (at 0 0 180) (layer "B.Fab") (hide yes) (uuid "3083e9d6-efbb-4061-ad4a-b402d894329a"))
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/sn74lvc1g02.pdf"
 			(at 0 0 180)
 			(layer "B.Fab")
 			(hide yes)
@@ -4842,7 +4851,8 @@
 				(justify mirror)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Manufacturer" "Texas Instruments" (at 0 0 180) (layer "B.Fab") (hide yes) (uuid "93da2f1b-0c51-4b1e-8931-ddc29db3f51d"))
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps25947.pdf"
 			(at 0 0 180)
 			(layer "B.Fab")
 			(hide yes)

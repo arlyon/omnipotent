@@ -1,0 +1,53 @@
+---
+title: Technical reference
+description: Inspect an appliance over HTTP, identify an article precisely and build a grouped OMNIBIN collection.
+---
+
+## Inspect the appliance
+
+Set `DEVICE` to the origin of a running library, including the scheme and port. Use a trusted network. The management interface is not intended for public exposure.
+
+```sh
+curl --fail-with-body "$DEVICE/preview"
+curl --fail-with-body "$DEVICE/library"
+curl --fail-with-body "$DEVICE/library/usage"
+```
+
+`/preview` describes available capabilities. `/library` reports the catalogue on a managed installation. `/library/usage` measures recognised collection sections and memory reserved for search. A collection can count towards storage even when no section breakdown is available.
+
+Use `GET /maps` for installed map coverage and `GET /models` for available model files. Neither endpoint tells you what a particular browser has cached.
+
+## Retrieve an article
+
+`POST /search` accepts a JSON object with an `embedding` array. Use the same model as the collection. The query must contain 256 signed integers in the range −127 to 127, with at least one nonzero value. See [AI and assistants](/docs/assistants/) for the equivalent MCP request.
+
+For each search hit, use its `bundle`, `generation` and `document` values in that order. For example, if the hit identifies document 7 in generation 3 of `guide`:
+
+```sh
+curl --fail-with-body "$DEVICE/resources/guide/3/7"
+```
+
+A document number is local to one generation. A generation identifies a publisher release, not an upstream revision. If the read returns 404, check the installed generation rather than changing the URL until something answers.
+
+## Build an article collection
+
+Every collection in the registry is an **OMNIBIN** object. Native formats such as PMTiles sit inside the container as resource payloads. A grouped article object stores compressed article frames alongside a search index and passage references. A worker database is intermediate data, not a mountable collection.
+
+From the repository root, start with a local Wikipedia Parquet range, the pinned embedding model in `model` and a trained Zstd dictionary of at most 1 MiB. Use new output paths.
+
+```sh
+cargo build --release --locked -p omnipotent-pack
+pack=target/release/omnipotent-pack
+"$pack" wikipedia --input range.parquet --model-dir model \
+  --truncate 256 --hybrid-dictionary wiki.dict \
+  --prepare-only --output range-worker
+"$pack" embed --output range-worker --model-dir model --device cpu
+"$pack" verify-worker --input range-worker
+"$pack" finalize --input range-worker --output range.bin
+```
+
+Only embedding is resumable. If verification fails, stop before finalisation. A completed `range.bin` is a local object, not a published release. Confirm source rights and attribution before redistribution.
+
+## Check firmware applicability
+
+These HTTP examples target the shared library application, not the sample OPDS server or a benchmark. ESP32-S31 and ESP32-C6 images are not interchangeable. Check the selected image and partition layout in [Power and storage](/docs/device/) before preparing a board.

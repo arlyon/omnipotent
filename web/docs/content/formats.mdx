@@ -1,0 +1,32 @@
+---
+title: File types
+description: Check which files you can serve unchanged, which need conversion and which the browser can interpret.
+---
+
+## Storage and reading are different
+
+A PDF can be served byte for byte without the appliance ever extracting its text. An article imported from Wikipedia takes the opposite path: the packer converts the source into records and builds a search index. The original Parquet shard isn’t what the reader downloads.
+
+Every collection listed in a signed registry is an [OMNIBIN object](/docs/omnibin/). That rule does not turn every file inside the object into a searchable article.
+
+## Capability matrix
+
+| File type | Input and storage | What the reader can do |
+| --- | --- | --- |
+| EPUB | The sample OPDS catalogue offers a book; the Linux file server can deliver EPUB bytes. | Download and open in an EPUB reader. No book-text index is built. |
+| PDF | The Linux file server delivers the original file. | Use the browser or a PDF reader. The appliance doesn’t extract or index PDF text. |
+| PMTiles v3 | The packer wraps the archive as a native map resource. | The [map viewer](/docs/maps/) displays supported vector tiles and matching Terrarium elevation data. |
+| Parquet | The Wikipedia importer reads Structured Wikipedia columns. | Read and search the resulting article collection, not the raw shard. |
+| JSONL | The MediaWiki importer consumes one article record per line. | Read the resulting records and search their indexed passages. Arbitrary JSON objects are not articles. |
+| ONNX | Model collections preserve original files, including separate weight data. | The browser search runtime uses a specific compatible export, not arbitrary ONNX graphs. |
+| GGUF | Selected model files remain native resources. | Supported LFM2.5 variants run in the browser for [summaries and chat](/docs/assistants/). |
+| Safetensors | The host embedding loader opens the pinned model weights. | Used when preparing an index, not as a browser document. |
+| CSV | The host geography tool can consume document IDs and coordinates. | Produces a spatial index for geographic queries, not a general spreadsheet reader. |
+
+## Choose an import path
+
+For a map, preserve the original archive. The [registry staging code](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-pack/src/registry.rs) adds its resource directory and checks the archive before publication. [Map internals](/docs/geography/) traces a request down to a single tile.
+
+For text search, use a [supported article importer](/docs/reference/#build-an-article-collection). The [Parquet reader](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-wikipedia/src/lib.rs) expects a particular schema. Renaming a file to `.parquet` or `.jsonl` cannot supply the article identity, provenance or content structure it needs.
+
+For models, distinguish **packaging** from **inference**. The [model packager](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-pack/src/huggingface.rs) can preserve a file the current browser runtime cannot execute. Check **Settings → Models** for compatibility before allocating storage.

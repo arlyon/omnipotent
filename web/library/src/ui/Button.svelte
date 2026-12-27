@@ -14,9 +14,9 @@
     background: var(--paper); border: 1px solid var(--line); border-radius: .55rem; padding: .42rem .8rem;
   }
   button:disabled { opacity: .64; cursor: default; }
-  button:hover:not(:disabled) { background: oklch(94% .014 250); }
+  button:hover:not(:disabled) { background: var(--hover); }
   button.primary { background: var(--accent); color: var(--paper); border-color: var(--accent); }
-  button.primary:hover:not(:disabled) { background: oklch(43% .16 31); }
+  button.primary:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 78%, var(--ink)); }
   @media (prefers-reduced-motion: no-preference) {
     button { transition: background-color .2s, transform .15s; }
     button:active:not(:disabled) { transform: scale(.96); }

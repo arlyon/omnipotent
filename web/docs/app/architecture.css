@@ -1,0 +1,126 @@
+.runtime-map,
+.entry-map {
+  margin: 26px 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #f3f0e9;
+  padding: 18px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.runtime-map {
+  text-align: center;
+}
+.runtime-map a {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 17px 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  background: #fffdf9;
+  text-decoration: none;
+}
+.runtime-map .runtime-client {
+  border-color: #cf9188;
+  background: #fff8f4;
+}
+.runtime-map strong {
+  font-size: 18px;
+  letter-spacing: -0.03em;
+  margin: 3px 0;
+}
+.runtime-client strong,
+.runtime-map a:hover strong {
+  color: var(--red);
+}
+.runtime-map a:hover {
+  border-color: var(--red);
+  text-decoration: none;
+}
+.runtime-map small {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 650;
+  color: var(--muted);
+}
+.runtime-wire {
+  padding: 13px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.runtime-hosts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+}
+.entry-map [role="group"] {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.entry-map button {
+  border-radius: 7px;
+  background: #fffdf9;
+  border: 1px solid var(--line);
+  padding: 10px 4px;
+  cursor: pointer;
+  font-weight: 575;
+}
+.entry-map button:hover {
+  border-color: var(--red);
+}
+.entry-map button[aria-pressed="true"] {
+  background: var(--red);
+  color: white;
+}
+.entry-map section {
+  background: #fffdf9;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  margin-top: 14px;
+  padding: 18px;
+}
+.entry-map section strong {
+  font-size: 18px;
+}
+.entry-map section div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 16px;
+}
+.entry-map section div a:first-child {
+  font-weight: 625;
+  color: var(--ink);
+}
+.entry-map p {
+  margin: 4px 0;
+  grid-column: 1 / -1;
+  line-height: 1.55;
+}
+@media (max-width: 640px) {
+  .entry-map,
+  .runtime-map {
+    padding: 10px;
+  }
+  .entry-map [role="group"] {
+    grid-template-columns: 1fr 1fr;
+  }
+  .runtime-hosts {
+    grid-template-columns: 1fr;
+  }
+  .runtime-map a {
+    padding: 10px;
+  }
+  .runtime-map strong {
+    font-size: 16px;
+  }
+  .entry-map section {
+    padding: 12px;
+  }
+}

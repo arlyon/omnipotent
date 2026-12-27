@@ -1,0 +1,33 @@
+---
+title: Device storage
+description: Read the S31 flash layout, check usable space and distinguish persistent storage from search memory.
+---
+
+## Where a collection lives
+
+The writable S31 library stores collections in onboard NOR flash. The prototype mainboard includes a [four-bit microSD interface](/docs/mainboard/#j4-pin-mapping), but the current flash library does not mount an SD card. Inserting a card will not increase the storage shown in Settings.
+
+The board’s flash also holds the bootloader, partition table, firmware and device configuration. The library can allocate space only within its own partition.
+
+## Read the partition table
+
+| S31 layout | Library starts at | Library partition |
+| --- | --- | --- |
+| [HTTP development build](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/library.csv) | `0x100000` | 15 MiB |
+| [HTTPS development build](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/https.csv) | `0x200000` | 30 MiB |
+
+The HTTPS layout reserves the first 2 MiB for firmware and system data. Its 30 MiB library partition includes 32 KiB of metadata. Capacity depends on the actual flash chip and image. These figures are not a guarantee that an arbitrary firmware build or collection will fit.
+
+The two layouts begin at different addresses. **Do not switch partition tables to gain space.** Moving the start of an existing volume can overwrite its metadata and data. Back up the source objects before any migration.
+
+## Understand the storage display
+
+Open **Settings → Storage → Storage breakdown**. An article collection includes compressed records, search data and the directory that connects them. You can inspect these sections without decompressing the articles. A map may have only a total size because it uses a different [OMNIBIN layout](/docs/omnibin/).
+
+**Search memory** is working space for the vector engine, routing cache and article decoder. It is not a partition. Deleting a collection frees storage but does not turn that storage into RAM.
+
+## Allow room for updates
+
+An update keeps the active generation while the next one downloads. If a 12 MiB collection is replaced by a 13 MiB release, the device needs room for the new 13 MiB object, not just the 1 MiB difference. Flash allocation may also require a contiguous region. Check for incomplete transfers before removing a working collection.
+
+[Browser-saved articles](/docs/reading/) and cached models live on your phone or computer. Clearing them will not free flash on the board.

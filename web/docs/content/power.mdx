@@ -1,0 +1,42 @@
+---
+title: "Power system"
+description: "The A0 USB-C base gates advertised source power into the A2 host’s protected conversion chain, with electrical and cell-safety qualification still outstanding."
+---
+
+## Two boards, separate responsibilities
+
+Omnipotent’s A0 direct power base and A2 mainboard are routed electrical studies, not qualified hardware. The base supplies switched USB VBUS without a battery; the host protects and converts its input. Neither provides charging or cell protection. The [hardware overview](https://github.com/arlyon/omnipotent/blob/14aff01/hardware/README.md) explicitly prohibits fabrication or powering at this stage. See [Hardware](/docs/hardware/) for the surrounding assembly.
+
+The [base README](https://github.com/arlyon/omnipotent/blob/14aff01/hardware/power-base/README.md) still describes the earlier A1 host’s isolated input. That limitation is revision-specific: the A2 overview documents an input circuit, but calls it untested. Routing is not evidence of successful operation.
+
+## A0: permission before output
+
+USB-C J1 accepts 5 V only, without PD or USB data. A TLV75533 supplies the control circuit upstream of the output protection. The TUSB320LAI detects Type-C current advertisement; a NOR gate permits output only when both status outputs are low.
+
+| OUT1/OUT2 | Detected state | Output permission |
+| --- | --- | --- |
+| HH | Unattached | No |
+| HL | Default current | No |
+| LH | 1.5 A | No |
+| LL | 3 A | Yes |
+
+For example, a 1.5 A advertisement leaves output disabled even though the amber logic-power indicator can illuminate. Green indicates pogo-output voltage, not qualified voltage.
+
+The TPS259470L eFuse provides reverse blocking, current limiting and latch-off. Its nominal rising overvoltage cutoff is 5.376 V; the documented tolerance calculation spans 5.288–5.491 V. The 1.65 kΩ current-setting resistor corresponds to 1.8–2.2 A under TI’s test conditions, not a continuous-load rating. Output remains switched VBUS, subject to cable, switch, trace and contact losses.
+
+## A2: protection, conversion and distribution
+
+Base J2.1 carries `DOCK_5V` to host J1.1 `BAT_RAW`; J2.2 supplies ground. The reserved SDA/SCL contacts are unconnected on A0. The A2 supply chain is:
+
+```text
+BAT_RAW → TPS259470L → R29 → TPS63802 U2 (~4.93 V)
+        → D1 → 5V_SYS → J5.2/4 and U3 → 3V3_SYS (~3.31 V)
+```
+
+The host source target is 3.0–5.25 V, not a guaranteed operating range. Nominal UVLO rise/fall is approximately 2.84/2.58 V; the eFuse requires at least 2.7 V. Nominal OVLO rise is approximately 5.38 V against the converter’s 5.5 V operating ceiling. Threshold tolerances, sag and transients remain unresolved.
+
+D1 is a Schottky, not a zero-leakage disconnect. Module USB can feed the peripheral converter; simultaneous sources remain unqualified. The roughly 2 A input limit does not protect J5’s 300 mA-per-contact limit.
+
+## Qualification is not cell safety
+
+The base’s 2.55 mm nominal clearance is a STEP-model result, not a measured assembly allowance. Its first workload target is 4 W at the host input, not demonstrated output capability. Electrical testing, thermal checks and source coordination remain release holds. No seat sensor is present. Cells and charging-stack control are outside this design; consult [Verification](/docs/verification/) for the distinction between checks and qualification.

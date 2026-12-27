@@ -1,0 +1,44 @@
+---
+title: "SIMD on the S31"
+description: "The S31 firmware uses core-local PIE kernels for signed dot products and lookup scoring while keeping the writable library server scalar."
+---
+
+## PIE belongs to a core
+
+The S31 firmware treats Espressif’s PIE instructions as an explicitly owned resource, not a processor-wide acceleration switch. In the [SIMD example](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/examples/simd.rs), the main routine starts core 1; the worker asserts its core identity and initializes PIE state before executing kernels. Core 0 has no PIE.
+
+The example emits instruction words through inline assembly because its source notes that LLVM does not expose the PIE mnemonics. Its kernels own vector registers and the accumulator on the dedicated core. This ownership matters as much as the arithmetic.
+
+## Signed products, two accumulation paths
+
+The standalone example compares signed `i8` and `i16` dot products against a scalar sum of pairwise products. Aligned blocks feed vector loads, signed multiply-accumulate instructions update XACC, and the kernel extracts the result. It also checks vector addition and a register-only MAC control; that control repeats one loaded pair rather than scanning fresh input.
+
+The catalog’s [lookup preparation](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/examples/search/lut.rs) uses a different arrangement: QACC computes independent dot products against transposed centroid tiles. Preparation finds the result range and scales the values into a signed-byte lookup table.
+
+## Lookup scoring is not another vector dot
+
+The [gather implementation](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/examples/search/gather.rs) expands signed-byte lookup entries into words. It combines each code byte with its table number, gathers indexed words, and uses a byte mask with signed MAC instructions to sum their low bytes.
+
+Conceptually, each code selects one contribution from each table:
+
+```text
+score = sum of lut[table][code[table]] across tables
+```
+
+Unaligned code rows are copied into an aligned temporary; they do not switch the shard to scalar scoring. The catalog keeps gather scoring for core 1’s local pages, whether shared, borrowed or owned. Optional delegation sends work to scalar core 0, trading queueing and copying for parallel work.
+
+## The writable server is deliberately scalar
+
+| Firmware path | Execution constraint |
+| --- | --- |
+| Standalone SIMD example | Dedicated core 1 owns PIE state. |
+| Catalog search | Core 1 uses PIE gather; delegated work is scalar. |
+| Writable library server | Core 0 runs search while core 1 remains stopped. |
+
+The last row is explicit in [library.rs](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/src/library.rs): high-bank flash access requires the PIE-capable core to stay stopped. Kernel timings therefore do not describe writable-server throughput.
+
+## Reproduction and limits
+
+Use the source’s scalar equality assertions and `PIE correctness PASS` marker to distinguish checked arithmetic from timing output. The example warms kernels and reports repeated cycle measurements; these are not storage bandwidth or full-query latency.
+
+The [firmware README](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/README.md) records build prerequisites and fixture-specific reproduction paths. Live Wi-Fi search retains gather but disables exclusive cache preloading. Keep that workload distinction visible when comparing results. See [firmware](/docs/firmware/) for integration context and [verification](/docs/verification/) for validation context.
