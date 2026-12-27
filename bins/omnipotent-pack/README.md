@@ -94,6 +94,24 @@ Example `watch.json` (substitute the publisher printed by your local stage):
 
 The first command only discovers updates and caches signed indexes/ETags. `--apply` streams selected objects, resumes `.part` files via exact HTTP 206 ranges, re-reads and verifies stored bytes, then activates the new digest in the alternate checksummed slot. Use a range-capable static server for resume. The host accepts HTTPS or loopback HTTP. Mirror selection uses the highest advertised generation for the same key and collection ID. Optional `pinned` selects only that generation when advertised; automatic downgrade is refused. Removal from a feed never deletes local data. The cache and active slots require trusted local storage.
 
+### Offline redistribution (host CLI)
+
+`registry stage` also creates `inventory.json` containing independently signed publisher statements. Publish this alongside the existing index, after the objects. The distributor signature attests availability, not trust in a publisher. For a replica, use the `nodes` source list in `watch.json`; the publisher key in each subscription must still come from a trusted channel. On the original publisher the distributor and publisher keys match. An intermediate node signs its inventory with a separate configured key.
+
+```json
+{
+  "nodes": [{"url":"http://127.0.0.1:8080","distributor":"<node-public-key-hex>"}],
+  "subscriptions": [{"publisher":"<original-publisher-key-hex>","id":"wikibooks-en"}]
+}
+```
+
+```sh
+"$pack" registry sync --config watch.json --store ./device --apply
+"$pack" registry mirror --store ./device --root ./replica --key "$NODE_KEY"
+```
+
+Use a dedicated public directory separate from the private store, with the node's PKCS#8 key outside both. Serve `inventory.json` and `objects/sha256/` over HTTPS or loopback HTTP. Mirror export is offline: it checks active slots, retained publisher proofs, lengths and digests. Only objects with portable proofs can be advertised. An `indexes`-only sync does not obtain these proofs; sync via `nodes` to retain them without downloading identical installed bytes again. Unchanged inventories keep their sequence. Old immutable objects are retained. The bounded inventory accepts at most 32 statements and 16 KiB of JSON, whichever is reached first.
+
 The S31 `sync` feature reads `OMNIPOTENT_SYNC_CONFIG` at compile time (the JSON itself, not a path). Use one to three private LAN `http://IPv4:port` mirrors with signed roots up to 4096 bytes and Content-Length, and at most 32 subscriptions. `cargo build --locked --release --features sync` from `firmware/esp32s31` uses existing Wi-Fi configuration. The task checks every 15 minutes, caches ETags in RAM and reports new advertisements over serial. It does not automatically write flash or an SD card. The shared `omnipotent-sync` transaction accepts a fresh connected `Lan` socket and a board-specific `Store`; the production S31 writable store and direct cloud TLS transport are not wired yet. `cargo test --locked -p omnipotent-sync -p omnipotent-pack --test firmware --test registry` exercises embedded transport, interruption, signatures, generations and pointer recovery without a board.
 
 ## Geo and native Protomaps

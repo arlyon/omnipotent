@@ -42,7 +42,16 @@ enum Action {
         #[arg(long)]
         terrarium: bool,
     },
-    /// Check trusted indexes. Downloads require explicit --apply.
+    /// Export verified active objects without fetching upstream data.
+    Mirror {
+        #[arg(long)]
+        store: PathBuf,
+        #[arg(long)]
+        root: PathBuf,
+        #[arg(long)]
+        key: PathBuf,
+    },
+    /// Check trusted indexes and inventories. Downloads require explicit --apply.
     Sync {
         #[arg(long)]
         config: PathBuf,
@@ -52,7 +61,9 @@ enum Action {
         apply: bool,
     },
 }
-use sync::{Config, Origin};
+use sync::Origin;
+
+mod inventory;
 
 pub mod desktop;
 
@@ -106,15 +117,19 @@ fn hash_copy(input: &mut impl Read, mut output: impl Write) -> Result<String> {
     }
     Ok(hex(hash.finish().as_ref()))
 }
+fn signing_key(root: &Path, key: &Path) -> Result<Ed25519KeyPair> {
+    ensure!(
+        !key.canonicalize()?.starts_with(root.canonicalize()?),
+        "signing key inside public root"
+    );
+    Ed25519KeyPair::from_pkcs8_maybe_unchecked(&fs::read(key)?)
+        .map_err(|_| anyhow::anyhow!("invalid Ed25519 PKCS#8"))
+}
+
 fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> Result<()> {
     ensure!(sync::valid_id(&id), "invalid collection id");
     let _guard = lock(root)?;
-    ensure!(
-        !key.canonicalize()?.starts_with(root.canonicalize()?),
-        "signing key inside registry"
-    );
-    let signing = Ed25519KeyPair::from_pkcs8_maybe_unchecked(&fs::read(key)?)
-        .map_err(|_| anyhow::anyhow!("invalid Ed25519 PKCS#8"))?;
+    let signing = signing_key(root, key)?;
     let pin: &Hash = signing.public_key().as_ref().try_into()?;
     let current = root.join("index.json");
     let mut index = if current.try_exists()? {
@@ -219,6 +234,7 @@ fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> 
         publish(temp, &object, false)?;
     }
     if unchanged {
+        inventory::stage_inventory(root, &signing, &index)?;
         println!("unchanged {id}");
         return Ok(());
     }
@@ -238,6 +254,8 @@ fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> 
     } else {
         atomic(&history, &signed, false)?;
     }
+    // A failed inventory validation must not advance the publisher index.
+    inventory::stage_inventory(root, &signing, &checked)?;
     atomic(&current, &signed, true)?;
     println!(
         "publisher={} sequence={} id={id} generation={generation} bytes={bytes}",
@@ -452,9 +470,10 @@ fn fetch_index(
     Ok(index)
 }
 fn sync_config(config: &Path, store: PathBuf, apply: bool) -> Result<()> {
-    let config: Config = serde_json::from_slice(&fs::read(config)?)?;
+    let config: inventory::Config = serde_json::from_slice(&fs::read(config)?)?;
     ensure!(
-        !config.indexes.is_empty() && !config.subscriptions.is_empty(),
+        (!config.indexes.is_empty() || !config.nodes.is_empty())
+            && !config.subscriptions.is_empty(),
         "empty watch list"
     );
     let _guard = lock(&store)?;
@@ -476,7 +495,6 @@ fn sync_config(config: &Path, store: PathBuf, apply: bool) -> Result<()> {
             }
             Err(e) => {
                 eprintln!("index unavailable: {e}");
-                failed = true;
             }
         }
     }
@@ -493,12 +511,46 @@ fn sync_config(config: &Path, store: PathBuf, apply: bool) -> Result<()> {
     )
     .model_tag();
     let mut buf = vec![0; 64 * 1024];
+    let nodes = inventory::poll_nodes(&config.nodes, &agent, &disk.0);
     for sub in config.subscriptions {
-        let Some((i, r)) = sub.select(&indexes)? else {
+        let selected = sub.select(&indexes)?;
+        let node = inventory::select(&sub, &indexes, &nodes)?;
+        let node = node.filter(|(_, _, statement)| {
+            selected.is_none_or(|(_, r)| r.generation <= statement.release.generation)
+        });
+        if let Some((i, proof, verified)) = node {
+            let r = &verified.release;
+            inventory::check_floor(&disk.0, &sub, r)?;
+            let pending = sync::needed(&mut disk, &sub, r, &model)?;
+            println!(
+                "{} generation={} bytes={} update={pending}",
+                r.id, r.generation, r.bytes
+            );
+            inventory::retain(&disk.0, &sub, &proof)?;
+            if pending && apply {
+                let mut remote = Http {
+                    agent: &agent,
+                    base: &config.nodes[i].url,
+                    body: None,
+                };
+                embassy_futures::block_on(sync::install_statement(
+                    &mut disk,
+                    &mut remote,
+                    &sub,
+                    &verified,
+                    &model,
+                    &mut buf,
+                ))?;
+                println!("activated {} {}", r.id, r.sha256);
+            }
+            continue;
+        }
+        let Some((i, r)) = selected else {
             eprintln!("{} not advertised", sub.id);
             failed = true;
             continue;
         };
+        inventory::check_floor(&disk.0, &sub, r)?;
         let pending = sync::needed(&mut disk, &sub, r, &model)?;
         println!(
             "{} generation={} bytes={} update={pending}",
@@ -522,12 +574,13 @@ fn sync_config(config: &Path, store: PathBuf, apply: bool) -> Result<()> {
         }
     }
     if failed {
-        bail!("one or more indexes or subscriptions unavailable");
+        bail!("one or more subscriptions unavailable");
     }
     Ok(())
 }
 pub fn run(options: Options) -> Result<()> {
     match options.action {
+        Action::Mirror { store, root, key } => inventory::mirror(&store, &root, &key),
         Action::Stage {
             root,
             key,
