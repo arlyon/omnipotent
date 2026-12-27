@@ -23,6 +23,14 @@ async function exercise(browser, mobile) {
   const installed = app.locator('#collections .entry').filter({hasText:'Bicycle gears'}).locator('button.plain[aria-expanded]');
   await app.locator('#sources .row').filter({hasText:'local.invalid'}).getByText('Signature verified').waitFor();
   assert.equal(await device.locator('.media-choice').count(),0);
+  const background = locator => locator.evaluate(e => getComputedStyle(e).backgroundColor);
+  const toolbar = device.locator('.device-tools');
+  const paper = await background(device.locator('#device-scroll'));
+  assert.equal(await background(device.locator('.address')), paper);
+  assert.equal(await toolbar.evaluate(e => getComputedStyle(e).colorScheme === 'dark'), mobile);
+  assert.equal(await background(app.locator('header nav a[aria-current]').first()),
+    await background(app.locator('.directory nav a[aria-current]').first()));
+  await app.locator('#chat-toggle svg').waitFor();
   assert.doesNotMatch(await device.locator('.device-panel').innerText(),/Check Sources for verification|Search and maps use both volumes/);
   if (mobile) await browse.tap(); else await browse.press('Enter');
   const entry = app.locator('#collections .entry').filter({hasText:'Bicycle gears'});
@@ -34,6 +42,23 @@ async function exercise(browser, mobile) {
   await app.locator('#preferences [aria-checked=true][aria-label="Offline only"]').waitFor();
   await app.locator('header a[href="/"]').last().click();
   await app.locator('#query').waitFor();
+  if (!mobile) {
+    const search = app.locator('.search-form button.primary');
+    await app.locator('#query').fill('bicycle');
+    await search.hover();
+    await search.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished)));
+    const initialHover = await background(search);
+    const initialField = await background(app.locator('.search-form'));
+    const initialBar = await background(toolbar);
+    const finish = name => device.locator(`[data-colour=${name}]`).evaluate(e => e.click());
+    await finish('Carbon');
+    await search.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished)));
+    assert.notEqual(await background(search), initialHover);
+    assert.notEqual(await background(app.locator('.search-form')), initialField);
+    assert.notEqual(await background(toolbar), initialBar);
+    await finish('Original');
+    assert.equal(await background(toolbar), initialBar);
+  }
   await device.getByRole('button',{name:'Back',exact:true}).click();
   await installed.waitFor();
   await power.click();

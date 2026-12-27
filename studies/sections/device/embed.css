@@ -6,12 +6,12 @@ html[data-embed] {scrollbar-gutter:auto;scroll-behavior:auto;overflow:hidden}
 #workbench .device-tools [aria-pressed], html:not([data-embed=c]) #workbench .stage {display:none}
 #workbench main {height:100dvh;min-height:0;grid-template:100% / 100%}
 #workbench .device-panel {border:0}
-#workbench .device-tools {background:#f1f0eb;padding:.3rem .65rem}
-#workbench .address {background:#fff;border:1px solid #dad9d3;border-radius:.45rem;justify-content:center}
+#workbench .device-tools {background:var(--surface);padding:.3rem .65rem}
+#workbench .address {background:var(--paper);border:1px solid var(--rule);border-radius:.45rem;justify-content:center}
 #workbench .media-choice {padding:.6rem 1rem}
 #workbench .media-choice small {font-size:.78rem}
-#workbench .media-choice select {background:white;min-width:0}
-#workbench #device-scroll {background:#f8fbfc;scrollbar-width:thin}
+#workbench .media-choice select {background:var(--paper);min-width:0}
+#workbench #device-scroll {scrollbar-width:thin}
 #workbench #app {padding-inline:clamp(14px,3vw,32px)}
 #workbench #app > header {padding-block:1rem;flex-wrap:wrap;gap:.6rem}
 #workbench #app .directory {margin-top:1rem;gap:2.25rem}
@@ -20,11 +20,11 @@ html[data-embed] {scrollbar-gutter:auto;scroll-behavior:auto;overflow:hidden}
 #workbench #app .directory nav {margin-block:.6rem}
 #workbench #app .directory .list {min-width:0}
 #workbench .device-tools button {width:2.4rem}
+#workbench .device-tools button:hover:not(:disabled) {background:var(--paper)}
 #workbench #app .directory a {scroll-margin:.4rem}
-#workbench :focus-visible {outline:2px solid #a62b1c;outline-offset:2px}
+#workbench :focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 #workbench #scene:focus-visible {outline-offset:-3px}
 #workbench [data-locate] {outline:2px dashed #ae2b11;outline-offset:3px}
-html[data-embed=b] #workbench .device-tools {background:#faf9f6}
 html[data-embed=c] #workbench main {grid-template-columns:46% 54%}
 html[data-embed=c] #workbench .stage {background:radial-gradient(ellipse at 48% 45%,#fff7,transparent 70%),color-mix(in oklab,var(--shell) 17%,#e9e7e0)}
 #workbench .stage .zoom {top:1rem;right:1rem;gap:1px}

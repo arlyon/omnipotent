@@ -263,7 +263,7 @@
     {:else}
       <a href="/collections" onclick={navigate} aria-current={page === 'library' ? 'page' : undefined}>Collections</a>
     {/if}
-    {#if secure && !connection.unavailable}<Button id="chat-toggle" aria-expanded={open} aria-controls={Chat ? 'chat-panel' : undefined} onclick={toggleChat}><span aria-hidden="true">✦</span> Chat</Button>{/if}
+    {#if secure && !connection.unavailable}<Button id="chat-toggle" aria-expanded={open} aria-controls={Chat ? 'chat-panel' : undefined} onclick={toggleChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-linejoin="round" d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z"/></svg> Chat</Button>{/if}
   </nav>
 </header>
 
@@ -349,7 +349,13 @@
   :global(*) { box-sizing: border-box; }
   @font-face { font-family: Allo; src: url('/fonts/Allo-Regular.woff2'); font-display: swap; }
   @font-face { font-family: Allo; src: url('/fonts/Allo-SemiBold.woff2'); font-weight: 600; font-display: swap; }
-  :global(body:has(> #app)), :global(#device-scroll) { --paper: oklch(98.5% .004 235); --ink: oklch(23% .009 40); --muted: oklch(46% .014 40); --line: oklch(87% .01 60); --accent: oklch(50% .19 31); margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.56 Allo, system-ui, sans-serif; }
+  :global(body:has(> #app)) { --paper: oklch(98.5% .004 235); --ink: oklch(23% .009 40); --muted: oklch(46% .014 40); --accent: oklch(50% .19 31); }
+  :global(body:has(> #app)), :global(#device-scroll) {
+    --line: color-mix(in oklab, var(--ink) 19%, var(--paper));
+    --field: color-mix(in oklab, var(--paper) 92%, white);
+    --hover: color-mix(in oklab, var(--ink) 9%, var(--paper));
+    --selected: color-mix(in oklab, var(--accent) 12%, var(--paper));
+    margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.56 Allo, system-ui, sans-serif; }
   :global(::view-transition-group(article-title)), :global(::view-transition-group(article-lead)) { animation-duration: .24s; animation-timing-function: cubic-bezier(.18,.86,.24,1); }
   :global(#app a) { color: var(--accent); text-underline-offset: .22em; }
   :global(#app) { max-width: 69rem; margin: auto; padding: 0 clamp(1rem, 5vw, 3rem) 4rem; }
@@ -360,20 +366,21 @@
   .brand svg { width: 1.9rem; margin-right: .4rem; fill: var(--accent); }
   .brand span { color: var(--accent); }
   @media(max-width: 34rem) { header { flex-direction: column; align-items: start; padding-top: 1rem; gap: .2rem; } nav { width: 100%; } nav a:nth-child(4) { margin-left: auto; } }
-  nav { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
-  nav a { display: flex; gap: .35rem; align-items: center; min-height: 44px; color: var(--muted); text-decoration: none; padding: .5rem .15rem; font-size: .93rem; }
-  nav a[aria-current=page] { color: var(--ink); font-weight: 600; }
-  nav a:hover { color: var(--accent); }
+  nav { display: flex; align-items: center; flex-wrap: wrap; gap: .15rem; }
+  :global(#app) nav a, nav :global(#chat-toggle) { display: flex; gap: .35rem; align-items: center; min-height: 44px; color: var(--muted); text-decoration: none; padding: .5rem; font-size: .93rem; background: transparent; border: none; border-radius: .55rem; }
+  :global(#app) nav a:hover, nav :global(#chat-toggle:hover) { color: var(--ink); background: var(--hover); }
+  :global(#app) nav a[aria-current=page], nav :global(#chat-toggle[aria-expanded=true]) { color: var(--accent); background: var(--selected); font-weight: 600; }
   .offline { color: var(--muted); padding: 1rem 0; border-bottom: 1px solid var(--line); }
   section { padding-top: 2.5rem; }
   .search-page { max-width: 46rem; margin-inline: auto; padding-top: clamp(3rem, 9vw, 6rem); }
   h1, h2, p { margin: 0 0 .65rem; }
   h1 { font-size: 2.35rem; line-height: 1.13; letter-spacing: -.05em; }
   .search-page h1 { text-align: center; margin-bottom: 1.75rem; font-weight: 600; font-size: min(8vw, 2.625rem); }
-  .search-form { display: flex; align-items: center; gap: .7rem; padding: .55rem .55rem .55rem 1.35rem; background: oklch(99.7% .002 235); border: 1px solid var(--line); border-radius: 3rem; box-shadow: 0 5px 20px #34220c0c; }
+  .search-form { display: flex; align-items: center; gap: .7rem; padding: .55rem .55rem .55rem 1.35rem; background: var(--field); border: 1px solid var(--line); border-radius: 3rem; box-shadow: 0 5px 20px #34220c0c; }
   .search-form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in oklch, var(--accent) 12%, transparent); }
   .search-form svg { width: 1.4rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; vertical-align: middle; }
   .search-form :global(button) { border-radius: 3rem; min-width: 3rem; height: 3rem; }
+  :global(#app) .search-form :global(input:focus-visible) { outline: none; }
   .search-form:focus-within label { color: var(--accent); }
   .model-state { min-height: 1.9rem; padding: .45rem 1rem 0; text-align: right; color: var(--muted); font-size: .86rem; font-variant-numeric: tabular-nums; }
   .search-form:not(:hover,:focus-within) + .ready { opacity: 0; }
@@ -394,5 +401,5 @@
   .result-title { display: inline-block; font: 600 1.28rem/1.3 Allo, sans-serif; text-decoration: none; }
   .result-title:hover { text-decoration: underline; }
   .results p { margin: .25rem 0 0; color: var(--muted); font-size: .95rem; }
-  [role=alert] { color: oklch(39% .132 29); }
+  [role=alert] { color: color-mix(in oklab, oklch(55% .2 29) 50%, var(--ink)); }
 </style>
