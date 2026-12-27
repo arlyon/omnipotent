@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {compression,contacts,contactTravel,projection,stops,withdrawal} from './mechanics.mjs';
+import {compression,contacts,contactTravel,floatingPoses,projection,stops,withdrawal} from './mechanics.mjs';
 
 const holder=JSON.parse(readFileSync(new URL('../../../../docs/cad/battery-sled/parameters.json',import.meta.url)));
 
@@ -17,6 +17,26 @@ test('withdrawal releases the screws, cap and entire sled before separating the 
     assert.ok(sled>=host);
   }
   assert.deepEqual(withdrawal(200),{bolts:188,cap:169,sled:147,host:121});
+});
+
+test('floating follows the parent until clear and blends continuously on reassembly',()=>{
+  for(const time of [0,1.7,5,12]){
+    const at=distance=>floatingPoses(withdrawal(distance),time);
+    const seated=at(0),open=at(stops.at(-1));
+    for(const pose of Object.values(seated))assert.deepEqual(pose,seated.shell);
+    assert.equal(new Set(Object.values(open).map(p=>p.lift)).size,5);
+    assert.deepEqual(at(9.2).bolts,seated.cap);
+    assert.deepEqual(at(41+82).sled,seated.shell);
+    assert.deepEqual(at(stops[2]).host,open.sled);
+    for(const [part,parent,mid] of [['bolts','shell',14.1],['cap','shell',30],
+      ['sled','shell',142.5],['host','sled',175]]){
+      for(const key of ['lift','tilt']){
+        const expected=(open[part][key]+open[parent][key])/2;
+        assert.ok(Math.abs(at(mid)[part][key]-expected)<1e-10,`${part} ${key}`);
+      }
+    }
+    assert.deepEqual(floatingPoses(withdrawal(stops.at(-1)),null),seated);
+  }
 });
 
 test('contacts occupy the two rear valleys of the FreeCAD cell frame',()=>{

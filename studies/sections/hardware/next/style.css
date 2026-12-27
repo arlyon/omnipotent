@@ -60,9 +60,9 @@ button svg,.source svg,#gesture svg{width:1.15em;fill:none;stroke:currentColor;s
 .exploded{display:grid;grid-template-columns:100%;isolation:isolate}
 .exploded header{z-index:1;max-width:38%;min-height:min(19.5cqw,316px)}
 .exploded .intro{max-width:32ch}
-.plate{margin:-23.5% auto 0;width:96%}
+.plate{margin:-17% auto 0;width:96%}
 .exploded .guide{stroke-width:1.1}
-.inspect{position:relative;width:30%;max-width:370px;margin:-22% 0 1.7rem auto}
+.inspect{position:relative;width:30%;max-width:370px;margin:-17% 0 1.7rem auto}
 .steps{display:flex;gap:.4rem;margin-bottom:1.1rem}
 .steps button{min-width:44px;flex:auto;height:44px;border-bottom:1px solid var(--line);font-size:.93rem;font-weight:500}
 .steps button:hover,.steps [aria-pressed=true]{color:var(--accent);border-color:var(--accent)}

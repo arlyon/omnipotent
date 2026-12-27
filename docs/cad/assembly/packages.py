@@ -98,7 +98,7 @@ def packages(path, vendor):
                 styles = [finish(c) for c in paint]
             else:
                 coating = (
-                    "radioMask"
+                    "moduleMask"
                     if "Board" in label
                     else "nickel"
                     if shape.Volume > 300

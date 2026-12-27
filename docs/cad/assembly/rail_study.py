@@ -36,6 +36,21 @@ def capsule(r, z, h):
         Part.makeCylinder(r, h, V(x, 0, z)) for x in (-22.6, 22.6)]).removeSplitter()
 
 
+def compressed_ring(radius, cord, depth, top, straight=0.0):
+    # Seated envelope: approximate incompressible rubber by an equal-area ellipse.
+    profile = Part.Ellipse(V(radius, 0, top-depth/2), cord**2/(2*depth), depth/2)
+    section = Part.Face(Part.Wire(profile.toShape()))
+    section.rotate(V(0, 0, top-depth/2), V(1, 0, 0), 90)
+    if not straight:
+        return section.revolve(V(), Z, 360)
+    ends = section.revolve(V(), Z, 180)
+    ends.rotate(V(), Z, -90)
+    half = ends.translated(V(straight/2, 0, 0))
+    side = section.rotated(V(), Z, 90).translated(V(-straight/2, 0, 0))
+    half = half.fuse(side.extrude(V(straight, 0, 0)))
+    return half.fuse(half.rotated(V(), Z, 180))
+
+
 def board(name):
     path = OUT / (name + '.step')
     subprocess.run(['kicad-cli', 'pcb', 'export', 'step', '--drill-origin', '--subst-models',
@@ -123,7 +138,9 @@ for kind in 'ABC':
     seats = compound(box(x-1.5, y, seat_z, 3, 2.7, 2) for x in (-16.5, 16.5) for y in (-15.6, 12.9))
     body = shell.multiFuse(rails.Solids + stops.Solids + seats.Solids)
     # 3.4 OD x 5 insert envelope, not a pilot drill specification.
-    sockets = compound(place(Part.makeCylinder(1.7, 5, V(15.1, 0, 0)), x, a) for x, a, w in layout(kind))
+    # Shift the axes inward to leave a continuous face seal outside both inserts.
+    axis = 14.65
+    sockets = compound(place(Part.makeCylinder(1.7, 5, V(axis, 0, 0)), x, a) for x, a, w in layout(kind))
     assert abs(overlaps(body, sockets)-sockets.Volume) < EPS
     body = body.cut(sockets)
     assert len(body.Solids) == 1
@@ -166,8 +183,34 @@ for kind in 'ABC':
         else:
             result['usb_base_outside_bore_mm3'] = round(parts.cut(capsule(15, -6, 12)).Volume, 3)
     cap = capsule(17.8, -5, 5)
-    for x, a, _ in layout(kind):
-        cap = cap.cut(place(Part.makeCylinder(1.4, 6, V(15.1, 0, -5.5)), x, a))
+    cap = cap.makeFillet(3.6, [e for e in cap.Edges if e.BoundBox.ZMax < -4.99])
+    centres = [s.CenterOfMass for s in sockets.Solids]
+
+    def posts(radius, bottom, height):
+        return compound(Part.makeCylinder(radius, height, V(p.x, p.y, bottom)) for p in centres)
+
+    # Blend the straight screw lands into the rolled underside before boring them.
+    cap = cap.multiFuse(posts(2.8, -5, 4).Solids).removeSplitter()
+    roots = [e for e in cap.Edges if isinstance(e.Curve, Part.BSplineCurve)]
+    cap = cap.makeFillet(0.6, roots)
+    cap = cap.cut(posts(1.4, -5.5, 6)).cut(posts(2.45, -5.5, 1.7))
+    groove = capsule(17.55, -.64, .74).cut(capsule(16.45, -.7, 1))
+    face_seal = compressed_ring(17, .8, .64, 0, 45.2)
+    # Both penetrations are inside the perimeter: seal under each flat head.
+    glands = posts(2.15, -3.9, .5).cut(posts(1.5, -4, 1))
+    washer = compressed_ring(1.825, .5, .4, -3.4)
+    washers = compound(washer.translated(V(p.x, p.y, 0)) for p in centres)
+    cap = cap.cut(groove).cut(glands)
+    assert len(face_seal.Solids) == 1 and not overlaps(cap, face_seal)
+    assert not overlaps(cap, washers) and not overlaps(body, face_seal)
+    assert face_seal.distToShape(sockets)[0] > .14
+    assert not overlaps(groove, posts(1.4, -1, 2))
+    # Check the contact footprint against the actual shell, including the inserts.
+    footprint = capsule(17.5, 0, .01).cut(capsule(16.5, -.1, 1))
+    assert footprint.cut(body).Volume < EPS
+    assert len(washers.Solids) == 2 and not overlaps(washers, posts(1.4, -4, 1))
+    show('FaceSeal', face_seal)
+    show('ScrewSeals', washers)
     pads = compound(box(x-3, y, -1.5, 6, 2.5, 1.5) for x in (-22.6, 22.6) for y in (-14, 11.5))
     # Recess only inside the guides: keep a rigid screw land around each insert.
     # The frame can retreat 0.20 before the cap catches it, not a full pin stroke.

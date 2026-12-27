@@ -1,10 +1,12 @@
+import {faceWave} from '../hardware/next/wave.mjs';
+
 // Front elevation, with a 296:128 aperture for the Workbench framebuffer.
 export const face = `<svg viewBox="0 0 240 420" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round">
   <defs>
     <pattern id="grain" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(35)"><path d="M0 0V3" opacity=".34"/></pattern>
     <pattern id="knurl" patternUnits="userSpaceOnUse" width="2.5" height="3"><path d="M0 0V3"/></pattern>
     <linearGradient id="edge"><stop stop-color="currentColor" stop-opacity=".2"/><stop offset=".09" stop-color="#fff" stop-opacity=".32"/><stop offset=".23" stop-color="#fff" stop-opacity=".05"/><stop offset=".85" stop-color="currentColor" stop-opacity="0"/><stop offset="1" stop-color="currentColor" stop-opacity=".18"/></linearGradient>
-    <path id="body" d="M12 401l2-285q1-19 21-22l14-2h44l14 3h105q16 1 16 23l1 283Z"/>
+    <path id="body" d="M12 403l2-287q1-19 21-22l14-2h44l14 3h105q16 1 16 23l1 285q0 11-11 11H23q-11 0-11-11Z"/>
     <clipPath id="cut"><use href="#body"/></clipPath>
     <path id="rib" d="M128 284q-2-8 10-9h56q11 0 10 9t-10 9h-56q-10 0-10-9Z"/>
   </defs>
@@ -13,20 +15,20 @@ export const face = `<svg viewBox="0 0 240 420" aria-hidden="true" fill="none" s
     <path fill="url(#grain)" d="M51 80V67l2-3 1-57q12-6 23 0l1 57 2 3v13z"/>
     <ellipse cx="65.5" cy="7" rx="11.5" ry="2.3"/><path d="M57 10l-1 53m18-53 1 53M53 64h25M51 67h29M51 71h29M51 74h29"/>
     <path d="M53 80h25v11H53z" fill="url(#knurl)"/><path d="M48 94v-3h34v3"/>
-    <use href="#body" fill="var(--paper)"/>
+    <use href="#body" fill="var(--trim)"/>
     <g clip-path="url(#cut)" stroke="none">
-      <path fill="var(--shell)" d="M154 86c-53 55 32 117-33 164S46 316 124 405H5V86Z"/>
+      <path fill="var(--shell)" d="${faceWave}"/>
       <use href="#body" fill="url(#edge)"/>
       <path fill="url(#grain)" d="M223 95h7v307H12V115h7v280h201z"/>
     </g>
     <path d="M18 397l2-278q0-17 20-20h52l14 3h100q15 0 15 18l2 277" opacity=".48"/>
     <path d="M32 160q0-16 10-14v149q-10 9-10-13z" fill="url(#grain)"/><path d="M37 148v147m91-10h76m-76 28h76" opacity=".5"/>
     <use href="#rib" fill="url(#edge)"/><use href="#rib" y="28" fill="url(#edge)"/>
-    <path d="M15 389h212M12 401h217v10q0 3-4 3H16q-4 0-4-3z" fill="var(--shell)"/>
-    <path d="M13 405h215M21 414v3h10v-3m179 0v3h10v-3"/>
+    <path d="M12 399H229"/>
     <rect x="50" y="135" width="161" height="86" rx="4" fill="#292624"/>
     <path stroke="#fff" d="M53 217v-76q0-3 3-3h151" opacity=".72"/>
     <rect x="56" y="146" width="149" height="64" fill="#f5f3e9"/>
+    <text x="130" y="188" text-anchor="middle" class="screen-size" font-family="monospace" font-size="26" fill="currentColor" stroke="none"/>
   </g>
 </svg>`;
 

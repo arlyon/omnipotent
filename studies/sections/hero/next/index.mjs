@@ -72,7 +72,7 @@ export function mount(root, _v, lab) {
     <h1>A small machine for <span>enormous things.</span></h1>
     <figure>
       <div class="stream" aria-hidden="true">${'<div class="slot"></div>'.repeat(4)}</div>
-      <div class="machine levitate" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home">${enclosureDefs}${enclosure('Omnipotent','-490 -1408 980 1640')}</div>
+      <div class="machine levitate" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home">${enclosureDefs}${enclosure(null,'-490 -1414.7 980 1640')}</div>
       <figcaption>
         <span class="turn"><svg aria-hidden="true" width="25" height="20" viewBox="0 0 25 20" stroke="currentColor" fill="none" stroke-width="1.3"><path d="M10 14C4 13.5 1 12 1 9s5-5 11-5 12 2 12 5c0 2-3 4-8 5M7 10l4 4-5 3"/></svg> Drag to turn</span>
         <span class="keys">Arrows to turn<span> · Home to reset</span></span>
@@ -88,7 +88,21 @@ export function mount(root, _v, lab) {
   </div>`;
   root.replaceChildren(document.createRange().createContextualFragment(markup));
   flow(root.querySelector('.stream'),lab.reduced);
-  // Match the right/up components of the enclosure's orthographic projection.
-  lab.cad(root.querySelector('.machine'), {yaw: -Math.asin(.38), pitch: Math.asin(.33)});
+  const machine=root.querySelector('.machine');
+  // Both projections share the same screen. Move a single diagonal edge across
+  // their transparent silhouettes only once, after the first rendered frame.
+  function reveal(){
+    if(lab.reduced.matches)return;
+    const timing={duration:850,easing:'cubic-bezier(.45,0,.2,1)'};
+    machine.querySelector('.cad-device').animate([
+      {visibility:'visible',clipPath:'polygon(0 0,100% 0,100% 100%,-24% 100%)'},
+      {visibility:'visible',clipPath:'polygon(124% 0,100% 0,100% 100%,100% 100%)'}
+    ],timing);
+    machine.querySelector(':scope > canvas').animate([
+      {clipPath:'polygon(0 0,0 0,-24% 100%,0 100%)'},
+      {clipPath:'polygon(0 0,124% 0,100% 100%,0 100%)'}
+    ],timing);
+  }
+  lab.cad(machine,{yaw:-Math.asin(.38),pitch:Math.asin(.33),onReady:reveal});
   root.querySelector('button').onclick = () => lab.go('configure');
 }

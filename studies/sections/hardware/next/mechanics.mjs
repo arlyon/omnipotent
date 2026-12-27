@@ -8,6 +8,25 @@ export function withdrawal(distance) {
   return {bolts,cap,sled,host:Math.min(sled,stops[2]-stops[1])};
 }
 
+// Local motion on top of the plate's shared float, in drawing units and
+// degrees. Blend poses, not clocks, so reversing a drag never resets a phase.
+export function floatingPoses({bolts,cap,sled,host},time) {
+  const shell={lift:0,tilt:0};
+  function blend(parent,travel,span,phase){
+    if(time===null||travel<=0)return parent;
+    const t=Math.min(1,travel/span),weight=t*t*(3-2*t);
+    const lift=19*Math.sin(time*.93+phase)+7*Math.sin(time*1.327+phase*2);
+    const tilt=.54*Math.sin(time*.71+phase);
+    return {lift:parent.lift+(lift-parent.lift)*weight,
+            tilt:parent.tilt+(tilt-parent.tilt)*weight};
+  }
+  // Stay coaxial until the shank and the cartridge have cleared their guides.
+  const lid=blend(shell,cap-sled,22,1.6);
+  const frame=blend(shell,host-82,stops[2]-stops[1]-82,3.2);
+  return {shell,cap:lid,bolts:blend(lid,bolts-cap-9.2,19-9.2,.2),sled:frame,
+          host:blend(frame,sled-host,stops[3]-stops[2],4.8)};
+}
+
 // Assembly GLB axes. Both the sled and the z-reflected A0 board present
 // two pairs at these centres. The host's underside targets are still proposed.
 export const contacts=[-11.3,11.3].flatMap(x=>[-10.6,-8].map(z=>[x,z]));
