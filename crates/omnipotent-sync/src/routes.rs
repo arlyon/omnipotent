@@ -175,6 +175,7 @@ macro_rules! routes {
 }
 
 routes! {
+    Mcp POST "/mcp" (data: serde_json::Value) => 200 serde_json::Value [mcp] |a| crate::mcp::handle(a,data);
     Models GET "/models" => 200 Vec<ModelArchive> |a| a.models();
     Model GET "/models/{collection}/{generation}/{id}" [collection:String,generation:NonZeroU64,id:u32]
         => 200 ModelRequest [model] |_a,range| ModelRequest { collection, generation:generation.get(), id, range:range.map(String::from) };

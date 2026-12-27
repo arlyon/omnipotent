@@ -220,6 +220,9 @@ fn wire_request(d: &Device<Nor>, request: &str, body: Value, headers: &str) -> V
     } else {
         body.to_string()
     };
+    wire_payload(d, request, &payload, headers)
+}
+fn wire_payload(d: &Device<Nor>, request: &str, payload: &str, headers: &str) -> Vec<u8> {
     let mut wire=Wire(format!("{request} HTTP/1.1\r\nHost: localhost\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",payload.len()).into_bytes(),vec![]);
     let mut work = Box::new(Work::NEW);
     let mut cache = [0; 16384];
@@ -641,4 +644,143 @@ fn torn_metadata_and_corrupt_objects_never_replace_active() {
     http(&d, "DELETE /bundles/world", Value::Null, 500);
     let d = n.device(d.into_flash());
     assert_eq!(d.installed()[0].release.generation, 1);
+}
+
+#[test]
+fn mcp_stateless_read_only_wire_contract() {
+    let net = Net::new(255, 4096);
+    let device = net.device(Nor::blank());
+    let rpc = |method: &str, params: Value| {
+        http(
+            &device,
+            "POST /mcp",
+            json!({"jsonrpc":"2.0","id":"test","method":method,"params":params}),
+            200,
+        )
+    };
+    let initialized = rpc(
+        "initialize",
+        json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}),
+    );
+    assert_eq!(initialized["id"], "test");
+    assert_eq!(initialized["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(
+        initialized["result"]["capabilities"],
+        json!({"tools":{"listChanged":false}})
+    );
+    let wire = String::from_utf8(wire_request(
+        &device,
+        "POST /mcp",
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        "",
+    ))
+    .unwrap();
+    let (head, body) = wire.split_once("\r\n\r\n").unwrap();
+    assert_eq!(head.split_whitespace().nth(1), Some("202"));
+    assert!(body.is_empty());
+    // Each helper call constructs a fresh App: no initialize/session state is needed.
+    let tools = rpc("tools/list", json!({}));
+    let tools = tools["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[0]["name"], "search_library");
+    assert_eq!(tools[1]["name"], "read_article");
+    assert!(
+        tools
+            .iter()
+            .all(|tool| tool["annotations"]["readOnlyHint"] == true)
+    );
+    let query = json!({"embedding":vec![1;256]});
+    let rest = http(&device, "POST /search", query.clone(), 200);
+    let searched = rpc(
+        "tools/call",
+        json!({"name":"search_library","arguments":query}),
+    );
+    assert_eq!(searched["result"]["structuredContent"], rest);
+    assert_eq!(searched["result"]["isError"], false);
+    assert!(
+        searched["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .len()
+            < 100
+    );
+    let missing = rpc(
+        "tools/call",
+        json!({"name":"read_article","arguments":{"collection":"missing","generation":1,"id":0}}),
+    );
+    assert_eq!(missing["result"]["isError"], true);
+    assert!(missing["result"].get("structuredContent").is_none());
+    for args in [
+        json!({"embedding":vec![0;256]}),
+        json!({"embedding":vec![1;255]}),
+        json!({"embedding":vec![-128;256]}),
+        json!({"embedding":vec![1;256],"extra":true}),
+        json!({"embedding":[1.5]}),
+    ] {
+        assert_eq!(
+            rpc(
+                "tools/call",
+                json!({"name":"search_library","arguments":args})
+            )["error"]["code"],
+            -32602
+        );
+    }
+    for args in [
+        json!({"collection":"../x","generation":1,"id":0}),
+        json!({"collection":"x","generation":0,"id":0}),
+        json!({"collection":"x","generation":1,"id":-1}),
+        json!({"collection":"x","generation":1,"id":4294967296u64}),
+        json!({"collection":"x","generation":1,"id":0,"extra":true}),
+    ] {
+        assert_eq!(
+            rpc(
+                "tools/call",
+                json!({"name":"read_article","arguments":args})
+            )["error"]["code"],
+            -32602
+        );
+    }
+    assert_eq!(
+        rpc(
+            "tools/call",
+            json!({"name":"/library","arguments":{"action":"download"}})
+        )["error"]["code"],
+        -32602
+    );
+    assert_eq!(rpc("library/update", json!({}))["error"]["code"], -32601);
+    assert_eq!(rpc("initialize", json!({}))["error"]["code"], -32602);
+    assert_eq!(
+        rpc("tools/list", json!({"cursor":"unbounded"}))["error"]["code"],
+        -32602
+    );
+    for invalid in [
+        json!([]),
+        json!({"jsonrpc":"1.0","id":1,"method":"tools/list"}),
+        json!({"jsonrpc":"2.0","id":{},"method":"tools/list"}),
+    ] {
+        assert_eq!(
+            http(&device, "POST /mcp", invalid, 200)["error"]["code"],
+            -32600
+        );
+    }
+    let ignored = String::from_utf8(wire_request(
+        &device,
+        "POST /mcp",
+        json!({"jsonrpc":"2.0","method":"tools/call","params":{"name":"/library","arguments":{}}}),
+        "",
+    ))
+    .unwrap();
+    assert!(ignored.ends_with("\r\n\r\n"));
+    let malformed = String::from_utf8(wire_payload(&device, "POST /mcp", "{", "")).unwrap();
+    let malformed: Value =
+        serde_json::from_str(malformed.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(malformed["error"]["code"], -32700);
+    assert!(malformed["id"].is_null());
+    http(&device, "GET /mcp", Value::Null, 404);
+    http(
+        &device,
+        "POST /mcp",
+        json!({"padding":"x".repeat(2048)}),
+        400,
+    );
 }

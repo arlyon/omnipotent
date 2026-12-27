@@ -15,6 +15,8 @@ pub mod library;
 #[cfg(feature = "library")]
 mod maps;
 #[cfg(feature = "library")]
+mod mcp;
+#[cfg(feature = "library")]
 mod routes;
 #[cfg(feature = "schema")]
 mod schema;

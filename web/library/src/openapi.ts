@@ -3875,6 +3875,44 @@ export default {
         }
       }
     },
+    "/mcp": {
+      "post": {
+        "operationId": "Mcp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": true
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "202": {
+            "description": "Notification accepted; empty body"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        }
+      }
+    },
     "/models": {
       "get": {
         "operationId": "Models",
