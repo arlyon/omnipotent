@@ -1,0 +1,147 @@
+.root {
+  --mono: 'Adwaita Mono',ui-monospace,monospace;
+  --small: clamp(.97rem,1.25cqw,1.24rem);
+  max-width:1780px;
+  margin:auto;
+  padding:clamp(44px,5.5cqw,96px) var(--gutter);
+  overflow-wrap:anywhere;
+}
+.open { display:inline-flex; gap:12px; align-items:center; min-height:44px; font-size:.97rem; text-decoration:none; color:var(--accent) }
+.open svg { transition:transform .24s }
+.open:hover svg { transform:translate(3px,-3px) }
+.open:hover { text-decoration:underline }
+.runtime { position:relative; min-width:0; height:clamp(610px,47cqw,760px); isolation:isolate; background:var(--panel); border:1px solid var(--line) }
+.runtime iframe { display:block; width:100%; height:100%; border:none }
+.runtime:not([data-status=ready]) iframe { visibility:hidden }
+.runtime[data-status=ready] .startup { display:none }
+.startup { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:1.5rem; gap:1rem; text-align:center }
+.message { max-width:34ch }
+[data-status=loading] .message::before { content:''; display:block; width:26px; height:26px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; margin:0 auto 20px; animation:load 1s linear infinite }
+@keyframes load { to { transform:rotate(360deg) } }
+.retry { min-height:44px; padding:0 1.2rem; color:var(--paper); background:var(--ink) }
+
+/* The thin leader starts at the native display and ends at the browser. */
+.embedded { display:grid; grid-template-columns:39% 61%; grid-template-rows:auto auto; align-items:center }
+.embedded .runtime { grid-area:1/2/3; border:6px solid #312f2c; border-radius:17px; overflow:hidden; box-shadow:0 1px 1px #211d1a22,0 6px 9px -5px #34251e38,0 28px 36px -25px #33221b66,0 0 0 1px #fff7 }
+.introduction { padding-right:3cqw; align-self:start }
+.introduction h2 { font-size:calc(clamp(3.4rem,6cqw,6.8rem) * var(--scale)); line-height:.99 }
+.introduction h2 span { display:block; color:var(--accent) }
+.introduction p, .guide-title p, .linked header p { font-size:var(--small); line-height:1.46; color:var(--muted) }
+.introduction p { max-width:34ch; margin:1.5em 0 .72em }
+.elevation { position:relative; display:flex; align-items:center; align-self:end; gap:1.7rem; --width:clamp(145px,13cqw,207px) }
+.unit { position:relative; flex:none; width:var(--width); margin-inline-start:3cqw }
+.unit svg { width:100%; transition:opacity .35s }
+.unit button { position:absolute; left:23.54%; top:34.76%; width:61.67%; height:15.24%; transition:width .38s,left .38s,top .38s,box-shadow .38s,height .38s; cursor:zoom-in; background:#f5f3e9 }
+.unit button:focus-visible { outline-color:#2674e3 }
+.unit canvas { width:100%; height:100%; image-rendering:auto }
+.elevation::before { content:''; position:absolute; top:42.38%; left:calc(3cqw + var(--width) * .9); right:0; background:linear-gradient(90deg,var(--accent) 55%,transparent 55%) 0 0/7px 1px; height:1px; opacity:.7 }
+.elevation::after { content:''; position:absolute; top:calc(42.38% - 4px); right:-4px; width:9px; height:9px; background:var(--accent); border-radius:50%; border:1px solid var(--paper) }
+.elevation figcaption { align-self:center; margin-top:1.1rem }
+.magnify { display:flex; align-items:center; gap:.55rem; font-size:.87rem; min-height:44px; color:var(--muted); text-align:left }
+.magnify:hover { color:var(--accent) }
+.enlarged .unit svg, .enlarged::before, .enlarged::after { opacity:0 }
+.enlarged canvas { image-rendering:pixelated }
+.enlarged .unit button { left:-5%; top:12%; width:min(185%,296px); height:auto; aspect-ratio:296 / 128; box-shadow:0 0 0 8px #292724,0 9px 15px #31271740; cursor:zoom-out }
+.enlarged figcaption { transform:translateY(3.55rem) }
+.enlarged .magnify path { d:path('M12.5 12.5 18.5 18.5 M5 8 H11') }
+
+/* A spread with the working library opposite the field instructions. */
+.guided { display:grid; grid-template-columns:58% minmax(0,1fr); gap:6cqw; align-items:center }
+.guided .runtime { grid-area:1/1; height:clamp(675px,51cqw,810px); box-shadow:0 0 0 12px var(--wash) }
+.guide { position:relative }
+.card { width:clamp(165px,15cqw,255px); margin:0 0 .8rem -1.8cqw; overflow:visible }
+.lift { transition:transform .4s }
+.guide:has(li:first-child[data-done]) .lift { transform:translate(10px,12px) }
+.guide-title h2 { font-size:calc(clamp(2.75rem,4.1cqw,4.5rem) * var(--scale)); margin-bottom:.4em }
+.guide-title p { max-width:40ch }
+.guide ol { list-style:none; padding:0; margin:1.7rem 0 1rem; border-top:1px solid var(--line) }
+.guide li { position:relative; padding:6px 0 18px; border-bottom:1px solid var(--line); --indent:clamp(2.9rem,4cqw,4.5rem) }
+.guide li button { text-align:left; display:flex; align-items:center; width:100%; min-height:48px; font-size:clamp(1.15rem,1.55cqw,1.6rem); letter-spacing:-.02em }
+.guide li button:hover { color:var(--accent) }
+.number { min-width:var(--indent); color:var(--accent); font:400 .83rem var(--mono); letter-spacing:.03em }
+.pointer { margin-inline-start:auto; transform:rotate(-135deg); font-size:1.2rem; transition:transform .24s }
+.guide li button:hover .pointer { transform:translateX(-5px) rotate(-135deg) }
+.guide li p, .guide output { display:block; margin-left:var(--indent); max-width:37ch; color:var(--muted); font-size:.97rem; line-height:1.45 }
+.guide output:not(:empty) { margin-top:.65rem; color:var(--accent); font:400 .83rem/1.4 var(--mono) }
+.guide [data-done] .number { font-size:0 }
+.guide [data-done] .number::before { content:'✓'; font-size:1.2rem }
+
+/* One Workbench instance supplies both the assembly and device browser. */
+.linked header, .bench-label { display:flex; align-items:center; justify-content:space-between; gap:2cqw }
+.linked header { margin-bottom:clamp(28px,3cqw,58px) }
+.linked header p { max-width:37ch }
+.linked .runtime { height:clamp(570px,43cqw,755px) }
+.switch { display:inline-flex; justify-content:center; align-items:center; gap:14px; flex:none; min-height:54px; padding-inline:1.5rem; background:var(--ink); color:var(--paper); border-radius:4px; box-shadow:0 3px 0 color-mix(in srgb,var(--ink) 38%,transparent); transition:transform .18s,box-shadow .18s }
+.switch[aria-disabled=true] { cursor:progress }
+.switch:active { transform:translateY(2px); box-shadow:none }
+.switch:hover { background:var(--accent) }
+.switch svg { flex:none }
+[data-power=offline] .switch { background:var(--accent) }
+.bench-label { margin-top:.7rem }
+.bench-label p { color:var(--muted); font:400 .81rem/1.4 var(--mono); display:flex; gap:10px; align-items:center }
+.bench-label p:not(:empty)::before { content:''; width:9px; height:9px; border-radius:50%; border:1px solid var(--accent) }
+[data-power=online] .bench-label p::before { background:var(--accent) }
+
+@container (max-width:1150px) {
+  .linked header { display:grid; grid-template-columns:1fr auto; gap:1rem }
+  .linked header p { max-width:52ch }
+  .switch { grid-area:1/2/3 }
+  .elevation { gap:.8rem }
+  .unit { margin-inline-start:0 }
+  .elevation::before { left:calc(var(--width) * .9) }
+}
+@container (max-width:1004px) {
+  .linked .runtime { height:890px }
+}
+@container (max-width:870px) {
+  .root { padding-block:2.8rem }
+  .embedded { grid-template-columns:1fr auto; gap:1.25rem 0 }
+  .embedded .runtime, .guided .runtime { grid-area:auto; grid-column:1/-1 }
+  .embedded .runtime { height:600px; border-width:4px; border-radius:12px }
+  .introduction { align-self:center }
+  .introduction h2 { font-size:calc(clamp(2.4rem,7.5cqw,4.2rem)*var(--scale)) }
+  .introduction p { margin:1.2em 0 .5em }
+  .elevation { --width:clamp(95px,20cqw,134px); flex-direction:column; gap:0; align-self:center }
+  .elevation::before,.elevation::after { display:none }
+  .elevation figcaption { margin-top:0; transform:none }
+  .elevation.enlarged { grid-column:1/-1; justify-self:center; width:min(100% - 20px,296px); padding-top:8px }
+  .enlarged .unit { width:100%; aspect-ratio:296 / 128; margin-bottom:.8rem }
+  .enlarged .unit svg { display:none }
+  .elevation.enlarged .unit button { inset:0; width:100%; transition:none }
+  .introduction:has(+ .enlarged) { grid-column:1/-1 }
+  .introduction:has(+ .enlarged) h2 span { display:inline }
+  .guided { display:block }
+  .guided .runtime { height:610px; box-shadow:0 0 0 7px var(--wash) }
+  .card { float:right; width:clamp(102px,22cqw,170px); margin:0 0 .65rem 1rem }
+  .guide-title h2 { font-size:calc(clamp(2.2rem,6.1cqw,3.6rem)*var(--scale)) }
+  .guide-title p { max-width:none }
+  .guide ol { clear:both; margin:1.3rem 0 0 }
+  .guide li { padding:0 0 10px }
+  .guide li button { min-height:42px }
+  .guide li p { max-width:none; font-size:.91rem }
+  .pointer { transform:rotate(135deg) }
+  .guide li button:hover .pointer { transform:translateY(2px) rotate(135deg) }
+  .guide .open { margin:.55rem 0 1.4rem }
+}
+@container (max-width:640px) {
+  .linked header { display:flex; flex-direction:column; align-items:flex-start; gap:1.1rem }
+  .linked .runtime { height:845px; margin-inline:calc(0px - var(--gutter)); border-inline:0 }
+  .linked h2 { font-size:calc(clamp(2.6rem,9.6cqw,3.8rem)*var(--scale)) }
+  .switch { min-height:48px; font-size:.94rem; padding-inline:1rem; gap:10px }
+  .bench-label { flex-wrap:wrap; gap:0 1rem }
+  .bench-label p { font-size:.73rem }
+  .bench-label .open { font-size:.88rem; gap:6px }
+  .magnify { font-size:.75rem; gap:4px }
+  .magnify svg { width:16px }
+  .embedded .runtime, .guided .runtime { margin-inline:-10px; height:560px }
+  .unit button::before { content:''; position:absolute; inset:-12px 0 }
+  .introduction { padding-right:.75rem }
+  .introduction p { font-size:.94rem }
+}
+@container (max-width:380px) {
+  .introduction h2 { font-size:calc(2rem*var(--scale)) }
+  .introduction .open { font-size:.86rem; gap:6px }
+  .elevation { --width:82px }
+  .elevation:not(.enlarged) .magnify { flex-direction:column; justify-content:center }
+  .guide li { --indent:2.2rem }
+}

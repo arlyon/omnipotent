@@ -125,6 +125,45 @@ main.device {grid-template-columns:minmax(0,1fr) minmax(25rem,48%)}
 @media(max-width:450px){.device-tools button{width:1.95rem}.address{padding-inline:.5rem;font-size:.77rem}.unreachable>div>svg{width:3.4rem;height:auto}}
 .device-panel>p {margin:1rem}
 main.expanded {grid-template-columns:1fr}
+/* Keep secondary engineering controls available without leading with them. */
+main.configuring aside {display:flex;flex-direction:column;gap:1rem;padding-bottom:0}
+.configuring aside>* {flex:none}
+.configuring .customize {order:-2}
+.customize h2 {font:500 clamp(2rem,3vw,3.3rem)/1.08 var(--heading);letter-spacing:-.055em}
+.customize p {margin-bottom:0;max-width:37ch}
+.configuring #finish {order:-1;border-block:var(--line);padding:.85rem 0}
+.configuring #finish summary {margin:0 0 .7rem}
+.configuring #lights {margin-top:.75rem}
+.configuring #build h3:first-child {margin-top:0}
+.configuring footer {order:1;margin-top:0}
+.purchase {order:2;position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:.5rem;padding:.9rem 0;background:var(--paper);border-top:var(--line);margin-top:auto}
+.purchase button {flex:auto;min-height:44px;border:var(--line);font-weight:600}
+.purchase .primary,nav button[aria-pressed=true] {background:var(--red);color:var(--on-red)}
+.purchase .primary:hover:not(:disabled) {background:var(--ink)}
+.interest {width:min(26rem,92vw);background:var(--paper);color:var(--ink);border:0;border-radius:1rem;padding:2rem}
+.interest::backdrop {background:#19192077}
+.interest p {margin:1rem 0;color:var(--muted)}
+.interest input[type=email] {display:block;width:100%;border:var(--line);margin:.5rem 0 1rem;min-height:44px}
+body:not([data-light]) .stage,body[data-light=studio] .stage {background:color-mix(in oklab,var(--shell) 10%,var(--paper))}
+:scope[data-variant=field] body:is(:not([data-light]),[data-light=studio]) .stage {background:var(--shell);color:var(--field-ink)}
+:scope[data-variant=field] .stamp .kicker {color:inherit}
+:scope[data-variant=field] .foot {width:fit-content;max-width:96%;margin:auto;background:var(--paper);color:var(--ink);border-radius:1rem;padding:.6rem 1rem}
+:scope[data-variant=field] #power-state {color:inherit}
+.configuring #modules button {border-radius:.55rem;border:var(--line);margin:.35rem 0;background:var(--paper);color:var(--ink)}
+.configuring #modules button:hover:not(:disabled) {background:var(--surface);border-color:var(--red)}
+.configuring #modules button:disabled::after {content:'Fitted';font-size:.8rem}
+.configuring aside {scroll-padding-bottom:6rem}
+@media(min-width:821px) {
+  :scope[data-variant=field] body:not(.focus) main.configuring {grid-template-columns:clamp(23rem,31vw,30rem) minmax(0,1fr)}
+  :scope[data-variant=field] .configuring aside {grid-area:1/1;border:0}
+  :scope[data-variant=field] .configuring .stage {grid-area:1/2}
+}
+@media(max-width:820px) {
+  .purchase {padding:.45rem 0}
+  .purchase button {padding:.4rem;font-size:.8rem}
+  :scope[data-variant=field] .foot {padding:.25rem .5rem}
+}
+@media(max-width:1000px) {nav button {padding-inline:.6rem}}
 main.expanded .stage,body.focus .device-panel {display:none}
 @media(max-width:820px){main.device {grid-template-columns:100%;grid-template-rows:35% 65%}main.expanded {grid-template-rows:100%}.device-tools {padding:.25rem .5rem}}
 }

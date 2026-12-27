@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { assemblyPaint } from './paint.mjs';
 import { loadAssembly, loadBoards, cartridge, head, battery } from './assembly.mjs';
 import { inkRefresh } from './ink-refresh.mjs';
 import { components, boards as boardInfo } from './bench-state.mjs';
 import { epaperMaterial } from './epaper-material.mjs';
-import { lightStudio } from './studio.mjs';
+import { lightStudio, sizeStudio } from './studio.mjs';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const origin = new THREE.Vector3();
@@ -13,7 +14,6 @@ const fronts = {front:[0,0], back:[Math.PI,0], base:[0,-Math.PI/2], top:[0,Math.
 export async function benchView(host, display, onPick, onFailure, onRemove) {
   const renderer = new THREE.WebGLRenderer({alpha:true, antialias:true});
   const canvas = renderer.domElement;
-  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1,1,1,-1,.001,3);
   camera.position.z = 1;
@@ -64,31 +64,7 @@ export async function benchView(host, display, onPick, onFailure, onRemove) {
     panel.material = epaperMaterial(ink.canvas,renderer);
     document.getElementById('redraw').onclick=ink.flash;
   }
-  const shell = groups.get('shell').children.find(mesh => mesh.userData.finish==='shell');
-  const paint = shell.material.map;
-  let recolour;
-  function palette(primary,secondary) {
-    const sheet = document.createElement('canvas');
-    sheet.width = paint.image.width; sheet.height = paint.image.height;
-    const ctx = sheet.getContext('2d'); ctx.drawImage(paint.image,0,0);
-    const pixels = ctx.getImageData(0,0,sheet.width,sheet.height);
-    const a = new THREE.Color(primary), b = new THREE.Color(secondary);
-    const from = a.clone().convertLinearToSRGB().toArray(), to = b.clone().convertLinearToSRGB().toArray();
-    for (let i=0;i<pixels.data.length;i+=4) {
-      const t = THREE.MathUtils.clamp((pixels.data[i+1]-57)/179,0,1);
-      for (let j=0;j<3;j++) pixels.data[i+j]=255*(from[j]+t*(to[j]-from[j]));
-    }
-    ctx.putImageData(pixels,0,0);
-    recolour?.dispose();
-    recolour = new THREE.CanvasTexture(sheet); recolour.flipY=false; recolour.channel=1;
-    recolour.colorSpace = THREE.SRGBColorSpace;
-    shell.material.map = recolour;
-    tray.traverse(mesh => {
-      if (mesh.userData.finish==='red') mesh.material.color.copy(a);
-      if (mesh.userData.finish==='white') mesh.material.color.copy(b);
-    });
-    invalidate();
-  }
+  const palette = assemblyPaint(tray, invalidate);
   function lighting(mode) {
     scene.environmentIntensity = {studio:1,day:1.18,night:.64}[mode];
     for (const [lamp,base] of lights) lamp.intensity = base*({studio:1,day:1.1,night:.38}[mode]);
@@ -265,7 +241,7 @@ export async function benchView(host, display, onPick, onFailure, onRemove) {
     const half=span/zoom, shift=half*(top-bottom)/h;
     camera.top=half+shift; camera.bottom=-half+shift; camera.right=half*w/h; camera.left=-camera.right;
     camera.updateProjectionMatrix();
-    if (canvas.clientWidth!==w || canvas.clientHeight!==h || canvas.width!==Math.floor(w*renderer.getPixelRatio()) || canvas.height!==Math.floor(h*renderer.getPixelRatio())) renderer.setSize(w,h,false);
+    sizeStudio(renderer,w,h);
     if (stack && drag?.module && drag.d>5) {
       const delta=new THREE.Vector3(drag.dx,-drag.dy,0).multiplyScalar(2*half/h).applyQuaternion(pivot.quaternion.clone().invert());
       for (const group of drag.layers) group.position.add(delta);

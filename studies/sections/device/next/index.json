@@ -1,0 +1,46 @@
+{
+  "index": {
+    "version": 1,
+    "publisher": "436664d5cb7b77057c16f336d0d427b805489022f3d3803f8bba6bc4600c2c5a",
+    "sequence": 1,
+    "collections": [
+      {
+        "id": "bicycle-gears",
+        "generation": 1,
+        "bytes": 12564,
+        "sha256": "85e4e2b8f8a8ddc79b47aabed9846d42cc7bb2b2c9fb005f230a9e487d551b60",
+        "format": "omnibin",
+        "model_tag": null,
+        "summary": {
+          "title": "Bicycle gears",
+          "kind": "quick guide"
+        }
+      },
+      {
+        "id": "lens-aperture",
+        "generation": 1,
+        "bytes": 11032,
+        "sha256": "556ecbdd6e69dc3d8c206a667eed1e66daa474f76efd02518926a09db4030cd9",
+        "format": "omnibin",
+        "model_tag": null,
+        "summary": {
+          "title": "Lens aperture",
+          "kind": "quick guide"
+        }
+      },
+      {
+        "id": "paper-sizes",
+        "generation": 1,
+        "bytes": 6472,
+        "sha256": "aeff24b9c0d064ecbf3790832902735678e67b93a47a2875515106b472728364",
+        "format": "omnibin",
+        "model_tag": null,
+        "summary": {
+          "title": "Paper sizes",
+          "kind": "quick guide"
+        }
+      }
+    ]
+  },
+  "signature": "4ac5203197aadc70ba5da7b0ad90bbe76db47747ed216d1e69f5015e8a64ae23c84f8c6105bbf7f929fa721daee493b1c331f0d096dbb842b253273f834a8008"
+}

@@ -17,8 +17,13 @@ function parse(bytes) {
   }
   return response;
 }
+// Each embedded document owns its flash snapshot, including across simulated
+// power cycles. It cannot open the standalone Workbench's persistent images.
+export const temporary = window.self !== window.top;
+const snapshots = temporary ? new Map() : null;
 export function startDevice(report,activity) {
   const worker=new Worker(new URL('./assets/workbench/device.worker.mjs',document.baseURI),{type:'module'});
+  worker.postMessage({boot:true,snapshots});
   const pending=new Map();
   let sequence=0,live=false,central,cardEpoch=0;
   const timers=[];
@@ -31,6 +36,7 @@ export function startDevice(report,activity) {
   function fail(message) {stop(message);report('error',message);}
   worker.onerror=e=>fail(e.message || 'Device worker unavailable');
   worker.onmessage=({data})=>{
+    if(data.pages && snapshots){snapshots.set(data.name,data.pages);return;}
     if(data.error) return fail(data.error);
     if(data.ready) {central=data.central;live=true;report('online');return;}
     const call=pending.get(data.id);

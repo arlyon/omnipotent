@@ -1,0 +1,86 @@
+// Short, self-contained readings. Each subject supplies a set of related pages.
+const chapters = {
+  Astronomy: [
+    ['Moon phases','Hold a ball at arm’s length beside a lamp. As you turn, the lit fraction you see changes. The Moon does the same thing: half is sunlit even when we see only a crescent.'],
+    ['The pole star','Face Polaris and lower your gaze to the horizon to find roughly north. Its angle above a level horizon is close to your latitude in the Northern Hemisphere. At the equator it sits very low.'],
+    ['Meteor showers','A stream of dust can appear to radiate from one point in the sky. The particles travel on nearly parallel paths, just as parallel rails seem to meet in the distance.'],
+    ['A day on Venus','Venus turns once relative to the stars in about 243 Earth days. It orbits the Sun in about 225. Because its spin is retrograde, successive noons are only about 117 Earth days apart.'],
+    ['Jupiter’s moons','Sketch the bright points beside Jupiter through binoculars on several nights. Mark east each time. Points that swap sides are candidates for moons; a missing one may be crossing the planet or hiding behind it.'],
+    ['A light-year','Light travels almost 300,000 km each second. Multiply by the seconds in a year and you get about 9.46 trillion kilometres. A star ten light-years away shows us what it looked like a decade ago.'],
+  ],
+  Computing: [
+    ['Binary numbers','From right to left, the places in 10110 are worth 1, 2, 4, 8 and 16. Add the places marked 1: 16 + 4 + 2 = 22. Shifting the digits one place left doubles the value.'],
+    ['Logic gates','Imagine two switches in a line. Both must close to complete the circuit: AND. Put them on parallel branches and either can complete it: OR. XOR is true only when the switches disagree.'],
+    ['Run-length coding','A row of pixels reading WWWWWBBBW can be stored as 5W, 3B, 1W. This works well on wide stripes. A checkerboard has many runs of length one and can actually grow.'],
+    ['Binary search','Open a sorted directory in the middle. If the name comes later, discard the first half; otherwise keep that half, including the middle if it matches. Ten halvings narrow 1,024 candidates to one.'],
+    ['Inverted indexes','Instead of reading every page for each query, list the pages containing each word. If “oak” occurs on pages 2 and 7 and “leaf” on 4 and 7, only page 7 contains both.'],
+    ['Raster and vector','A raster stores a grid of samples. A vector drawing stores shapes and paths. Magnify a circle: the raster reveals its grid while the vector renderer can draw a new edge at the larger size.'],
+  ],
+  Geometry: [
+    ['A right angle','Mark three units along one edge and four along another. Adjust their angle until the distance between the two marks is five units. The edges now meet at a right angle because 3² + 4² = 5².'],
+    ['Circle area','Cut a paper disk into many equal wedges and alternate their directions. The strip approaches a rectangle one radius tall and half a circumference long. Its area approaches πr × r.'],
+    ['Similar triangles','Stand a metre stick upright beside a tree. If the stick casts a 0.8 m shadow while the tree casts 8 m on the same level ground, the tree is about 10 m tall. Measure both at the same time.'],
+    ['Hexagon tiling','Each interior angle of a regular hexagon is 120°. Three corners meet to make 360°, leaving no gap. A regular pentagon has 108° corners, so copies alone cannot tile a flat surface edge to edge.'],
+    ['The Möbius strip','Give a paper strip half a twist, then tape its ends together. Draw down the middle without lifting the pen. The line visits what used to be both faces before returning to its starting point.'],
+    ['Fractal coastlines','Measure a jagged outline with a long ruler, then repeat with one half as long. The shorter ruler follows more inlets. Report the ruler length alongside the result: the measured perimeter depends on scale.'],
+  ],
+  Mechanics: [
+    ['Gear ratios','A gear with 12 teeth driving one with 36 must turn three times for each turn of the larger gear. The output turns the other way. Ideally it delivers three times the torque at one third the speed.'],
+    ['Ball bearings','Balls roll between two grooved rings called races. A cage keeps the balls spaced apart. A tiny dent in a race can create a repeating tick as each ball passes the same spot.'],
+    ['Levers','Balance a ruler on a pencil. One coin 12 cm from the pivot balances two identical coins 6 cm away on the other side, provided the ruler itself balances at the pivot.'],
+    ['Moving pulleys','When two parallel strands carry a moving pulley, each supports half the load in an ideal system. Pull two metres of rope to raise the load one metre. Friction increases the force required.'],
+    ['Thread pitch','Pitch is the distance between corresponding points on adjacent threads. On a single-start M6 × 1 screw, a full turn advances the screw 1 mm. Six turns give 6 mm of travel.'],
+    ['Flywheels','A spinning wheel stores energy. Move more of its mass towards the rim and its moment of inertia increases. At the same speed it stores more energy, but takes more torque to accelerate as quickly.'],
+  ],
+  Photography: [
+    ['Depth of field','Focus on a nearby object with a distant background. Compare f/2.8 and f/11 without moving the camera. At f/11 a wider range of distances appears sharp, but you need a longer exposure or higher sensitivity.'],
+    ['Motion blur','Photograph a moving bicycle at 1/30 s and 1/500 s. The slower exposure records a longer stretch of the journey. Pan with the rider to keep them relatively sharp while streaking the background.'],
+    ['White balance','Place a neutral grey card in the same illumination as your subject. Use it as a reference to remove a colour cast. Under mixed lamps a single adjustment cannot make every part of the scene neutral.'],
+    ['Reading a histogram','The left edge represents dark tones and the right edge bright ones. A pile-up at an edge can indicate clipped detail. A night scene naturally leans left, so a centred histogram is not always the goal.'],
+    ['Camera position','Keep a nearby object aligned with a distant building. Move sideways and the nearer object shifts farther across the frame. This parallax is why simply cropping a picture cannot reproduce a different viewpoint.'],
+    ['Contact sheets','Arrange small prints from one shoot in capture order. Compare gestures, edges and framing before enlarging a favourite. Seeing a sequence together often reveals the useful frame just before the obvious one.'],
+  ],
+  Nature: [
+    ['Leaf arrangements','Look at several joints along a stem. One leaf per joint is alternate, two facing each other are opposite, and three or more form a whorl. Check the stem itself: leaflets can imitate separate leaves.'],
+    ['Tree rings','In many seasonal climates a broad band of early growth and a denser band of late growth form one annual ring. Compare several radii before counting: a difficult season can leave a false or missing ring.'],
+    ['Bird tracks','Three toes forward and one behind is common among perching birds. Woodpeckers often leave two forward and two back. Use the stride and habitat as extra clues because soft ground may hide a toe.'],
+    ['Mineral streaks','A mineral’s powder may look very different from its surface. Hematite can be metallic grey yet leave a reddish-brown streak on unglazed porcelain. A specimen harder than the plate may scratch it instead.'],
+    ['Pine cones','The scales of many pine cones open as they dry and close when damp. Layers of tissue swell by different amounts, bending each scale. The motion continues even in a cone that has fallen from the tree.'],
+    ['Lichen partners','A lichen combines a fungus with a photosynthetic partner, often an alga. The fungus builds much of the structure; the partner supplies sugars. Look for crusts, leafy lobes and branching tufts on bark.'],
+  ],
+  Acoustics: [
+    ['Echo distance','At about 20 °C sound travels roughly 343 metres each second in air. A clap returning after half a second has travelled about 172 metres. The reflecting wall is half that far away.'],
+    ['Beating tones','Two steady tones at 440 and 443 Hz drift in and out of alignment three times each second. The resulting pulses in loudness slow down as the two frequencies get closer.'],
+    ['An octave','Halve the vibrating length of an ideal stretched string without changing its tension or mass per unit length. Its fundamental frequency doubles. A note at 220 Hz becomes one at 440 Hz.'],
+    ['Standing waves','A string fixed at both ends barely moves at those endpoints. In its second mode the middle also stays still. These stationary points are nodes; the widest excursions occur halfway between them.'],
+    ['Sampling sound','A recording at 48 kHz takes 48,000 samples per second. Frequencies at or above 24 kHz cannot be represented unambiguously. A filter removes these before sampling to prevent false lower tones.'],
+    ['Room reflections','Compare a handclap in an empty room with one in a furnished room. Curtains and upholstery absorb some energy, especially at higher frequencies. Hard parallel walls can produce a brief flutter of repeated echoes.'],
+  ],
+  Workshop: [
+    ['Checking a square','Hold a square against a straight edge and draw a line. Flip the square, align it at the same mark and draw again. Any gap at the far end shows twice the angular error of the tool.'],
+    ['Seam allowance','For a finished 20 cm square with a 1 cm seam allowance on every side, cut a 22 cm square. Mark the stitching line separately from the cutting line so the allowance is not added twice.'],
+    ['Running stitch','Pass the needle alternately up and down through both layers. Keep the gaps even and the thread just taut enough to lie flat. Long stitches are useful for temporary basting; short ones hold more firmly.'],
+    ['Wood movement','A board changes width more than length as humidity changes. A wide tabletop fixed across its grain needs room to move. Slotted fastener holes can let the top expand without splitting.'],
+    ['Dovetail joints','The flared tails of one board fit matching gaps between the pins of another. A pull across the narrow necks locks the joint. A drawer front uses that geometry to resist being pulled off.'],
+    ['Vernier scales','If ten small divisions span nine millimetres, each is 0.9 mm wide. Read the whole millimetres before zero, then add 0.1 mm for each division up to the line that coincides with the main scale.'],
+  ],
+  Navigation: [
+    ['Reciprocal bearings','To face back along a bearing, add 180° and wrap at 360°. A bearing of 235° becomes 55°. This reverses direction but does not correct any drift that happened along the way.'],
+    ['Dead reckoning','Start at a known position and record heading, speed and elapsed time for each leg. At 5 knots for 24 minutes you travel 2 nautical miles. A sideways current can put the actual position elsewhere.'],
+    ['Latitude','Latitude measures angular position north or south of the equator. One minute of latitude spans roughly one nautical mile. A minute of longitude shrinks as you approach a pole.'],
+    ['The date line','Cross the international date line westward and advance the calendar by a day. Cross eastward and subtract one. The line bends around island groups to keep neighbouring communities on the same date.'],
+    ['Pace counting','Walk a measured 100 m several times and count each landing of your right foot. Average the counts. If you get 65, then 130 right-foot landings suggest about 200 m on similar ground.'],
+    ['Transit lines','Two landmarks that appear one above the other define a line through your position. Move sideways and they separate. The nearer landmark shifts faster, revealing which side of the line you are on.'],
+  ],
+  Games: [
+    ['Knight tours','A chess knight changes square colour on every move. A closed tour therefore visits equal numbers of both colours. A 5 × 5 board has 13 of one and 12 of the other, so no closed tour exists.'],
+    ['Nim with one heap','Start with 15 counters. Take one, two or three; whoever takes the last wins. Take three first. Then make your move and your opponent’s previous move add to four, leaving 8, 4 and finally 0.'],
+    ['Sudoku pairs','Suppose two cells in a row can each hold only 2 or 7. Those two digits must fill those cells in some order. Remove both candidates from every other cell in that row.'],
+    ['Minesweeper edges','A 1 next to exactly one unopened square identifies a mine if none of its neighbours are already flagged. Once the mine is accounted for, all other neighbours of that 1 are safe.'],
+    ['Domino tiling','Remove opposite corners from a chessboard. Both missing squares were the same colour. Each domino covers one light and one dark square, so 31 dominoes cannot cover the remaining unequal counts.'],
+    ['The fifteen puzzle','Slide a tile into the empty space and record the move. A puzzle scrambled only by legal moves can always be solved by reversing them. Swapping just two numbered tiles by hand breaks that guarantee.'],
+  ],
+};
+
+export const fieldbook=Object.entries(chapters).flatMap(([subject,entries])=>
+  entries.map(([title,body],index)=>({subject,title,body,kind:'Article',plate:index+1})));

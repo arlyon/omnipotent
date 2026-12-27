@@ -3,7 +3,7 @@
   import BuildPanel from './BuildPanel.svelte';
   import ScenariosPanel from './ScenariosPanel.svelte';
   import DevicePanel from './DevicePanel.svelte';
-  import {startDevice} from './device.mjs';
+  import {startDevice,temporary} from './device.mjs';
   import {loadShelf,saveShelf,cardName} from './cards.mjs';
   import {liveInk} from './live-ink.mjs';
   import {createEpaperSurface,displayAvailable} from '../../js/epaper.mjs';
@@ -13,12 +13,18 @@
   import {stackBuilder} from '../../js/stack.mjs';
   import {scenarios} from '../../js/scenarios.mjs';
 
-  const modes={inspect:'Inspect',build:'Build',scenarios:'Scenarios',device:'Device'};
+  import {applyFinish, preferredFinish, field} from '../../js/finish.mjs';
+  const displayOnly=temporary && window.frameElement?.dataset.view==='d';
+  document.documentElement.dataset.storage=temporary?'temporary':'persistent';
+  const modes={build:'Configure',device:'Use device',inspect:'Inspect',scenarios:'Scenarios'};
   const query=new URLSearchParams(location.hash.slice(1));
   const undo=$state([]),redo=$state([]);
-  let mode=$state('inspect'),removed=$state.raw(new Set()),selected=$state(null),isolated=$state(null);
+  let mode=$state('build'),removed=$state.raw(new Set()),selected=$state(null),isolated=$state(null);
   let stack=$state.raw(['head','battery']),hideShell=$state(false),expanded=$state(false);
-  let light=$state('studio'),colour=$state('Original'),message=$state('Loading CAD assembly…');
+  const initialFinish=preferredFinish(query.get('colour'));
+  let light=$state('studio'),colour=$state(initialFinish),message=$state('Loading CAD assembly…');
+  let interest, previewed=$state(false);
+  applyFinish(initialFinish);
   let scene,aside,framebuffer,ui,builder,view,viewpoint='hero',request=0;
   let ready=$state(false),failed=$state(false);
   let device=$state.raw(null),power=$state('starting'),reason=$state('');
@@ -87,9 +93,10 @@
     if(!displayConnected && ui && !ui.frozen) ui.disconnect();
     updateInk();
   }
-  function pose(name){viewpoint=name;view.pose(name);}
+  function pose(name){viewpoint=name;view?.pose(name);}
   function refresh(move){
-    view.update({removed,selected,isolated,hideShell,stack:mode==='build'?builder.show(stack):null,reading:mode==='scenarios'},move);
+    const layers=mode==='build'||mode==='device'?builder.show(stack):null;
+    view?.update({removed,selected,isolated,hideShell,stack:layers,reading:mode==='scenarios'},move);
   }
   function verb(id){
     const out=removed.has(id);
@@ -133,6 +140,12 @@
   }
   function replay(from,to,key){const op=from.pop();to.push(op);apply(op[key],op.id);}
   function pick(id){
+    if(mode==='build') {
+      selected=id ?? null;
+      message=id ? label(id) : 'Drag to rotate · select a part to inspect';
+      aside.scrollTop=0;
+      return;
+    }
     if(mode!=='inspect'||boards[id]) return;
     if(!id||isolated) return focus(null);
     if(!removed.has('sled')&&['sled','board','cover','contacts','cell1','cell2','cell3'].includes(id)) id='sled';
@@ -156,11 +169,11 @@
   }
   async function configure(value){
     const token=++request;
-    if(value.includes('usb')){try{await view.boards();}catch{message='Could not load USB base. Try again.';return;}}
+    if(value.includes('usb')){try{await view?.boards();}catch{message='Could not load USB base. Try again.';return;}}
     if(token!==request)return;
-    stack=value;syncPower();pose(value.includes('battery')?'hero':value.includes('usb')?'dock':'top');refresh();
+    selected=null;stack=value;syncPower();pose(value.includes('battery')?'hero':value.includes('usb')?'dock':'top');refresh();
   }
-  function palette(name){colour=name;view.palette(...finishes[name]);}
+  function palette(name){colour=name;applyFinish(name);view?.palette(...finishes[name]);}
   function lighting(name){light=name;document.body.dataset.light=name;view.lighting(name);}
   async function share(){
     const hash=new URLSearchParams({mode,colour,light,view:viewpoint,out:[...removed].join(','),stack,part:selected||'',case:document.getElementById('housing').checked?'1':'0'});
@@ -172,7 +185,7 @@
     const display=displayAvailable?createEpaperSurface({state:'ready'}):null;
     if(display){ui=scenarios(display,()=>mode==='scenarios');live=liveInk(display);framebuffer.append(display.canvas);}
     builder=stackBuilder(configure);
-    view=await benchView(scene,display,pick,fallback,builder.remove);
+    if(!displayOnly)view=await benchView(scene,display,pick,fallback,builder.remove);
     const out=(query.get('out')||'').split(',');
     // A shared view describes the final pose, not the order of operations.
     if(out.includes('sdCard')||(!query.has('out')&&!shelf?.inserted))removed=new Set(['sdCard']);
@@ -180,12 +193,12 @@
     const modules=query.get('stack')?.split(',')??[];
     let start=0;
     if(modules.length&&modules.every(id=>{start=['head','battery','battery','usb'].indexOf(id,start)+1;return start>0;})){
-      if(modules.includes('usb'))await view.boards();stack=modules;
+      if(modules.includes('usb'))await view?.boards();stack=modules;
     }
-    document.getElementById('housing').checked=query.get('case')==='1';
+    document.getElementById('housing').checked=query.get('case')!=='0';
     syncPower();ready=true;
-    change(Object.hasOwn(modes,query.get('mode'))?query.get('mode'):'inspect');
-    if(Object.hasOwn(finishes,query.get('colour')))palette(query.get('colour'));
+    change(Object.hasOwn(modes,query.get('mode'))?query.get('mode'):'build');
+    palette(colour);
     if(['day','night'].includes(query.get('light')))lighting(query.get('light'));
     const part=query.get('part');
     if(mode==='inspect'&&Object.hasOwn(boards,part))await study(part);
@@ -196,14 +209,14 @@
 </script>
 <svelte:window onkeydown={e=>{if(e.key==='Escape'){expanded=false;document.body.classList.remove('focus');}}}/>
 <header>
-  <a class="wordmark" href="index.html">omnipotent<span class="wordmark-dot">.</span></a>
+  <a class="wordmark" href={field?'index.html?variant=field':'index.html'}>omnipotent<span class="wordmark-dot">.</span></a>
   <nav aria-label="Workbench">{#each Object.entries(modes) as [key,name]}<button disabled={!ready} data-mode={key} aria-pressed={key===mode} onclick={()=>change(key)}>{name}</button>{/each}</nav>
   <div class="row"><button id="share" disabled={!ready} onclick={share}>Copy view</button><button id="capture" disabled={!ready} onclick={()=>view.capture()}>Save PNG ↓</button></div>
 </header>
-<main class={{device:mode==='device',expanded}}>
+<main class={{device:mode==='device',configuring:mode==='build',expanded}}>
   <section class="stage" aria-label="3D assembly">
     <div class="stamp"><span class="kicker" id="section">0{Object.keys(modes).indexOf(mode)+1} / {modes[mode]}</span>
-      <h1 id="title">{selected?label(selected):mode==='build'?'Power stack':mode==='scenarios'?'E-paper':'Omnipotent'}</h1>
+      <h1 id="title">{selected?label(selected):mode==='build'?colour:mode==='scenarios'?'E-paper':'Omnipotent'}</h1>
       <span id="power-state" role="status" data-state={power}>{({online:'Online',offline:'Offline · No power',starting:'Starting…',error:'Device unavailable'})[power]}</span>
     </div>
     <div class="zoom" hidden={!ready}>
@@ -219,6 +232,17 @@
     </div>
   </section>
   <aside bind:this={aside} hidden={mode==='device'} inert={!ready&&!failed}>
+    {#if mode==='build'&&!failed}
+      <div class="customize">
+        <h2>Build yours.</h2>
+        {#if selected}
+          <p>{description(selected)}</p>
+          <button class="primary" onclick={()=>{const id=selected;change('inspect');if(boards[id])study(id);else focus(id);}}>Inspect {label(selected)} ↗</button>
+        {:else}
+          <p>Choose a finish, then fit the parts. Try your build with the firmware running in this browser.</p>
+        {/if}
+      </div>
+    {/if}
     <div id="inspect" hidden={mode!=='inspect'||failed}>
       <span class="kicker">Assembly / B</span><h2>Take it apart.</h2><p>Start with the bottom cap. Click a part to remove or refit it. Its screws move with it.</p>
       <div class="row tools"><button id="undo" disabled={!undo.length} onclick={()=>replay(undo,redo,'before')}>Undo</button><button id="redo" disabled={!redo.length} onclick={()=>replay(redo,undo,'after')}>Redo</button><button class="primary" id="restore" onclick={()=>operate(null)}>Reassemble</button></div>
@@ -246,14 +270,30 @@
       <h3>Board studies</h3><p>Inspect the KiCad exports separately. Not all boards fit this enclosure.</p>
       <div id="boards">{#each Object.keys(boards) as id}<button data-id={id} aria-pressed={selected===id} onclick={()=>study(id)}>{label(id)}<small>Study ↗</small></button>{/each}</div>
     </div>
-    <div id="build" hidden={mode!=='build'}><BuildPanel /></div>
+    <div id="build" hidden={mode!=='build'||failed}><BuildPanel /></div>
     <div id="scenarios" hidden={mode!=='scenarios'}><ScenariosPanel /></div>
     <figure bind:this={framebuffer} id="framebuffer" hidden={!displayAvailable || (mode!=='scenarios'&&selected!=='screen')}><figcaption>Native ink · 296 × 128 <button id="pixels">PNG ↓</button></figcaption></figure>
-    <details id="finish" open hidden={failed}><summary>Finish &amp; lighting</summary>
+    <details id="finish" open hidden={failed}><summary>Finish · {colour}</summary>
       <div id="colours" class="row">{#each Object.entries(finishes) as [name,[a,b]]}<button title={name} aria-label={name} aria-pressed={colour===name} data-colour={name} style:background={`linear-gradient(125deg,${a} 50%,${b} 50%)`} onclick={()=>palette(name)}></button>{/each}</div>
       <div class="row" id="lights">{#each Object.entries({studio:'Studio',day:'Daylight',night:'Dark'}) as [key,name]}<button data-light={key} aria-pressed={light===key} onclick={()=>lighting(key)}>{name}</button>{/each}</div>
     </details>
+    {#if mode==='build'&&!failed}
+      <div class="purchase">
+        <button class="primary" onclick={()=>change('device')}>Try this device ↗</button>
+        <button onclick={()=>{previewed=false;interest.showModal();}}>Register interest</button>
+      </div>
+    {/if}
     <footer><a href="assets/models/omnipotent/assembly.glb" download>Assembly GLB ↓</a> · <a href="docs/cad/assembly/Workbench.FCStd" download>FreeCAD ↓</a><p>Reference hardware, not for fabrication. Fasteners, antenna, screen and cells are provisional.</p></footer>
   </aside>
-  {#if mode==='device'}<DevicePanel {device} {power} {reason} retry={boot} card={mounted} {cardError} bind:target bind:expanded />{/if}
+  {#if mode==='device'}<DevicePanel {device} {displayOnly} {power} {reason} retry={boot} card={mounted} {cardError} bind:target bind:expanded />{/if}
 </main>
+<dialog class="interest" bind:this={interest} aria-labelledby="interest-title" onclose={()=>interest.querySelector('form').reset()}>
+  <h2 id="interest-title">Register interest</h2>
+  <p>{colour} · {stack.map(id=>({head:'Computer',battery:'21700 cartridge',usb:'USB-C base'})[id]).join(' + ')}</p>
+  <p>Preview only. Registration isn’t open yet. Nothing is sent or saved.</p>
+  <form method="dialog" autocomplete="off" onsubmit={event=>{event.preventDefault();previewed=true;}}>
+    <label>Email<input required type="email" placeholder="you@example.com" /></label>
+    <div class="row"><button class="primary">Register interest</button><button type="button" onclick={()=>interest.close()}>Close</button></div>
+    <p role="status">{previewed?'Preview complete. No registration was made.':''}</p>
+  </form>
+</dialog>

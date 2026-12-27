@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf8ef">
+  <title>Omnipotent — A pocket library with its own Wi-Fi</title>
+  <meta name="description" content="An open, portable library for books, maps and manuals. Explore how Omnipotent shares files with nearby devices, even without internet.">
+  <script>
+    const finishes = ['Original', 'Expedition', 'Marine', 'Alpine', 'Camo', 'Carbon'];
+    let initial = new URLSearchParams(location.search).get('colour');
+    if (!finishes.includes(initial)) {
+      try { initial = localStorage.getItem('omnipotent.finish'); } catch {}
+    }
+    document.documentElement.dataset.finish = finishes.includes(initial) ? initial : finishes[0];
+  </script>
+  <link rel="icon" href="./mark.svg">
+  <link rel="stylesheet" href="./paper.css">
+  <script defer src="./play.js"></script>
+</head>
+<body id="top">
+<svg width="0" height="0" class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <g id="mark" stroke="currentColor" stroke-linejoin="round" stroke-width="1.6">
+    <path fill="var(--secondary)" d="m2 19 15-7 15 7v4l-15 8-15-8z"/>
+    <path fill="var(--primary)" d="m2 13 15-7 15 7v4l-15 8-15-8z"/>
+    <path fill="var(--primary)" d="m2 7 15-6 15 6v4l-15 8-15-8z"/>
+    <path fill="none" d="m2 7 15 7 15-7M17 14v5"/>
+    <path stroke="var(--secondary)" d="m13 7 4-1.8L21 7l-4 2z"/>
+  </g>
+  <path id="arrow" d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <g id="wifi" stroke="currentColor" fill="none" stroke-linecap="round" stroke-width="3">
+    <path d="M-20-19q20-17 40 0"/><path d="M-14-13q14-12 28 0"/>
+    <path d="M-7-7q7-6 14 0"/><circle r="1.6" fill="currentColor"/>
+  </g>
+  <g id="book" stroke="currentColor" fill="none" stroke-width="1.65" stroke-linejoin="round">
+    <path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14"/>
+  </g>
+  <pattern id="screenDots" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M0 1h1" stroke="var(--line)" stroke-width="1"/></pattern>
+  <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(34)"><path d="M0 0v6" stroke="var(--line)" stroke-width="1.25"/></pattern>
+  <pattern id="mesh" width="7" height="6" patternUnits="userSpaceOnUse"><path d="M1 2h3" stroke="var(--line)" stroke-width="2.5" stroke-linecap="round"/></pattern>
+  <linearGradient id="enamel">
+    <stop stop-color="#171320" stop-opacity=".34"/><stop offset=".16" stop-color="#322632" stop-opacity=".13"/>
+    <stop offset=".24" stop-color="white" stop-opacity=".35"/><stop offset=".32" stop-color="white" stop-opacity="0"/>
+    <stop offset=".9" stop-color="white" stop-opacity=".06"/><stop offset="1" stop-color="#14111a" stop-opacity=".17"/>
+  </linearGradient>
+  <linearGradient id="tube" x2="0" y2="1">
+    <stop stop-color="white" stop-opacity=".6"/><stop offset=".38" stop-color="white" stop-opacity="0"/><stop offset=".68" stop-color="#241828" stop-opacity=".14"/><stop offset="1" stop-color="#100e15" stop-opacity=".55"/>
+  </linearGradient>
+  <g id="screw" stroke-width="1.15"><circle r="4" fill="var(--aluminium)"/><path d="m-2 0h4M0-2v4"/></g>
+  <g id="rock">
+    <path class="shade" d="m-20 2 32 5 19-4-36-6z"/>
+    <path fill="var(--metal)" d="m-18 0 6-11 10-5 9 2 10 13-12 5-18-1z"/>
+    <path fill="var(--plate)" d="m-18 0 6-11 10-5 9 2-9 6-4 8-7 3z"/>
+    <path fill="url(#hatch)" d="m7-14 10 13-12 5-11-4 4-8z"/>
+  </g>
+  <g id="fir">
+    <path class="shade" d="m-12 0 34 3 6-2 25-1-12-2 6-2-25-1 2-2-26 1z"/>
+    <path fill="var(--twig)" d="m-3-32 6-2L2 0q-2 2-5 0z"/>
+    <path fill="var(--pine)" d="M0-105Q-7-80-14-68l5-1q-4 14-11 22l7-1q-4 13-12 23 4 4 11 4l-2 4 14 2 5 2 13-5-2-3q9-1 11-4-9-11-13-24l8 3Q12-59 9-70l5 2z"/>
+    <path fill="var(--leaf)" stroke="none" d="m0-101-1 22-4 12 5-2-6 20 5-2-7 16 6-2-8 16-2-2-10-3 13-25-8 1 11-22-5 1z"/>
+    <path fill="url(#hatch)" opacity=".7" stroke="none" d="M0-105 14-68 9-70 20-46 12-49 25-25 13-20 16-17 3-13l-5-2 7-16-5 1 5-21-5 3 4-19z"/>
+    <path fill="none" d="m-9-69 4-3m14 2-3-3m-19 25 5-5m20 4-5-5M-15-33l4-6m16 4 3 7m-9-31 1 5"/>
+  </g>
+  <g id="tuft" fill="none"><path d="m-6 0-3-5m8 5-1-8m6 7 3-4m5 2h2M-13 1h-2"/></g>
+  <g id="copse">
+    <use href="#fir" transform="translate(34 -13) scale(.73)"/>
+    <use href="#fir"/><use href="#fir" transform="translate(-29 13) scale(.57)"/>
+    <use href="#tuft" x="15" y="11"/><use href="#rock" transform="translate(47 1) scale(.6)"/>
+  </g>
+  <g id="bird" stroke-width="1.8" fill="none"><path d="M-9-3Q-3-4 0 2q2-8 10-9"/></g>
+  <g id="stars" fill="var(--starlight)" stroke="none">
+    <path d="M0-7Q1-1 6 0 1 1 0 7-1 1-6 0-1-1 0-7ZM93 7q.7 5 5 6-4 1-5 6-1-5-5-6 4-1 5-6Z"/>
+    <circle cx="23" cy="28" r="1.8"/><circle cx="-15" cy="53" r="1.3"/>
+    <circle cx="78" cy="-23" r="1.25"/><circle cx="-34" cy="-13" r="1.2"/>
+  </g>
+  <g id="cloud" fill="var(--cloud)">
+    <path d="M-58 0q3-10 18-10 2-12 17-11 7-19 26-15 15 2 19 17 19-3 23 11 15-3 18 8z"/>
+    <path d="M-30-11q5-8 15-6 1-6 6-8M24-11q7-2 12 3M-33 6h45m6 0h11" fill="none"/>
+  </g>
+  <g id="hiker" stroke-width="1.65">
+    <path class="shade" d="m-8 0 28 1 9-4-30-1z"/>
+    <path fill="none" stroke-width="5.5" d="m-3-21-1 13-3 7h-3m11-20 2 9L7 0h3"/>
+    <rect x="-12" y="-32" width="11" height="18" rx="3" fill="var(--yellow)"/>
+    <path fill="var(--primary)" d="M-6-17v-14q0-4 6-4t6 5v13z"/>
+    <path fill="#eeb78b" d="M-3-37v-7h10v6q-2 6-8 4z"/>
+    <path fill="var(--primary)" d="M-5-41q-2-11 6-11 6 0 6 8l5 2v1z"/>
+    <path fill="var(--secondary)" d="M-5-45h12v4H-5z"/>
+    <path d="M-5-41h6v6h-5zM4-39h.4"/>
+    <path d="m10-34 6 32"/><path stroke-width="5" fill="none" d="m0-29 4 5 7-3"/>
+    <path stroke="var(--primary)" stroke-width="2.5" fill="none" d="m0-29 4 5 7-3"/>
+  </g>
+  <g id="camp">
+    <path class="shade" d="m-6-3 55-18 93 12-49 20-40 6z"/>
+    <path fill="var(--yellow)" d="m-3-3 40-52 51-10 39 57-68 22z"/>
+    <path d="M-3-3Q22-22 37-55q2 33 22 69z" fill="var(--fly)"/>
+    <path d="m12 1 22-40L45 10z" fill="var(--window)"/>
+    <path d="M37-55q30-1 51-10 4 29 39 57L59 14Q38-25 37-55Z" fill="var(--primary)"/>
+    <path fill="none" d="M-16 2 42-61m-10-1 3 5M97-70l-8 4 49 63M7-2l22-28M49 0l4 10 14-5"/>
+    <path stroke="var(--secondary)" fill="none" stroke-width="2" d="M44-50q19-1 42-9"/>
+    <path d="m82-30 6 1 7-2 10 12-18 6z" fill="url(#hatch)"/>
+    <path stroke-width="3" d="m-18-4 3 9m154-11-2 6"/>
+  </g>
+  <g id="pinecone" fill="var(--twig)" stroke-width="1">
+    <path d="M0 4C-11-2-9-19-1-28 8-24 14-2 0 4Z"/>
+    <path d="m-6-17 5 4 6-5M-7-11l6 4 8-5M-5-5l5 3 6-4M-4-22l4 4 3-4" fill="none"/>
+  </g>
+  <g id="needle" stroke-width="1.15" fill="none">
+    <path d="M0 0Q5-30 2-49M1-4l-10-16M2-7l11-13M2-9l-11-19M2-12l13-16M3-14l-14-23M3-18l13-19M3-20l-12-23M3-24l12-19M3-27l-8-21M3-30l7-18M3-33l3-17M3-33l-4-16"/>
+  </g>
+  <g id="botany" fill="none">
+    <path stroke-width="2" d="m-14 32 16-40 25-12M-8 12l-12-31"/>
+    <use href="#needle" transform="translate(0 -4) rotate(12)"/>
+    <use href="#needle" transform="translate(11 -11) rotate(57) scale(.75)"/>
+    <use href="#needle" transform="translate(-9 10) rotate(-40) scale(.9)"/>
+    <use href="#pinecone" transform="translate(-6 7) rotate(131)"/>
+  </g>
+  <!-- Local origin is the top left corner of the face, before projection. -->
+  <path id="face" d="M-14 26Q-14-2 16 0h40q7 0 17 4t20 4l73 10q25 3 25 33v178H0q-14 0-14-7Z"/>
+  <path id="shell" d="M-47 210V0q0-17 18-24l39-12q9-3 25 2l16 6q8 3 16 1l70-22q15-5 29 2l25 11q16 7 16 29v172L0 233q-8 2-15-2Z"/>
+  <clipPath id="profile"><use href="#shell"/></clipPath>
+  <g id="radio" transform="translate(1 -29)">
+    <path d="M-13 0v-17q0-7 13-7t13 7V0q0 6-13 6t-13-6z" fill="var(--aluminium)"/>
+    <path d="M-8-16V3m4-17V4" fill="none" stroke="#fff" stroke-width="2.5"/>
+    <path fill="var(--rubber)" d="M-11-12v-8l4-59q1-3 7-3t7 3l4 59v8q-11 6-22 0Z"/>
+    <path stroke="var(--metal)" d="m-4-77-3 53m-1 7 3 1m-4-5q8 3 17 0" opacity=".8"/>
+  </g>
+  <g id="screen">
+    <rect x="23" y="44" width="141" height="78" rx="6" fill="var(--side)"/>
+    <rect x="26" y="40" width="141" height="79" rx="6" fill="var(--rubber)"/>
+    <path fill="none" stroke="#fbf9f2" stroke-width="1.3" opacity=".5" d="M32 111V49q0-3 4-3h119"/>
+    <rect x="35" y="50" width="124" height="59" rx="1" fill="#f7f4dc"/>
+    <g stroke="#222b2b" fill="#222b2b">
+      <use href="#wifi" transform="translate(52 71) scale(.52)" color="#222b2b"/>
+      <text x="68" y="71" font-size="15" font-weight="600" stroke="none">Library</text>
+      <path fill="none" d="M136 61h13v7h-13zm15 2v3m-12-3v3m3-3v3m3-3v3"/>
+      <path d="m36 103 14-10 7 4 17-17 9 9 7-5 12 10 15-17 4 7 5-3 15 15 7-4 10 10v6H36z" stroke-width="1.2"/>
+      <path fill="#f7f4dc" stroke="none" d="m60 100 14-18 11 14-10-8-5 9 2-10zm40 3 17-23-3 10-3-1-3 8-2-1zm22-17 4-3 10 12-9-5 1-3-4 2z"/>
+      <circle cx="100" cy="81" r="4" stroke="none"/>
+    </g>
+    <rect x="35" y="50" width="124" height="59" fill="url(#screenDots)" opacity=".2"/>
+  </g>
+  <g id="ridge">
+    <rect x="96" width="75" height="14" rx="7" fill="var(--secondary)"/>
+    <rect x="96" width="75" height="14" rx="7" fill="url(#tube)"/>
+    <path stroke="#fff" stroke-opacity=".8" d="M102 3h60"/>
+  </g>
+  <g id="case">
+    <g clip-path="url(#profile)">
+      <use href="#shell" fill="var(--primary)"/>
+      <path fill="var(--secondary)" d="M104-39l33-10q15-5 29 2l27 14q15 7 15 29v170L83 206c-27-42-35-64 20-116s30-49 17-64q-24-28-6-52z" stroke="none"/>
+      <path d="M-45-3q0-15 17-20l38-12q9-3 25 2l16 6q8 3 16 1l70-22q15-5 29 2l27 14q9 5 12 17l-155 49z" fill="white" opacity=".42" stroke="none"/>
+      <path d="M-47 210V0q0-17 18-24l26 12q-10 13 7 42v200Z" opacity=".25" fill="var(--line)" stroke="none"/>
+      <path d="m-43-2 24 11q16 7 23 6" fill="none" opacity=".55"/>
+      <g transform="skewY(-18) scale(1.085 1.015)">
+        <use href="#face" fill="var(--primary)" stroke="none"/>
+        <path fill="var(--secondary)" d="M121 12l45 6q25 3 25 33v178H77c-16-28-41-51 16-87s53-53 26-88q-16-21 2-46Z" stroke="none"/>
+        <use href="#face" fill="url(#enamel)" stroke-width="1.25"/>
+        <path fill="none" stroke="#fff" opacity=".7" stroke-width="3" d="M-8 42V21q0-14 20-15h40q9 0 17 4m11 3h5m41 7 40 5q16 2 18 19"/>
+        <path d="M4 206V53q0-9 6-9t6 9v153q0 9-6 9t-6-9z" fill="var(--primary)" stroke-width="1.2"/>
+        <path d="M14 54q0-8-4-8T6 54v151q0 6 3 8l1-150q0-10 4-9" fill="var(--line)" opacity=".26" stroke="none"/>
+        <path d="M14 68v137q0 5-2 7" stroke="white" opacity=".55"/>
+        <use href="#screen"/>
+        <use href="#ridge" y="157"/><use href="#ridge" y="182"/>
+        <path fill="none" d="M0 229h191"/>
+      </g>
+      <g transform="matrix(1 .48 0 1 -45 14)">
+        <rect width="23" height="156" rx="7" x="5" y="6" stroke-width="1.25" fill="url(#hatch)" opacity=".6"/>
+        <path stroke-width="2.5" d="M12 20v126m7-119v112" opacity=".65"/>
+      </g>
+    </g>
+    <use href="#shell" fill="none" stroke-width="2.2"/>
+    <use href="#radio"/>
+  </g>
+  <g id="sled">
+    <path d="m-40 208 191-65 49 22v66q0 6-9 10L12 299q-13 4-24-2l-24-12q-4-2-4-7Z" fill="var(--rubber)"/>
+    <path d="m-41 205 192-65 50 22v61q0 7-9 10L12 291q-13 4-24-2l-24-12q-5-2-5-7Z" fill="var(--secondary)"/>
+    <path d="m-41 205 37 17 205-60v61q0 7-9 10L12 291q-13 4-24-2l-24-12q-5-2-5-7Z" fill="url(#enamel)" stroke="none"/>
+    <path d="M-41 205v65q0 5 5 7l24 12V219z" fill="var(--line)" opacity=".27"/>
+    <path d="M-39 215l33 17q6 3 18-1l187-61" stroke-width="8" opacity=".18" fill="none"/>
+    <path d="m-12 229 0 59M-3 238v52M184 178v57" fill="none" stroke-width="1"/>
+    <path d="M4 240v49M190 181v48" stroke="white" opacity=".64" stroke-width="2.6"/>
+    <use href="#screw" x="-24" y="252"/><use href="#screw" x="14" y="257"/><use href="#screw" x="192" y="201"/>
+  </g>
+  <g id="pocket">
+    <path class="shade" d="M-49 273 96 218l148-8 191 21-122 45L0 307Z"/>
+    <path d="M-53 278 138 204l153 20-21 31L5 305Z" stroke="none" fill="url(#hatch)" opacity=".6"/>
+    <use href="#sled"/><use href="#case"/>
+  </g>
+  <g id="mast">
+    <path fill="var(--rubber)" d="M-11 0v-18q0-9 11-9t11 9V0q-11 6-22 0Z"/>
+    <path fill="var(--plate)" d="M-9-18v-98q1-7 9-7t9 7v98q-9 5-18 0Z"/>
+    <path fill="url(#enamel)" d="M-9-18v-98q1-7 9-7t9 7v98q-9 5-18 0Z"/>
+    <path d="M-8-33q8 3 16 0m-16 5q8 3 16 0m-16 5q8 3 16 0M-8-112q8 3 16 0" stroke-width="1" fill="none"/>
+    <use href="#screw" y="-9"/>
+  </g>
+  <g id="globe" fill="none" stroke-width="2">
+    <circle r="15"/><ellipse rx="6.7" ry="15"/><path d="M-15 0h30M-12-9h24M-12 9h24"/>
+  </g>
+  <path id="wire" d="M154 312C98 333 78 295 101 274S79 207 29 237S-12 288-160 269L-630 220"/>
+  <path id="contour" d="M-6 19Q21-4 41 4T76 1 118 6 130 31 174 47 180 74 202 112 225 148 160 151 88 144 60 118 13 104-14 80Z"/>
+  <clipPath id="map-window"><path d="M0 0h211v128H0z"/></clipPath>
+  <g id="chart" clip-path="url(#map-window)">
+    <path d="M0 0h211v128H0z" fill="#f3efd8"/>
+    <path d="M-6 65C40 33 30 131 145 90S138 22 219 25V144H-6Z" fill="#b5c899"/>
+    <path d="M-6 22q43-26 63 1t57 4 67-36H-6Z" fill="#cad1ab"/>
+    <g transform="translate(70 41) rotate(-19)" stroke-width="1.1" fill="none" stroke="#a49168">
+      <use href="#contour" x="-91" y="-73"/>
+      <use href="#contour" transform="scale(.92)" x="-91" y="-73"/>
+      <use href="#contour" transform="scale(.84)" x="-91" y="-73"/>
+      <use href="#contour" transform="scale(.76)" x="-91" y="-73"/>
+      <use href="#contour" transform="scale(.68)" x="-91" y="-73"/>
+      <use href="#contour" transform="scale(.6)" x="-91" y="-73"/>
+      <use href="#contour" transform="scale(.52)" x="-91" y="-73"/>
+      <use href="#contour" transform="scale(.44)" x="-91" y="-73"/>
+      <use href="#contour" transform="scale(.36)" x="-91" y="-73"/>
+      <use href="#contour" transform="scale(.28)" x="-91" y="-73"/>
+      <use href="#contour" transform="scale(.2)" x="-91" y="-73"/>
+    </g>
+    <path d="M-9 119Q13 90 55 102t35-3 32-14 23-32 23-15 41-37" fill="none" stroke="#7ab7c6" stroke-width="5"/>
+    <path d="M139 149Q137 118 159 109T179 83 205 66M132 150Q127 115 153 106T175 81 202 58M119 150Q119 111 146 103T167 80 203 49" stroke="#a49168" stroke-width="1.1" fill="none"/>
+    <path d="M29 107Q34 78 75 83t41-11q-1-15 15-22 10-7-5-11t-9-12q9-11-13-9L71 36" stroke="var(--route)" stroke-width="3.5" fill="none"/>
+    <circle cx="29" cy="107" r="5" fill="white" stroke="#232a26"/>
+    <g transform="translate(71 38)">
+      <path d="M0 0q-19-17-10-25 10-9 20 0Q19-17 0 0" fill="var(--primary)" stroke="#232a26"/>
+      <circle cy="-17" r="4" fill="var(--secondary)" stroke="#232a26"/>
+    </g>
+    <g fill="#222b2b" stroke="none" font-weight="600">
+      <text font-size="11" x="51" y="50">Lookout</text>
+      <text font-size="10" x="41" y="116">Camp</text>
+      <path d="M185 11l-7 21 7-5 7 5z"/>
+      <rect x="178" y="78" width="22" height="39" rx="5" fill="white"/>
+      <path d="M184 89h10m-5-5v10m-5 13h10" stroke="#222b2b"/>
+    </g>
+  </g>
+  <g id="keyrow">
+    <path d="M4 7h203" stroke="var(--rubber)" stroke-width="12" stroke-dasharray="11.5 3.5" stroke-linecap="butt"/>
+    <path d="M7 5h195" stroke="#ecedeb" stroke-width="1.8" stroke-dasharray="4 11" opacity=".7" stroke-linecap="butt"/>
+  </g>
+  <g id="laptop">
+    <path class="shade" d="m879 263 154-61 342 90-259 64z"/>
+    <path d="m879 263 154-61 285 99-213 53z" fill="url(#hatch)" stroke="none"/>
+    <path fill="var(--side)" d="M885 251v10q0 5 8 8l210 74q7 2 16-2l114-62q5-3 5-7v-11Z"/>
+    <path d="m1127 325 17-9m40-21 10-6m6-3 11-6" stroke-width="3.5"/>
+    <path d="M893 249q-14 6-1 11l208 73q10 3 20-2l112-61q12-6-1-11l-210-73q-9-3-18 1z" fill="var(--metal)" stroke-width="2"/>
+    <g transform="matrix(1 .35 -.88 .48 1008 194)" stroke-width="1.2">
+      <rect x="2" y="5" width="216" height="92" rx="7" fill="var(--aluminium)"/>
+      <use href="#keyrow" x="6" y="9"/><use href="#keyrow" x="6" y="23"/><use href="#keyrow" x="6" y="37"/>
+      <use href="#keyrow" x="6" y="51"/><use href="#keyrow" x="6" y="65"/><use href="#keyrow" x="6" y="79"/>
+      <rect x="68" y="80" width="80" height="12" rx="2" fill="var(--rubber)"/>
+      <rect x="66" y="101" width="87" height="33" rx="3" fill="var(--plate)"/>
+    </g>
+    <g transform="matrix(1 .35 -.14 1 1022 41)">
+      <rect width="233" height="154" rx="10" x="4" y="-2" fill="var(--aluminium)" stroke-width="2"/>
+      <rect width="233" height="155" rx="10" fill="var(--rubber)" stroke-width="2"/>
+      <circle cx="116" cy="6" r="2" fill="#edece9" stroke="none"/>
+      <use href="#chart" x="11" y="12"/>
+      <path d="M15 13h58L14 76z" fill="white" stroke="none" opacity=".16"/>
+      <path d="M11 12h211v128H11zM20 153h192" fill="none"/>
+    </g>
+  </g>
+  <g id="reader">
+    <path class="shade" d="m726 403 108 48 120-42 64-6-183-60Z"/>
+    <path d="M717 390v12q0 6 8 9l94 40q9 4 16 0l135-70q7-4 7-8v-12z" fill="var(--side)"/>
+    <path d="m834 441 136-70m-99 57 16-8m47-24 7-4" stroke-width="2.6"/>
+    <g transform="matrix(1 .42 -.92 .48 867 312)">
+      <rect width="112" height="165" rx="11" fill="var(--plate)" stroke-width="2.4"/>
+      <rect width="96" height="136" x="8" y="7" rx="3" fill="#f6f4df"/>
+      <text x="56" y="28" text-anchor="middle" font-size="15" stroke="none" font-weight="600" fill="#27302a">Field guide</text>
+      <path d="M18 34h77M18 123h77m-77 7h56" fill="none"/>
+      <use href="#botany" transform="translate(56 83) scale(.88)"/>
+      <rect x="41" y="151" width="31" height="7" rx="3" fill="var(--metal)"/>
+    </g>
+  </g>
+  <g id="mug">
+    <path class="shade" d="M-31 0Q-20 24 63 9t-30-17Z"/>
+    <path fill="none" stroke-width="12" d="M26-39q31-16 27 6T28-7"/>
+    <path fill="none" stroke-width="7" stroke="var(--secondary)" d="M26-39q31-16 27 6T28-7"/>
+    <path d="M-34-53Q-33-5-29 0q10 17 48 9Q31 5 31-4l3-49Z" fill="var(--primary)"/>
+    <path d="M-34-53Q-33-5-29 0q10 17 48 9Q31 5 31-4l3-49Z" fill="url(#enamel)"/>
+    <ellipse cy="-52" rx="35" ry="15" fill="var(--secondary)"/>
+    <ellipse cy="-52" rx="30" ry="11" fill="#754a39"/>
+    <path d="M-27-49q27-19 54 0-1-14-27-14t-27 14Z" fill="#efe5ce"/>
+    <path fill="var(--secondary)" stroke="none" d="m-18-8 12-19 4 8 5-4L13-6Z"/>
+    <g class="steam" stroke-width="2" fill="none"><path d="M-8-67c-17-13 17-20 0-36M6-74c-6-11 11-16 6-24"/></g>
+  </g>
+  <g id="ranger">
+    <g fill="none" stroke-width="3">
+      <path d="M-24-79-35-1m28-70L-9 9M25-82l10 78M6-91 9-8m-39-65L-9-7m0-60L-31-8m57-59L-7-7m1-62 37 53"/>
+      <path d="m-30-37 24 9 34-13"/>
+    </g>
+    <path d="m-34-89 42-14 28 12v11L-6-64l-28-14z" fill="var(--twig)"/>
+    <path d="m-34-89 28 14 42-16M-6-75v11" fill="none"/>
+    <path fill="var(--secondary)" d="m-26-83 1-29 28-9 26 7v28L-5-73z"/>
+    <path fill="var(--window)" d="m-20-97 11 5v-10l-11-5zm18 6 25-9v-10l-25 9z"/>
+    <path d="m-35-113 36-23 36 17-42 15z" fill="var(--primary)"/>
+    <path d="m-5-104 6-32m-6 35v28m13-23v-8m6 6v-8M1-135v-23"/>
+    <path d="M1-158l25 5-25 7z" fill="var(--cord)"/>
+    <path d="M-15 7 2-66M-6 11l17-74m-11 16 8 3m-10 7 8 3m-11 7 9 3m-11 7 9 3m-12 7 9 3m-12 7 9 3" stroke-width="2"/>
+  </g>
+  <g id="mountains">
+    <path fill="var(--hill)" d="M-64 44Q34 22 62-12l53-44q9-6 19 3l21 8 57-53q7-6 16 0l40 29 12 5 71 58 56-30 9 1 48 34L506 3l60 25Z"/>
+    <path fill="var(--cloud)" d="m61-12 54-44q9-6 19 3l21 8 57-53q7-6 16 0l40 29 12 5 36 30-23-7-19-14-1 8-27-11-8 4-10-20-9 24-6-11-33 32 4-21-38 25-19-10-23 21 4-16Z"/>
+    <path fill="url(#hatch)" d="m228-98 52 34 70 58-29-11-14 2-49-24-22-44Z" stroke="none" opacity=".28"/>
+    <path d="m206-80-11 14m7-13-14 10m60-2 10 5m-116 29-10-6m-23 35 23-21 27 19 44 4M298-25l32 14M25 16 51 4m313-8 26-11" fill="none"/>
+    <path d="m-5 20 62-9 65-12 120 5 109 6 85 17 101 14v24H-4Z" fill="var(--paper)" stroke="none"/>
+  </g>
+  <g id="footbridge" fill="var(--twig)">
+    <path d="M-52-8q49-35 104 7v5q-52-32-104-7z"/>
+    <path d="m-52-8 24-15q53-29 104 9L52-1q-55-40-104-7z" fill="var(--fly)"/>
+    <path d="m-42-14 25-14m-11 9L-5-32m-10 10L8-35M-2-23l23-13M12-22l24-13M24-19l24-12M33-15l24-12M43-9l24-13" fill="none"/>
+    <path stroke-width="3" d="M-44-5v-20M44 1v-21M-11-16v-21m27 25v-24M-25-24v-17M69-14v-19"/>
+    <path d="M-44-24q39-23 88 4M-25-40q49-23 94 8" fill="none"/>
+  </g>
+  <g id="terrain">
+    <path d="M-120 312Q36 352 145 282C318 175 424 168 579 237Q759 314 902 243T1208 193Q1349 256 1510 199L1510 272Q1353 254 1267 350T1014 401Q877 372 775 423T435 431Q363 408 305 340T72 374Z" fill="var(--ground)" stroke="none"/>
+    <g fill="none" stroke="var(--contour)" stroke-width="1.2">
+      <path d="M-65 293C223 417 119 152 431 192S744 335 948 223 1275 263 1512 191"/>
+      <path d="M-66 278C230 398 84 141 433 178S743 316 943 207 1247 261 1512 174"/>
+      <path d="M-67 264C229 387 85 133 436 165S736 295 939 194 1249 244 1512 157"/>
+      <path d="M232 379Q281 361 346 408T516 463M205 398Q280 370 345 421T496 474M210 410Q279 382 339 432T468 481M233 415Q280 394 333 441T452 490"/>
+      <path d="M881 468Q927 390 1085 436T1326 383 1509 285M893 474Q947 394 1080 447T1337 397 1519 301M910 478Q953 407 1077 458T1355 403 1514 319"/>
+    </g>
+    <g fill="var(--river)" stroke="var(--contour)">
+      <path d="M-350 393C231 365 263 375 386 340S477 296 555 290L690 272Q758 247 827 248T965 179Q1055 108 1240 188L1240 200Q1055 120 976 186Q904 259 849 258T699 284L568 304C476 309 551 369 300 387C66 404-119 426-350 419Z"/>
+      <path fill="none" d="M187 385q171-4 250-42t81-42M367 370q58-12 88-34m-12 16 12-6M759 262q38-9 60-8" stroke="var(--cloud)" stroke-width="2"/>
+    </g>
+    <use href="#footbridge" transform="translate(402 340) scale(.78) rotate(52)"/>
+    <use href="#tuft" x="267" y="349"/><use href="#tuft" x="353" y="353"/><use href="#tuft" x="399" y="405"/>
+    <use href="#tuft" x="610" y="429"/><use href="#tuft" x="995" y="357"/><use href="#tuft" x="889" y="307"/>
+    <use href="#tuft" x="928" y="424"/><use href="#tuft" x="1167" y="388"/><use href="#tuft" x="1279" y="365"/>
+    <path fill="none" d="M59 351h28m-15 7h48m184-6h11m-7 5h19m225 63h31m-14 5h18m20-4h15m330-27h26m28-15h14m155 24h17m-19 6h41"/>
+  </g>
+</defs>
+</svg>
+<header>
+  <a class="brand" href="#top"><svg viewBox="0 0 34 32" aria-hidden="true"><use href="#mark"/></svg>Omnipotent</a>
+  <nav aria-label="Project">
+    <a href="/docs/">Docs</a>
+    <a class="pill" data-mode="build" href="/workbench.html#mode=build&amp;colour=Original&amp;case=1">Workbench <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow"/></svg></a>
+  </nav>
+</header>
+<main>
+  <section class="intro" aria-labelledby="title">
+    <h1 id="title">A pocket library <br>with its own <em>Wi-Fi.</em></h1>
+    <p>Omnipotent shares books, maps and manuals with nearby devices, even without internet.</p>
+  </section>
+  <section class="scene" aria-label="Interactive illustration of Omnipotent at camp">
+    <svg class="panorama illustration" viewBox="0 0 1400 480" aria-hidden="true">
+      <g class="distant">
+        <g class="sky">
+          <use href="#stars" x="129" y="36"/><use href="#stars" x="455" y="39"/>
+          <use href="#stars" x="793" y="56"/><use href="#stars" x="1141" y="40"/>
+        </g>
+        <g class="west">
+          <use href="#mountains" transform="translate(-38 231) scale(.99)"/>
+          <use href="#cloud" transform="translate(81 85) scale(.71)"/>
+          <use href="#cloud" transform="translate(464 113) scale(.69)"/>
+          <use href="#bird" x="254" y="72"/><use href="#bird" x="274" y="55"/><use href="#bird" x="294" y="65"/>
+        </g>
+        <g class="east">
+          <use href="#mountains" transform="translate(1453 210) scale(-1.15 1.25)"/>
+          <use href="#cloud" transform="translate(898 159) scale(.85)"/>
+          <use href="#cloud" transform="translate(1323 62) scale(.92)"/>
+          <use href="#bird" x="946" y="44"/><use href="#bird" x="968" y="32"/>
+        </g>
+      </g>
+      <use href="#terrain" class="terrain scenery"/>
+      <g class="scenery left-grove">
+        <use href="#copse" transform="translate(77 212) scale(.8)"/>
+        <use href="#fir" transform="translate(123 212) scale(.53)"/>
+        <use href="#rock" transform="translate(31 229) scale(.7)"/>
+        <use href="#tuft" x="27" y="256"/>
+        <use href="#copse" transform="translate(492 189) scale(.93)"/>
+        <use href="#fir" transform="translate(546 226) scale(1.13)"/>
+        <use href="#rock" x="511" y="235"/>
+      </g>
+      <g class="scenery right-grove">
+        <use href="#ranger" class="watch" transform="translate(1311 246) scale(.87)"/>
+        <use href="#fir" transform="translate(1378 261) scale(.98)"/>
+        <use href="#copse" transform="translate(1263 274) scale(.77)"/>
+        <use href="#rock" x="1357" y="283"/>
+        <use href="#tuft" x="1323" y="272"/><use href="#tuft" x="1313" y="307"/>
+        <use href="#copse" transform="translate(923 249) scale(.8)"/>
+        <use href="#fir" transform="translate(968 230) scale(.43)"/>
+        <use href="#fir" transform="translate(829 252) scale(.74)"/>
+        <use href="#rock" transform="translate(861 266) scale(.8)"/>
+      </g>
+      <g class="island">
+        <use href="#pocket" transform="translate(614 130)"/>
+        <g transform="translate(648 49) rotate(74) scale(1.38)" class="local" stroke-width="3.3" fill="none">
+          <path d="M-22-27q22-19 44 0" class="wave3"/><path d="M-15-19q15-13 30 0" class="wave2"/>
+          <path d="M-8-11q8-7 16 0" class="wave1"/>
+        </g>
+      </g>
+      <g class="scenery camp">
+        <use href="#camp" transform="translate(441 420) scale(.91)"/>
+        <use href="#tuft" x="515" y="445"/>
+        <use class="walker" href="#hiker" transform="translate(541 356) scale(.95)"/>
+        <use href="#rock" transform="translate(509 312) scale(.67)"/>
+        <use href="#rock" transform="translate(492 316) scale(.37)"/>
+        <use href="#tuft" x="489" y="333"/>
+      </g>
+      <g class="desk"><use href="#laptop" class="open-map"/></g>
+      <use href="#wifi" transform="translate(965 105) rotate(-15) scale(.86)" class="local laptop-signal"/>
+      <use href="#wifi" transform="translate(846 310) rotate(-13) scale(.72)" class="local reader-signal"/>
+      <g class="scenery break">
+        <use href="#mug" transform="translate(1262 389) scale(.98)"/>
+        <use href="#pinecone" transform="translate(1311 406) rotate(62) scale(1.14)"/>
+        <use href="#needle" transform="translate(1322 398) rotate(68)"/>
+        <use href="#tuft" x="1346" y="400"/>
+      </g>
+      <g class="network">
+        <g id="router">
+          <path class="shade" d="m153 277 226-81 196 40-200 86-102 22z"/>
+          <path d="m163 271 127-42 238 14-211 86-45 8z" fill="url(#hatch)" stroke="none"/>
+          <path d="M170 256v14q0 7 10 12l73 41q12 7 25 3l201-65q10-3 10-12v-12z" fill="var(--rubber)"/>
+          <path d="M154 227v37q0 9 13 15l83 47q10 6 27 1l214-70q11-4 11-14v-36z" fill="var(--plate)"/>
+          <path d="M154 227v37q0 9 13 15l83 47q10 6 27 1l214-70q11-4 11-14v-36z" opacity=".58" fill="var(--metal)"/>
+          <path d="M154 227v37q0 9 13 15l83 47q10 6 27 1l-1-46z" fill="var(--side)"/>
+          <path d="M155 237q0 5 11 11l86 48q10 6 25 1l214-70q10-3 10-9" fill="none" stroke-width="2"/>
+          <path d="M155 256q0 6 12 12l85 48q9 6 25 1l214-70q10-3 10-9" fill="none" stroke-width="1.2"/>
+          <path d="M161 220q-15 5 2 17l88 49q10 6 25 1l214-70q24-8 1-20l-86-47q-11-6-25-2Z" fill="var(--plate)" stroke-width="2"/>
+          <path d="M167 223q-6 4 0 7l88 49q10 5 20 1l213-69q11-4 1-8l-87-48q-9-5-19-2Z" fill="none" stroke="white" opacity=".82" stroke-width="2.5"/>
+          <g transform="matrix(1 -.325 .85 .48 158 225)">
+            <rect x="34" y="15" width="178" height="41" rx="7" fill="url(#mesh)" stroke="none"/>
+            <use href="#globe" transform="translate(121 87) scale(1.32)"/>
+            <path d="M45 75h38m-38 7h38m-38 7h38m-38 7h38m-38 7h38m76-28h38m-38 7h38m-38 7h38m-38 7h38m-38 7h38" stroke-width="2.1"/>
+          </g>
+          <g transform="matrix(1 -.325 0 1 283 304)">
+            <rect width="113" height="10" rx="4" y="-8" fill="url(#mesh)" stroke="none"/>
+            <path d="M126-7h55q4 0 4 4t-4 4h-55q-4 0-4-4t4-4z" fill="var(--rubber)"/>
+            <path d="M129-3h6m6 0h6m6 0h6m6 0h6" stroke="var(--light)" stroke-width="3" class="wan-led"/>
+          </g>
+          <g transform="matrix(1 .56 0 1 209 283)">
+            <rect x="-27" y="-20" width="54" height="39" rx="4" fill="var(--cord)"/>
+            <path fill="var(--rubber)" d="M-20-12H-8v-4H8v4h12v25h-40z"/>
+            <path d="M-14 7v4m4-4v4m4-4v4m4-4v4m4-4v4m4-4v4m4-4v4m4-4v4" stroke="#ffcf66" stroke-width="1.7"/>
+          </g>
+          <use href="#mast" x="195" y="220"/><use href="#mast" x="384" y="161"/>
+          <g transform="translate(291 132)">
+            <use href="#globe" class="wan-globe"/>
+            <path d="M-21-21 21 21" stroke-width="4" class="lost"/>
+            <path class="online" d="m-24-2-17-1m20 11-10 5m55-15 17-1M21 8l10 5" fill="none" stroke-width="2.5"/>
+          </g>
+        </g>
+        <g fill="none">
+          <use href="#wire" stroke-width="17" transform="translate(6 12)" stroke="var(--shadow)"/>
+          <use href="#wire" stroke-width="16"/>
+          <use href="#wire" stroke-width="12" stroke="var(--cord)"/>
+          <use href="#wire" stroke-width="3.5" stroke="var(--line)" transform="translate(0 4)" opacity=".24"/>
+          <use href="#wire" stroke-width="2" stroke="#fff" transform="translate(0 -3)" opacity=".62"/>
+          <use href="#wire" stroke-width="3.5" stroke="#fff7cb" class="current"/>
+        </g>
+        <g id="connector" transform="translate(205 280)">
+          <g id="plug">
+          <g class="jack">
+            <path d="m-18-9 26-9 32 18v21l-28 9z" fill="var(--aluminium)"/>
+            <path d="m-18-9 26-9 32 18-28 10z" fill="var(--plate)"/>
+            <path d="m-2-10 10-4m-6 6 10-4m-6 6 10-4m-6 6 10-4m-6 6 10-4M18 0l10-4m-6 6 10-4m-6 6 10-4" stroke="#b57a16" stroke-width="1.8"/>
+            <path d="m19 11 17-6v11l-17 6z" fill="var(--plate)"/>
+          </g>
+          <g transform="translate(-1 1)">
+            <path d="m-19-11-34 11v24l35 18 34-11V8Z" fill="var(--cord)"/>
+            <path d="m-53 0 35 19L16 8v23l-34 11-35-18z" fill="var(--line)" opacity=".26"/>
+            <path d="M-18 19v23"/>
+            <path d="m-14 25 25-8m-25 13 25-8m-25 13 25-8"/>
+            <path d="m-41-1 22-7 7 4-22 7z" fill="var(--plate)" opacity=".8" stroke="none"/>
+            <path d="m-36 5 19-12 11 6-19 12z" fill="var(--plate)"/>
+            <path fill="var(--cord)" d="M-43 12q10-6 17 5t0 13l-19 7-14-19Z"/>
+            <path d="M-52 16q12-4 15 17m-22-15q11-2 15 18m-23-15q11-3 15 17" stroke-width="4" fill="none"/>
+          </g>
+        </g>
+          <rect id="grab" x="-77" y="-26" width="106" height="91" rx="15" fill="transparent" stroke="none"/>
+        </g>
+      </g>
+      <g class="paperback"><use href="#reader" class="open-guide"/></g>
+    </svg>
+    <button class="callout toggle" type="button" hidden>
+      <svg class="pointer" viewBox="0 0 48 56" aria-hidden="true"><path d="M46 55Q8 47 10 7m-8 9 8-11 8 12"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 21 5-5M16 3l-4 4m9 1-4 4M6 13l6 6 7-5-9-9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <span>Unplug internet</span>
+    </button>
+    <button class="callout read" type="button" hidden>
+      <svg class="pointer" viewBox="0 0 48 56" aria-hidden="true"><path d="M46 55Q8 47 10 7m-8 9 8-11 8 12"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#book"/></svg>Open field guide
+    </button>
+  </section>
+  <template id="keycap"><svg aria-hidden="true" viewBox="0 0 68 43">
+    <rect x="1" y="4" width="66" height="38" rx="9" fill="var(--secondary)" stroke="#22232b" stroke-width="1.5"/>
+    <rect x="1" y="4" width="66" height="38" rx="9" fill="#161623" opacity=".28"/>
+    <rect x="1" y="1" width="66" height="36" rx="8" fill="var(--secondary)"/>
+    <path d="M38 1C27 12 49 13 34 21S28 31 32 37H9a8 8 0 0 1-8-8V9a8 8 0 0 1 8-8Z" fill="var(--primary)"/>
+    <rect x="1" y="1" width="66" height="36" rx="8" fill="none" stroke="#22232b" stroke-width="1.5"/>
+    <path d="M5 13V9q0-4 5-4h45" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".5" fill="none"/>
+  </svg></template>
+  <div class="controls" hidden>
+    <div class="finish" role="radiogroup" aria-label="Choose a case finish" aria-describedby="hint"></div>
+    <span id="hint" class="sr">Tap a finish, drag across the keys, or use the arrow keys to change the material colours.</span>
+    <p class="feedback" aria-live="polite"></p>
+  </div>
+  <section class="notes" aria-label="Using the library">
+    <article>
+      <svg viewBox="-30 -37 60 48" aria-hidden="true"><use href="#wifi"/></svg>
+      <div><h2>Browse at camp.</h2>
+      <p>Join Omnipotent’s local Wi-Fi and open the library in a browser. Everyone nearby can browse the collection, even when the router has no internet.</p></div>
+    </article>
+    <article>
+      <svg viewBox="-4 -6 32 32" aria-hidden="true"><use href="#book"/></svg>
+      <div><h2>Read on the trail.</h2>
+      <p>Heading out of range? Save a compatible book or map to your own reader before you go. Your copy stays with you while the library sleeps.</p></div>
+    </article>
+  </section>
+  <section class="workbench" aria-labelledby="inside">
+    <svg class="illustration" viewBox="-38 -5 550 405" role="img" aria-label="Illustration of the case and removable sled partially apart">
+      <g transform="translate(336 65) rotate(61) scale(.74)">
+        <path class="shade" d="M-41 422 24 222l128-80 123 53-61 243-141 23Z"/>
+        <g transform="translate(0 139)">
+          <path fill="var(--metal)" d="M-39 212v-180L145-28l55 27v174L-1 240Z"/>
+          <path fill="var(--rubber)" d="M-8 217V46l200-64v174z"/>
+          <path fill="var(--pine)" d="M7 199V56L180 2v142Z"/>
+          <path fill="url(#mesh)" d="M20 184V67l150-47v116Z"/>
+          <path fill="var(--aluminium)" d="m44 146 110-35V29L44 65z"/>
+          <path fill="none" d="M49 141l100-33V36L49 68zM57 110l46-14M57 118l24-8"/>
+          <use href="#screw" x="19" y="63"/><use href="#screw" x="163" y="20"/>
+          <use href="#sled"/>
+        </g>
+        <use href="#case"/>
+      </g>
+    </svg>
+    <div>
+      <p class="eyebrow">Open hardware · In development</p>
+      <h2 id="inside">Inside Omnipotent</h2>
+      <p>The electronics slide out of the shell on a removable sled. Explore the assembly in Workbench, or run the actual firmware in your browser.</p>
+      <a class="pill" data-mode="build" href="/workbench.html#mode=build&amp;colour=Original&amp;case=1">Explore the build <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow"/></svg></a>
+      <a class="text-link" data-mode="device" href="/workbench.html#mode=device&amp;colour=Original&amp;case=1">Run firmware <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow"/></svg></a>
+    </div>
+  </section>
+</main>
+<footer><a class="brand" href="#top"><svg viewBox="0 0 34 32" aria-hidden="true"><use href="#mark"/></svg>Omnipotent</a><span>Concept illustrations</span><a href="/docs/">Documentation <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow"/></svg></a></footer>
+<dialog aria-labelledby="guide-title">
+  <div class="binding">
+    <span>Omnipotent &nbsp; / &nbsp; Local sample</span>
+    <button class="close" aria-label="Close guide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" stroke="currentColor" stroke-width="2"/></svg></button>
+  </div>
+  <div class="page">
+    <div id="needles">
+      <svg class="illustration" viewBox="-100 -64 200 106" aria-hidden="true"><use href="#botany"/><use href="#needle" transform="translate(-65 21) rotate(-13) scale(1.4)"/><use href="#pinecone" transform="translate(67 14) rotate(28) scale(1.8)"/></svg>
+      <h2 id="guide-title">Pine, spruce or fir?</h2>
+      <p>Start where the needles meet the twig. <strong>Pines</strong> usually grow needles in little bundles, often in twos, threes or fives.</p>
+      <p>Single needles? Roll one between your fingers. Most <strong>spruce</strong> needles have four sides and roll easily. A <strong>fir</strong> needle is usually flat, often with two pale stripes underneath.</p>
+    </div>
+    <div id="route" hidden>
+      <svg class="illustration" viewBox="0 0 211 128" aria-hidden="true"><use href="#chart"/></svg>
+      <h2 id="map-title">Reading the ridge</h2>
+      <p>Trace the trail from camp to the lookout. Each thin brown contour joins points of equal elevation. Where lines crowd together, the slope is steeper.</p>
+      <p>Follow the bend near the stream. See how the path winds back on itself? A switchback trades a longer walk for a gentler climb.</p>
+    </div>
+    <div class="turn"><span class="connection"></span><button type="button" class="next">Trail map →</button></div>
+  </div>
+</dialog>
+</body>
+</html>

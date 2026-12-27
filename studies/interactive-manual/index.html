@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Omnipotent — A portable offline library</title>
+  <meta name="description" content="Explore Omnipotent, an open portable library that shares files on a microSD card over local Wi‑Fi.">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="manual.css">
+  <script src="manual.js"></script>
+</head>
+<body>
+  <svg class="parts" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <symbol id="mark" viewBox="0 0 40 40">
+        <path d="M2 12q9 0 16 6v19Q12 32 2 32Zm36 0q-9 0-16 6v19q6-5 16-5Z" fill="currentColor"/>
+        <path d="M10 7q10-10 20 0M15 11q5-5 10 0" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 20 20"><path d="M2 10H18M11 3l7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <linearGradient id="caseLight">
+        <stop stop-color="#091420" stop-opacity=".37"/><stop offset=".035" stop-color="#112538" stop-opacity=".12"/>
+        <stop offset=".085" stop-color="white" stop-opacity=".29"/><stop offset=".16" stop-color="white" stop-opacity=".06"/>
+        <stop offset=".3" stop-color="white" stop-opacity="0"/><stop offset=".78" stop-color="#132536" stop-opacity="0"/>
+        <stop offset=".91" stop-color="#132536" stop-opacity=".09"/><stop offset=".985" stop-color="#132536" stop-opacity=".34"/>
+        <stop offset="1" stop-color="white" stop-opacity=".19"/>
+      </linearGradient>
+      <linearGradient id="rubber">
+        <stop stop-color="#121623"/><stop offset=".12" stop-color="#343844"/><stop offset=".31" stop-color="#585c64"/>
+        <stop offset=".44" stop-color="#333642"/><stop offset=".8" stop-color="#131821"/><stop offset="1" stop-color="#303039"/>
+      </linearGradient>
+      <linearGradient id="steel">
+        <stop stop-color="#515763"/><stop offset=".18" stop-color="#c5c8ca"/><stop offset=".28" stop-color="white"/>
+        <stop offset=".53" stop-color="#9399a0"/><stop offset=".72" stop-color="#e3dfd4"/><stop offset="1" stop-color="#43495a"/>
+      </linearGradient>
+      <linearGradient id="bottom" x2="0" y2="1">
+        <stop stop-color="#fff" stop-opacity=".56"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/>
+        <stop offset=".7" stop-color="#0f2139" stop-opacity=".06"/><stop offset="1" stop-color="#11192b" stop-opacity=".45"/>
+      </linearGradient>
+      <pattern id="shade" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0V4" stroke="#151c2b" stroke-width="1.6"/></pattern>
+      <pattern id="stipple" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(25)"><circle cx="1.5" cy="1.5" r=".8" fill="#1a2434"/></pattern>
+      <pattern id="lcd" width="2" height="2" patternUnits="userSpaceOnUse"><path d="M0 2V0H2" stroke="#506045" fill="none" stroke-width=".45"/></pattern>
+      <path id="shell" d="M3 404V151Q3 109 44 109H79C95 109 96 115 114 115H205Q245 115 245 156V404Z"/>
+      <clipPath id="caseClip"><use href="#shell"/></clipPath>
+      <g id="rib">
+        <rect x="126" y="0" width="94" height="18" rx="9" fill="#172232" opacity=".28" transform="translate(1 3)"/>
+        <rect x="126" y="0" width="94" height="18" rx="9" fill="var(--trim)"/>
+        <rect x="126" y="0" width="94" height="18" rx="9" fill="url(#bottom)"/>
+        <path d="M132 4h79" stroke="white" stroke-width="2" stroke-linecap="round" opacity=".65"/>
+      </g>
+      <g id="case">
+        <g stroke="#101521" stroke-width="1.8">
+          <rect x="44" y="88" width="29" height="26" rx="3" fill="url(#steel)"/>
+          <path fill="url(#rubber)" d="M44 89V79l5-73q0-3 4-3h11q4 0 4 3l5 73v10Z"/>
+          <rect x="43" y="77" width="31" height="16" rx="2" fill="url(#rubber)"/>
+          <path d="M44 81h29M44 85h29M44 89h29M45 106h28"/>
+        </g>
+        <use href="#shell" fill="var(--body)"/>
+        <g clip-path="url(#caseClip)">
+          <path d="M153 102c-2 22-35 48 13 103 67 78-152 99-59 204h153V98Z" fill="var(--trim)"/>
+          <use href="#shell" fill="url(#caseLight)"/>
+          <use href="#shell" fill="url(#stipple)" opacity=".11"/>
+          <path d="M5 399v-245Q5 111 46 111H78q16 0 25 4l105 3q27 0 32 28l-6 11q-6-21-29-21H95q-7-4-23-4H47q-21 0-26 22L15 399Z" fill="white" opacity=".09"/>
+          <path d="M10 158q1-42 38-42h30c12 0 16 6 37 6h89q30 0 33 29" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" opacity=".41"/>
+          <path d="M220 126q25 10 25 35V406H177Q225 376 225 320V163q0-23-5-37Z" fill="url(#shade)" opacity=".26"/>
+          <path d="M6 158V405H15V172Z" fill="url(#shade)" opacity=".35"/>
+          <path d="M4 386q86 17 241 4v14H4Z" fill="url(#stipple)" opacity=".24"/>
+          <rect x="22" y="171" width="13" height="179" rx="7" fill="#0b192d" opacity=".25"/>
+          <path d="M29 350q6 0 6-7V178" stroke="white" stroke-width="2" fill="none" opacity=".55"/>
+          <path d="M23 304V179q0-7 6-7" stroke="#0a192d" fill="none" stroke-width="1.5" opacity=".42"/>
+          <use href="#rib" y="319"/><use href="#rib" y="350"/>
+        </g>
+        <use href="#shell" stroke="#132136" stroke-width="2.5" fill="none"/>
+        <path d="M5 401H243" stroke="#101727" stroke-width="3" opacity=".25"/>
+        <rect x="47" y="164" width="166" height="96" rx="5" fill="#121b26" opacity=".28" transform="translate(2 4)"/>
+        <rect x="47" y="164" width="166" height="96" rx="5" fill="#242731" stroke="#0e1523" stroke-width="2"/>
+        <path d="M49 256v-87q0-3 4-3H208" stroke="#808387" stroke-width="1.5" fill="none"/>
+        <rect x="53" y="177" width="154" height="69" fill="#e4e5d5" stroke="#101822" stroke-width="2"/>
+        <path fill="url(#lcd)" opacity=".45" d="M54 178H206V246H54Z"/>
+        <path d="M54 177H207V182H58V246H54Z" fill="#101924" opacity=".18"/>
+      </g>
+      <g id="cap">
+        <path d="M3 404H245V415Q245 421 239 421H9Q3 421 3 415Z" fill="var(--body)" stroke="#152035" stroke-width="2.5"/>
+        <rect x="4" y="405" width="240" height="14" rx="3" fill="url(#caseLight)"/>
+        <path d="M5 415H243L239 420H9Z" fill="#142134" opacity=".24"/>
+      </g>
+      <g id="screen" fill="#272e30" color="#272e30">
+        <use href="#mark" x="115" y="187" width="30" height="30"/>
+        <text text-anchor="middle" font-family="monospace" font-weight="bold" font-size="13" letter-spacing="1" x="130" y="235">OMNIPOTENT</text>
+      </g>
+    </defs>
+  </svg>
+  <header class="wrap">
+    <div class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>Omnipotent</div>
+    <nav aria-label="Main">
+      <a href="/docs/">Docs</a>
+      <a href="/workbench.html#mode=build&amp;colour=Marine&amp;case=1">Workbench <svg class="external" aria-hidden="true"><use href="#arrow"/></svg></a>
+    </nav>
+  </header>
+  <main>
+    <section class="wrap lab" aria-labelledby="headline">
+      <div class="intro">
+        <div>
+          <h1 id="headline">Pack a <em>library.</em></h1>
+          <p>Omnipotent is an open, portable library. It shares the files on a microSD card with nearby phones and laptops over local Wi‑Fi. No internet needed.</p>
+        </div>
+        <div class="finishes interactive">
+          <div class="fan" role="slider" tabindex="0" aria-label="Enclosure finish" aria-valuemin="1" aria-valuemax="6" aria-valuenow="3" aria-valuetext="Marine">
+            <span class="samples" aria-hidden="true"></span>
+          </div>
+          <div class="switch">
+            <button type="button" class="prev" aria-label="Previous finish"><svg><use href="#arrow"/></svg></button>
+            <span class="finish-label">Finish: <strong>Marine</strong></span>
+            <button type="button" class="next" aria-label="Next finish"><svg><use href="#arrow"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="experiment">
+        <div class="stage">
+          <svg class="route" viewBox="0 0 1000 386" aria-hidden="true">
+            <path d="M354 209Q415 129 490 194M588 209Q645 250 708 195" stroke-dasharray="4 8"/>
+            <path d="M687 199Q697 198 708 195Q704 205 704 216"/>
+          </svg>
+          <div class="papers" aria-hidden="true">
+            <div class="paper map" data-layer="front"><div class="fold"><i></i><i></i><i></i><i></i></div></div>
+            <div class="paper book bike" data-layer="right"><img src="bike.svg" alt=""></div>
+            <div class="paper book birds" data-layer="left"><img src="birds.svg" alt=""></div>
+          </div>
+          <button class="reader interactive" type="button" aria-label="Read the loaded file" hidden>
+            <span>Omnipotent</span>
+            <img src="map.svg" alt="">
+            <strong>Pine Lake</strong>
+            <span>Open file ↗</span>
+          </button>
+          <div class="load-path">
+            <button disabled class="sd" aria-label="Load trail map onto Omnipotent" type="button">
+              <svg aria-hidden="true" viewBox="0 0 100 130">
+                <defs>
+                  <linearGradient id="gold" x2=".45" y2="1"><stop stop-color="#db9234"/><stop offset=".57" stop-color="#ffdc7a"/><stop offset="1" stop-color="#ce852d"/></linearGradient>
+                  <rect id="pin" width="7.5" height="30" y="5" rx="1" fill="url(#gold)" stroke="#f0c779" stroke-width=".7"/>
+                  <path id="memory" d="M4 5Q4 2 7 2H80Q83 2 83 5V45L96 58V82H89V91H96V121L93 124H6Q4 124 4 121Z"/>
+                </defs>
+                <use href="#memory" fill="#0b1120" stroke="#0b1120" stroke-width="2" y="4"/>
+                <use href="#memory" fill="#242734" stroke="#101420" stroke-width="1.8"/>
+                <use href="#memory" fill="url(#shade)" opacity=".45"/>
+                <path d="M6 118V4H80" stroke="#5e626c" stroke-width="1.3" fill="none"/>
+                <use href="#pin" x="8"/><use href="#pin" x="17"/><use href="#pin" x="26" y="3"/><use href="#pin" x="35" y="1"/><use href="#pin" x="44" y="3"/><use href="#pin" x="53"/><use href="#pin" x="62"/><use href="#pin" x="71"/>
+                <path d="M10 52H80L87 60V114H10Z" fill="var(--body)"/>
+                <path d="M58 52c-6 11 16 14 7 29s-31 19-18 33H87V60L80 52Z" fill="var(--trim)"/>
+                <path d="M8 51H81L88 59V115H8Z" fill="#111827" opacity=".38"/>
+                <use href="#mark" width="25" height="25" x="16" y="58" color="white"/>
+                <text x="15" y="105" fill="white" font-family="system-ui,sans-serif" font-size="16" font-weight="bold" letter-spacing="-.6">microSD</text>
+                <path d="M14 120H85" fill="none" stroke="#676771" stroke-width="2.5" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+          <svg class="device" role="img" aria-label="Illustrated Omnipotent receiver with an antenna, two-tone case and small display" viewBox="0 0 248 424">
+            <use href="#case"/><use href="#cap"/><use href="#screen" class="idle"/>
+            <g class="online" fill="#283333">
+              <path d="M114 198q16-14 32 0m-26 6q10-9 20 0m-14 6q4-4 8 0" stroke="#283333" stroke-width="3.5" fill="none"/><circle cx="130" cy="215" r="2"/>
+              <text x="130" y="235" text-anchor="middle" font-weight="bold" font-size="13" font-family="monospace">PINE LAKE</text>
+            </g>
+          </svg>
+          <div class="air" aria-hidden="true"><svg viewBox="0 0 90 74"><path d="M7 25q38-33 76 0M19 39q26-23 52 0M32 53q13-12 26 0"/><circle cx="45" cy="65" r="1"/></svg>Local Wi-Fi</div>
+        </div>
+        <div class="operations interactive">
+          <div class="switch select">
+            <button type="button" class="prev" aria-label="Previous sample"><svg><use href="#arrow"/></svg></button>
+            <strong aria-live="polite">Trail map</strong>
+            <button type="button" class="next" aria-label="Next sample"><svg><use href="#arrow"/></svg></button>
+          </div>
+          <button type="button" class="action load">Load card <svg><use href="#arrow"/></svg></button>
+          <button class="action read" type="button" hidden>Open map <svg class="external"><use href="#arrow"/></svg></button>
+          <button type="button" class="eject" hidden><svg viewBox="0 0 20 20"><path d="M2 13 10 4 18 13Z M2 16H18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg> Eject card</button>
+          <a href="/workbench.html#mode=device&amp;colour=Marine&amp;case=1">Try the firmware <svg class="external" aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <p class="hint interactive" aria-live="polite">Choose a sample, then drag the card to the device or press <b>Load card</b>.</p>
+      </div>
+      <noscript><p>Picture a trail map, a bird guide and a bicycle manual on a single card. Insert the card, join the device’s Wi-Fi and open your library in a browser. View the sample <a href="map.svg">map</a>, <a href="birds.svg">field notes</a> or <a href="bike.svg">workshop plate</a>. You can also <a href="/workbench.html#mode=device&amp;colour=Marine&amp;case=1">try the firmware</a>.</p></noscript>
+    </section>
+    <section class="wrap field" aria-labelledby="field-title">
+      <div>
+        <h2 id="field-title">Out in <em>the field.</em></h2>
+        <p>Join Omnipotent’s Wi-Fi and open the library in your browser. Everyone nearby can browse the same collection, from service manuals to entire atlases.</p>
+        <p>Heading off on your own? Save a compatible file to your phone or reader. The library can sleep while you keep reading.</p>
+        <a class="save" href="map.svg" download="pine-lake.svg">Save the sample map <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+      <figure>
+        <div class="drawing">
+          <svg viewBox="0 0 248 600" role="img" aria-label="Enclosure above the sliding inner assembly and base plate">
+            <g class="sled">
+              <rect x="11" y="402" width="226" height="88" fill="var(--trim)" stroke="#152035" stroke-width="2"/>
+              <rect x="11" y="402" width="226" height="88" fill="url(#caseLight)"/>
+              <path fill="url(#shade)" d="M11 402H237V420H11ZM204 402H237V490H204Z"/>
+              <path d="M31 404V490M212 404V490" stroke="#152035" opacity=".4" stroke-width="2"/>
+              <circle cx="18" cy="443" r="5" fill="#343843"/><circle cx="230" cy="443" r="5" fill="#343843"/>
+              <path fill="#171d2a" d="M11 490H237V499H11Z"/>
+              <path d="M18 505V550M230 505V550" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 5"/>
+              <use href="#cap" y="145"/>
+            </g>
+            <g class="housing"><use href="#case"/><use href="#screen"/></g>
+          </svg>
+        </div>
+        <figcaption><button type="button" class="slide interactive" aria-expanded="true">Slide sled in <svg aria-hidden="true"><use href="#arrow"/></svg></button><noscript>Housing &amp; removable sled</noscript></figcaption>
+      </figure>
+      <div>
+        <h2>On <em>the bench.</em></h2>
+        <p>The hardware is in development. The electronics ride on a removable sled that slides into the two-tone shell.</p>
+        <p>These illustrations show the idea. In Workbench, explore the parts or run the actual firmware in your browser.</p>
+        <a href="/workbench.html#mode=build&amp;colour=Marine&amp;case=1">Explore Workbench <svg class="external" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><div class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>Omnipotent</div><a href="/docs/">Documentation <svg class="external" aria-hidden="true"><use href="#arrow"/></svg></a></footer>
+  <dialog aria-labelledby="page-title">
+    <div class="viewer-head"><h2 id="page-title">Pine Lake</h2><form method="dialog"><button type="submit" aria-label="Close file" autofocus><svg viewBox="0 0 20 20"><path d="m3 3 14 14M3 17 17 3" stroke="currentColor" stroke-width="2"/></svg></button></form></div>
+    <img src="map.svg" alt="">
+    <a class="save" href="map.svg" download="pine-lake.svg">Save the sample map <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+  </dialog>
+</body>
+</html>

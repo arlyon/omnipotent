@@ -1,0 +1,7 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+@source '../node_modules/fumadocs-ui/dist';
+:root { --color-fd-primary: #b62c1d; --color-fd-background: #f8f7f3; --color-fd-card: #eeede9; }
+body { font-family: system-ui, sans-serif; }
+h1 { letter-spacing: -.045em; }

@@ -1,0 +1,39 @@
+export const targetDays = 182.5;
+export const cartridgeWh = 3 * 3.5 * 3.6 * .8;
+export const months = [['April', 30], ['May', 31], ['June', 30], ['July', 31], ['August', 31], ['September', 30]];
+
+export function calendarAt(hours) {
+  let day = Math.floor(hours / 24);
+  for (const [name, length] of months) {
+    if (day < length) return `${name} ${day + 1}, ${String(hours % 24).padStart(2, '0')}:00`;
+    day -= length;
+  }
+}
+
+// Currents are total load at 3.3 V, not increments above the connected baseline.
+export function dailyPower({batteries, idleMA, searches, seconds, searchMA, minutes, transferMA, nightMA, hours=12}) {
+  const searchHours = searches * seconds / 3600;
+  const transferHours = minutes / 60;
+  const idleHours = hours - searchHours - transferHours;
+  if(idleHours<0||hours>24)throw new RangeError('Active time must fit inside the daily schedule');
+  const mWh = {
+    idle: 3.3 * idleMA * idleHours,
+    search: 3.3 * searchMA * searchHours,
+    transfer: 3.3 * transferMA * transferHours,
+    night: 3.3 * nightMA * (24-hours)
+  };
+  const total = Object.values(mWh).reduce((a, b) => a + b);
+  const usable = batteries * cartridgeWh * 1000;
+  const budget = batteries ? usable / targetDays : null;
+  return {
+    mWh, total, budget,
+    remaining: batteries ? budget - total : null,
+    days: batteries ? Math.floor(usable / total) : null
+  };
+}
+
+// Design assumptions, not bench measurements. USB input is excluded.
+export const profile=Object.freeze({idleMA:2.5,searchMA:120,transferMA:220,seconds:5,sleepMA:.05});
+export function estimate({batteries,duration,searches,minutes,night}){
+  return dailyPower({...profile,batteries,searches,minutes,hours:duration/60,nightMA:night==='off'?0:profile.sleepMA});
+}

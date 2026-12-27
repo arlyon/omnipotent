@@ -26,6 +26,16 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
       const operate = async name => { await select(name); await click('#toggle'); };
       const pixels = () => page.locator('#framebuffer canvas').evaluate(c => c.toDataURL());
       const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.equal(await page.getAttribute('[data-mode=build]','aria-pressed'),'true');
+      await click('[data-colour=Camo]');
+      await page.getByRole('button',{name:'Register interest'}).click();
+      const dialog=page.locator('dialog.interest');
+      assert.match(await dialog.innerText(),/Camo · Computer \+ 21700 cartridge/);
+      await dialog.locator('input').fill('preview@example.org');
+      await dialog.getByRole('button',{name:'Register interest'}).click();
+      assert.match(await dialog.innerText(),/No registration was made/);
+      await dialog.getByText('Close').click();
+      await mode('inspect');
       assert.equal(await page.locator('#parts button').count(), 19);
       await page.evaluate(async()=>{
         const {OrthographicCamera,Group,Vector3}=await import('three');

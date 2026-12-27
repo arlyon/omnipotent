@@ -1,0 +1,58 @@
+/* Only loaded inside this section's Workbench. Keep the device browser,
+   including its history, registry picker and storage selector, intact. */
+html[data-embed] {scrollbar-gutter:auto;scroll-behavior:auto;overflow:hidden}
+#workbench > header, #workbench main > aside, #workbench .stage .stamp,
+#workbench .stage #message, #workbench #full,
+#workbench .device-tools [aria-pressed], html:not([data-embed=c]) #workbench .stage {display:none}
+#workbench main {height:100dvh;min-height:0;grid-template:100% / 100%}
+#workbench .device-panel {border:0}
+#workbench .device-tools {background:#f1f0eb;padding:.3rem .65rem}
+#workbench .address {background:#fff;border:1px solid #dad9d3;border-radius:.45rem;justify-content:center}
+#workbench .media-choice {padding:.6rem 1rem}
+#workbench .media-choice small {font-size:.78rem}
+#workbench .media-choice select {background:white;min-width:0}
+#workbench #device-scroll {background:#f8fbfc;scrollbar-width:thin}
+#workbench #app {padding-inline:clamp(14px,3vw,32px)}
+#workbench #app > header {padding-block:1rem;flex-wrap:wrap;gap:.6rem}
+#workbench #app .directory {margin-top:1rem;gap:2.25rem}
+#workbench #app .directory section+section {margin-top:1.15rem}
+#workbench #app .directory .meter {margin-block:.45rem}
+#workbench #app .directory nav {margin-block:.6rem}
+#workbench #app .directory .list {min-width:0}
+#workbench .device-tools button {width:2.4rem}
+#workbench #app .directory a {scroll-margin:.4rem}
+#workbench :focus-visible {outline:2px solid #a62b1c;outline-offset:2px}
+#workbench #scene:focus-visible {outline-offset:-3px}
+#workbench [data-locate] {outline:2px dashed #ae2b11;outline-offset:3px}
+html[data-embed=b] #workbench .device-tools {background:#faf9f6}
+html[data-embed=c] #workbench main {grid-template-columns:46% 54%}
+html[data-embed=c] #workbench .stage {background:radial-gradient(ellipse at 48% 45%,#fff7,transparent 70%),color-mix(in oklab,var(--shell) 17%,#e9e7e0)}
+#workbench .stage .zoom {top:1rem;right:1rem;gap:1px}
+#workbench .stage .zoom button {border-radius:0;background:#fff9;color:#27231e}
+#workbench .stage .foot {bottom:0;padding:.7rem 0}
+#workbench .stage #views {border-radius:0;background:none;gap:0}
+#workbench .stage #views button {min-width:50px;color:#23211e}
+#workbench .stage #views button:hover {background:#fff9}
+#workbench .stage canvas {touch-action:pan-y}
+#workbench .unreachable {padding:1.6rem}
+/* The surrounding power button replaces the suggested trip to Inspect. */
+#workbench .unreachable p:not([role]) {display:none}
+@media(max-width:900px){
+  html[data-embed=c] #workbench main {grid-template:36% 64% / 100%}
+  #workbench .stage .foot {padding:0}
+  #workbench .stage .zoom {top:.65rem;right:.65rem}
+}
+@media(max-width:500px){
+  #workbench .device-tools {padding:.2rem}
+  #workbench .device-tools button {width:2rem}
+  #workbench .address {justify-content:start;padding:.4rem;margin-inline:0;font-size:.78rem}
+  #workbench .media-choice {padding:.45rem .8rem}
+  #workbench .media-choice select {padding:.35rem}
+  #workbench #app .directory .row {gap:.45rem}
+  #workbench #app .directory h1 {font-size:1.7rem}
+  #workbench #app > header {padding-block:.65rem;gap:.3rem 1rem}
+  #workbench #app > header nav a {min-height:36px;display:inline-flex;align-items:center}
+  #workbench #app .directory nav a {font-size:.86rem;gap:.35rem;min-height:40px;padding:.45rem}
+  #workbench #app .directory nav {margin-inline:-.35rem}
+  #workbench #app .directory {margin-top:.65rem}
+}

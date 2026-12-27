@@ -1,5 +1,16 @@
 import * as THREE from 'three';
 
+// Supersample silhouettes and fine material details, but avoid allocating a
+// full-screen, multi-sampled 4K target several times on the same page.
+export function sizeStudio(renderer, width, height, zoom = 1) {
+  const ratio = Math.min(Math.max(2, devicePixelRatio) * zoom,
+    Math.sqrt(4_000_000 / (width * height)), 4096 / Math.max(width, height));
+  const canvas = renderer.domElement;
+  if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) {
+    renderer.setDrawingBufferSize(width, height, ratio);
+  }
+}
+
 // Fixed studio around the origin: highlights travel over the case as it rotates.
 export function lightStudio(renderer, scene) {
   renderer.toneMapping = THREE.NeutralToneMapping;

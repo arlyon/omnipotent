@@ -1,14 +1,14 @@
 import * as THREE from 'three';
+import { assemblyPaint } from './paint.mjs';
 import { loadAssembly, separate } from './assembly.mjs';
-import { lightStudio } from './studio.mjs';
+import { lightStudio, sizeStudio } from './studio.mjs';
 import { modelPose, smoothstep } from './state.mjs';
 import { createEpaperSurface } from './epaper.mjs';
 import { epaperMaterial } from './epaper-material.mjs';
 import { collectionContent } from './collections.mjs';
 
-export async function createModel(host, { onReady, onFailure, onPose = () => {}, onViewChange = () => {} }) {
+export async function createModel(host, { onReady, onFailure, onPose = () => {}, onViewChange = () => {}, maxZoom = 1 }) {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setClearColor(0x000000, 0);
   renderer.domElement.setAttribute('aria-hidden', 'true');
   host.append(renderer.domElement);
@@ -34,14 +34,9 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
   function render(now = performance.now()) {
     frame = 0;
     if (disposed || !visible) return;
-    const { width, height } = host.getBoundingClientRect();
+    const width = host.clientWidth, height = host.clientHeight;
     if (width <= 0 || height <= 0) return;
-    const ratio = width / height;
-    const halfHeight = Math.max(.082 + .036 * (1 - currentSeated), .049 / ratio);
-    camera.left = -halfHeight * ratio; camera.right = halfHeight * ratio;
-    camera.top = halfHeight; camera.bottom = -halfHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(width, height, false);
+    sizeStudio(renderer, width, height, maxZoom);
     if (model) {
       const pose = modelPose(latest.progress, latest.separated, latest.reduced);
       assembly.rotation.set(0, pose.yaw, pose.roll);
@@ -54,6 +49,12 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
         else if (elapsed < 760) state = 'refresh';
         if (elapsed >= 760) transition = null;
       }
+      // Frame the pose being drawn, not the previous frame's separation.
+      const ratio = width / height;
+      const halfHeight = Math.max(.082 + .036 * (1 - currentSeated), .049 / ratio);
+      camera.left = -halfHeight * ratio; camera.right = halfHeight * ratio;
+      camera.top = halfHeight; camera.bottom = -halfHeight;
+      camera.updateProjectionMatrix();
       separate(model, .43 * (1 - currentSeated));
       const bottom = model.getObjectByName('screw1').position.y - .0062;
       model.position.y = -(.131 + bottom) / 2;
@@ -80,6 +81,10 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
       if (transition || modelScale !== targetScale) requestRender();
     }
     renderer.render(scene, camera);
+    if (model && onReady) {
+      onReady();
+      onReady = null;
+    }
   }
   function requestRender() {
     if (!frame && !disposed && visible) frame = requestAnimationFrame(render);
@@ -95,21 +100,35 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
     onViewChange({ rotated:Math.abs(viewYaw) + Math.abs(viewPitch) > 0.0001 });
     requestRender();
   }
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let coast;
   function endDrag(event) {
     if (!drag || event.pointerId !== drag.id) return;
-    const id = drag.id;
+    const {id, speed, time} = drag;
     drag = null;
+    if (event.type === 'pointerup' && event.timeStamp - time < 80 && Math.abs(speed) > .0004) {
+      const start = performance.now(), from = viewYaw;
+      function glide(now) {
+        if (disposed || !visible || reducedMotion.matches) return;
+        const remaining = Math.exp(-Math.max(0, now - start) / 185);
+        setView(from + speed * 185 * (1 - remaining), viewPitch);
+        if (remaining > .005) coast = requestAnimationFrame(glide);
+      }
+      coast = requestAnimationFrame(glide);
+    }
     host.classList.remove('is-dragging');
     if (renderer.domElement.hasPointerCapture(id)) renderer.domElement.releasePointerCapture(id);
   }
   function resetView() {
     if (disposed) return;
     if (drag) endDrag({ pointerId:drag.id });
+    cancelAnimationFrame(coast);
     setView(0, 0);
   }
   function pointerDown(event) {
     if (!model || !event.isPrimary || event.button !== 0 || drag) return;
-    drag = { id:event.pointerId, x:event.clientX, y:event.clientY };
+    cancelAnimationFrame(coast);
+    drag = { id:event.pointerId, x:event.clientX, y:event.clientY, time:event.timeStamp, speed:0 };
     renderer.domElement.setPointerCapture(event.pointerId);
     host.classList.add('is-dragging');
     if (event.pointerType !== 'touch') {
@@ -124,10 +143,15 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
     drag.x = event.clientX; drag.y = event.clientY;
     // One-finger vertical swipes remain native page scrolling on touchscreens.
     const tilt = event.pointerType === 'touch' ? 0 : dy / Math.max(rect.height, 1) * Math.PI;
-    setView(viewYaw + dx / Math.max(rect.width, 1) * Math.PI * 2, viewPitch + tilt);
+    const turn = dx / Math.max(rect.width, 1) * Math.PI * 2;
+    const dt = Math.max(8, event.timeStamp - drag.time);
+    drag.speed = THREE.MathUtils.clamp(turn / dt, -.009, .009);
+    drag.time = event.timeStamp;
+    setView(viewYaw + turn, viewPitch + tilt);
   }
   function keyDown(event) {
     if (!model || event.altKey || event.ctrlKey || event.metaKey) return;
+    cancelAnimationFrame(coast);
     const step = Math.PI / 12;
     switch (event.key) {
       case 'ArrowLeft': setView(viewYaw - step, viewPitch); break;
@@ -179,13 +203,14 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
     host.removeEventListener('keydown', keyDown);
     host.setAttribute('aria-hidden', 'true');
     for (const name of ['tabindex', 'role', 'aria-label', 'aria-describedby']) host.removeAttribute(name);
+    cancelAnimationFrame(coast);
     cancelAnimationFrame(frame); resize.disconnect(); intersection.disconnect(); unsubscribe(); display.dispose();
     if (model) releaseModel(model);
     if (!panel) { paper.map.dispose(); paper.dispose(); }
     environment.dispose(); renderer.dispose(); renderer.domElement.remove();
   }
   renderer.domElement.addEventListener('webglcontextlost', (event) => {
-    event.preventDefault(); onFailure(); dispose();
+    event.preventDefault(); dispose(); onFailure();
   });
   try {
     model = await loadAssembly();
@@ -196,11 +221,13 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
     host.removeAttribute('aria-hidden');
     host.tabIndex = 0;
     host.setAttribute('role', 'group');
-    host.setAttribute('aria-label', 'Rotatable 3D concept: red and porcelain Omnipotent with a removable power base');
+    host.setAttribute('aria-label', 'Rotatable 3D concept: Omnipotent with a removable power base');
     host.setAttribute('aria-describedby', 'model-instructions');
     setView(0, 0);
-    render(); onReady();
-    return { update, dispose, resetView };
+    const palette = assemblyPaint(model, requestRender);
+    // Let the caller set the initial finish and view before exposing the canvas.
+    requestRender();
+    return { update, dispose, resetView, setView, palette };
   } catch (error) {
     dispose(); throw error;
   }

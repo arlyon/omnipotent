@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 460 600" width="460" height="600">
+ <title>Field notes: the barn swallow</title>
+ <defs>
+  <pattern id="cloth" width="4" height="5" patternUnits="userSpaceOnUse"><path stroke="#d8f9bd" opacity=".16" d="M0 5V0H4" fill="none"/></pattern>
+  <pattern id="rays" width="4" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path stroke="#915126" d="M0 0V8"/></pattern>
+  <path id="primary" d="M178 248Q267 184 419 124Q380 153 309 187T178 248Z"/>
+  <path id="barb" d="M236 261Q302 230 394 209Q355 225 290 246T236 261Z"/>
+ </defs>
+ <rect width="460" height="600" fill="#144940"/>
+ <rect width="460" height="600" fill="url(#cloth)"/>
+ <g stroke="#dcb980" fill="none"><path stroke-width="2" d="M34 17H442V582H34Z"/><path d="M41 23H436V576H41Z M10 0V600M17 0V600 M65 127H410M65 438H410"/></g>
+ <g font-family="Georgia,serif" text-anchor="middle">
+  <text x="238" y="59" font-size="17" letter-spacing="7" fill="#efbe6c">FIELD NOTES</text>
+  <text x="238" y="111" font-size="55" fill="#fff4cd">Birds in flight</text>
+  <circle fill="#fcbf66" cx="235" cy="284" r="129"/><circle fill="url(#rays)" cx="235" cy="284" r="129"/>
+  <g transform="translate(24 37) scale(.91) rotate(-7 240 280)" stroke="#122335" stroke-width="2" stroke-linejoin="round">
+   <path fill="#142638" d="M229 315Q159 339 46 249Q103 281 162 287L125 284Q57 250 54 218Q80 250 154 256Q65 226 64 205Q106 235 177 234Q87 211 80 191Q163 230 199 217Q215 284 229 315Z"/>
+   <path fill="#132637" d="M218 320Q323 339 408 301L367 320Q349 327 303 329Q358 356 412 428Q337 362 234 337Z"/>
+   <path d="M340 356Q313 343 273 335M333 337Q281 332 254 329M298 329Q351 322 370 317" stroke="#678596" fill="none"/>
+   <path fill="#f7eac5" d="M88 296Q103 287 116 276Q141 257 181 274L310 316Q282 343 192 338Q156 336 125 307Z"/>
+   <path fill="#17283a" d="M79 300Q94 291 114 276Q136 257 178 271L211 297Q188 295 156 323L135 310Q114 295 79 300Z"/>
+   <path fill="#bf4822" d="M100 297Q134 275 157 303Q147 326 112 304Z"/>
+   <path fill="#be3e23" d="M110 278Q127 266 140 269L130 279Z"/>
+   <circle cx="132" cy="284" r="5" fill="#fff1b0"/><circle cx="133" cy="284" r="2"/>
+   <path d="M167 282Q216 186 420 124Q409 145 361 181Q380 183 394 207Q383 218 357 234Q307 277 261 284L250 303L187 307Z" fill="#15273c"/>
+   <g stroke="#84a2ad" stroke-width="1.35" fill="#243f53">
+    <use xlink:href="#primary"/><use xlink:href="#primary" transform="rotate(3 178 248) scale(.99 1)"/><use xlink:href="#primary" transform="rotate(6 178 248) scale(.97 1)"/><use xlink:href="#primary" transform="rotate(9 178 248) scale(.94 1)"/>
+    <use xlink:href="#barb"/><use xlink:href="#barb" transform="rotate(4 236 261)"/><use xlink:href="#barb" transform="rotate(9 236 261) scale(.96 1)"/><use xlink:href="#barb" transform="rotate(13 236 261) scale(.92 1)"/>
+   </g>
+   <path d="M329 205Q291 252 255 267L258 288Q212 300 168 286Q193 247 253 231Z" fill="#11283c"/>
+   <path d="M192 267Q275 230 313 220M198 275Q260 245 297 236M186 286Q218 266 237 265M220 280L279 250M250 285L267 267" fill="none" stroke="#7594a2"/>
+   <path d="M170 319Q215 333 290 322L256 333L199 332Z" fill="#e7ad71" stroke="none"/>
+  </g>
+  <text x="240" y="481" font-size="38" fill="#fff4cd">Barn Swallow</text>
+  <text x="240" y="510" font-size="21" font-style="italic" fill="#efbe6c">Hirundo rustica</text>
+  <text x="240" y="541" font-size="17" fill="#fff4cd">Look for a deeply forked tail and pointed</text>
+  <text x="240" y="562" font-size="17" fill="#fff4cd">wings skimming low over water.</text>
+ </g>
+</svg>

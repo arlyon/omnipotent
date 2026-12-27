@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { embed, observeRoute, panelRoute, traverse } from '../shared/device.ts';
-  let {device, power, reason, retry, card, cardError, target=$bindable(), expanded=$bindable()}=$props();
+  let {device, power, reason, retry, card, cardError, displayOnly, target=$bindable(), expanded=$bindable()}=$props();
   const storage=$derived(power==='online'?device.storage(target):null);
   let route=$state(panelRoute());
   let note=$state('');
@@ -31,7 +31,7 @@
     try {
       await current.attach(Array.from(picker.files));
       if(current!==storage) return;
-      note='Check Sources for verification, then choose a collection to install.';
+      note=displayOnly?'':'Check Sources for verification, then choose a collection to install.';
       revision++;
     } catch(error) {note=error.message;}
     finally {picker.value='';}
@@ -69,7 +69,9 @@
     <p role="alert">{reason} <button onclick={retry}>Retry</button></p>
   {:else if !Library}<p>{note || 'Opening device storage…'}</p>
   {:else}
-    {#if route.path.startsWith('/settings')}
+    {#if displayOnly && cardError}
+      <p role="alert">{cardError}</p>
+    {:else if !displayOnly && route.path.startsWith('/settings')}
       <div class="media-choice">
         <label>Storage &amp; downloads
           <select aria-label="Storage and downloads" bind:value={target} onchange={()=>note=''}>

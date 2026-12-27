@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f5ef">
+  <title>Omnipotent — A portable offline library</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <meta name="description" content="Explore the open hardware behind Omnipotent, a portable library for nearby devices. Try the firmware in your browser.">
+  <link rel="stylesheet" href="studio.css">
+  <script src="studio.js"></script>
+</head>
+<body>
+<svg width="0" height="0" class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="book" viewBox="0 0 40 40">
+      <path fill="currentColor" d="M1 13q9 0 17.5 6v17Q10 30 1 30zm38 0q-9 0-17.5 6v17Q30 30 39 30zM5 9q15-9 30 0l-4.8 1.6q-10-4.7-20.4 0zM12 12q8-3.6 16 0l-4.3 2.1a13 13 0 0 0-7.4 0z"/>
+    </symbol>
+    <symbol id="out" viewBox="0 0 20 20"><path d="M4 16 16 4M5 4h11v11"/></symbol>
+    <symbol id="glass" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="6.5"/><path d="m13.5 13.5 5 5M5 8.5h7M8.5 5v7"/></symbol>
+    <symbol id="next" viewBox="0 0 20 20"><path d="M1 10h17m-7-7 7 7-7 7"/></symbol>
+  </defs>
+</svg>
+<header>
+  <div class="brand"><svg aria-hidden="true"><use href="#book"/></svg>Omnipotent</div>
+  <nav aria-label="Main">
+    <a href="/docs/">Docs</a>
+    <a class="action" data-mode="build" href="/workbench.html#mode=build&amp;colour=Original&amp;case=1">Workbench <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+  </nav>
+</header>
+<main>
+  <section class="studio" aria-labelledby="title">
+    <div class="intro">
+      <h1 id="title">A portable<br> offline library<span>.</span></h1>
+      <p>Omnipotent shares books, maps and manuals over local Wi-Fi. Browse on a nearby device or take a copy with you.</p>
+      <button id="inspect" class="tool" aria-expanded="false" aria-controls="notes"><svg class="icon" aria-hidden="true"><use href="#glass"/></svg>Inspect parts</button>
+    </div>
+    <div class="stage">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="-421 -80 740 800" id="instrument" aria-labelledby="description">
+        <title id="description">Omnipotent concept, illustrated with the cartridge cover cut away to show three cells. The e-paper keeps its image when the cartridge is out.</title>
+        <defs>
+          <linearGradient id="porcelain" x2="1" y2="0">
+            <stop stop-color="var(--secondary)"/><stop offset=".68" stop-color="var(--secondary)"/>
+            <stop offset=".74" stop-color="var(--shine)"/><stop offset=".8" stop-color="var(--secondary)"/>
+            <stop offset=".9" stop-color="var(--shade)"/><stop offset=".98" stop-color="var(--deep)"/><stop offset="1" stop-color="var(--shade)"/>
+          </linearGradient>
+          <linearGradient id="enamel">
+            <stop stop-color="var(--base)"/><stop offset=".04" stop-color="var(--glaze)"/><stop offset=".12" stop-color="var(--bloom)"/>
+            <stop offset=".32" stop-color="var(--primary)"/><stop offset=".85" stop-color="var(--primary)"/><stop offset="1" stop-color="var(--base)"/>
+          </linearGradient>
+          <linearGradient id="edge" x2="0" y2="1">
+            <stop stop-color="#fff" stop-opacity=".51"/><stop offset=".14" stop-color="#fff" stop-opacity=".1"/><stop offset=".32" stop-color="#fff" stop-opacity="0"/>
+            <stop offset=".76" stop-color="#160a0f" stop-opacity="0"/><stop offset="1" stop-color="#160a0f" stop-opacity=".09"/>
+          </linearGradient>
+          <linearGradient id="lip" x2="0" y2="1">
+            <stop stop-color="var(--bloom)"/><stop offset=".24" stop-color="var(--primary)"/><stop offset=".73" stop-color="var(--base)"/><stop offset="1" stop-color="var(--sole)"/>
+          </linearGradient>
+          <linearGradient id="rib" x2="0" y2="1">
+            <stop stop-color="var(--shade)"/><stop offset=".14" stop-color="var(--shine)"/><stop offset=".46" stop-color="var(--secondary)"/><stop offset=".83" stop-color="var(--shade)"/><stop offset="1" stop-color="var(--deep)"/>
+          </linearGradient>
+          <linearGradient id="hardware">
+            <stop stop-color="#77766f"/><stop offset=".12" stop-color="#dfdfd7"/><stop offset=".28" stop-color="#f9f7ed"/><stop offset=".3" stop-color="#b9b7ae"/><stop offset=".51" stop-color="#9c9c9b"/><stop offset=".55" stop-color="#4b4743"/><stop offset=".78" stop-color="#777776"/><stop offset=".84" stop-color="#d7d4ca"/><stop offset="1" stop-color="#868580"/>
+          </linearGradient>
+          <linearGradient id="rubber">
+            <stop stop-color="#171820"/><stop offset=".17" stop-color="#4c4c51"/><stop offset=".26" stop-color="#414045"/><stop offset=".52" stop-color="#2e2e31"/><stop offset=".83" stop-color="#17171b"/><stop offset=".95" stop-color="#27282a"/><stop offset="1" stop-color="#121116"/>
+          </linearGradient>
+          <linearGradient id="wrap">
+            <stop stop-color="#144449"/><stop offset=".14" stop-color="#227b81"/><stop offset=".26" stop-color="#4db1b1"/><stop offset=".33" stop-color="#8ed1c7"/><stop offset=".37" stop-color="#41acae"/><stop offset=".57" stop-color="#10818a"/><stop offset=".82" stop-color="#095059"/><stop offset=".91" stop-color="#143d43"/><stop offset="1" stop-color="#25747b"/>
+          </linearGradient>
+          <linearGradient id="under" x2="0" y2="573" gradientUnits="userSpaceOnUse" y1="466"><stop stop-color="#101018" stop-opacity=".77"/><stop offset=".9" stop-color="#101018" stop-opacity="0"/></linearGradient>
+          <pattern id="hatch" width="3.8" height="6" patternUnits="userSpaceOnUse"><path d="m0 0 0 6" stroke="#15151a" stroke-width="1.3"/></pattern>
+          <pattern id="cross" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1 1-1M0 4 4 0M3 5 5 3" stroke="#12151a" stroke-width=".85"/></pattern>
+          <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><circle r=".65" cx="1" cy="1" fill="#221a19"/><circle r=".65" cx="3" cy="3" fill="#221a19"/></pattern>
+          <pattern id="grooves" width="6" height="4" patternUnits="userSpaceOnUse"><path d="M0 .4h6" stroke="#111218" stroke-width="1"/><path d="M0 1.6h6" stroke="#fff" stroke-opacity=".3" stroke-width=".6"/></pattern>
+          <pattern id="barcode" width="7" height="11" patternUnits="userSpaceOnUse"><path stroke="currentColor" stroke-width="1.4" d="M0 1h7M0 4h7M0 6h7"/><path stroke="currentColor" stroke-width=".6" d="M0 8h7"/></pattern>
+          <filter id="cast" x="-50%" y="-80%" width="210%" height="300%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="19"/></filter>
+          <filter id="contact" x="-50%" y="-80%" width="210%" height="300%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="5"/></filter>
+          <g id="bolt" stroke="#23232a" stroke-width="1.3">
+            <circle r="13" fill="#19191b"/><circle r="11.5" cy="-1" fill="url(#hardware)"/>
+            <circle r="8.9" cy="-1" fill="#c7c5ba"/><path d="M-5-3 0-7 5-4 5 2 0 5-5 2Z" fill="#373536"/><path d="m-4 2 4 2 4-2" stroke="white" opacity=".8" fill="none"/>
+          </g>
+          <g id="aerial" stroke="#1b1b21" stroke-width="1.8">
+            <path d="M-24 17v-37h48v37Z" fill="url(#hardware)"/>
+            <path d="M-26 6h52v9h-52Z" fill="#b08b4c"/><path d="M-22 7h13v7h-13Z" fill="#ffdb83" stroke="none"/>
+            <path d="M-23-16v-10L-17-122Q-16-132-9-132H9Q16-132 17-122L23-26v10Z" fill="url(#rubber)"/>
+            <path d="M-14-118q1-10 9-10h12M-14-112l-4 106" fill="none" stroke="#fefdf4" stroke-opacity=".4" stroke-width="1.6"/>
+            <path d="M-13-89h28M-13-84h28M-13-79h28" stroke="#222128" stroke-width="1.2"/>
+            <path d="M7-124h6l6 97H5Z" fill="url(#cross)" opacity=".7" stroke="none"/>
+            <rect x="-25" y="-38" width="50" height="22" rx="2.5" fill="url(#rubber)"/><rect x="-25" y="-36" width="50" height="17" fill="url(#grooves)"/>
+            <path d="M-23-12h46m-46 3h46" stroke-width="1"/><path d="M-14-13V4" stroke="#fff" stroke-width="3"/>
+          </g>
+          <g id="cell" stroke="#171921" stroke-width="1.4">
+            <path d="M-44-338q32-46 111 41V18Q19-23-44-22Z" fill="url(#wrap)"/>
+            <path d="M-44-340q36-32 111 43v18q-61-63-111-39Z" fill="url(#hardware)"/>
+            <path d="M-43-339q40-26 110 43v6q-65-67-110-44Z" fill="#d58547"/>
+            <path d="M-43-316q40-24 110 42M-43-309q40-24 110 42M-43-33q40-24 110 42" fill="none" stroke="#184247"/>
+            <path d="M-13-315v274m6-274v274" stroke="white" stroke-width="2.1" opacity=".56"/>
+            <path d="M40-290l25 18V-2L40-22Z" fill="url(#hatch)" stroke="none" opacity=".64"/>
+            <path d="M-37-303v252" stroke="#22525b"/>
+            <g fill="#dff7dc" stroke="none" opacity=".92" color="#dff7dc">
+              <path d="M10-286h16v3H10zm6.5-6h3v15h-3ZM10-56h16v3H10Z"/>
+              <text transform="translate(21 -260) rotate(90)" font-size="10" letter-spacing="1">Li-ion</text>
+              <path d="M8-209h19v71H8Z" fill="url(#barcode)"/>
+              <path d="M8-101h19v2H8zm0 5h19v2H8zm0 5h12v2H8Z"/>
+            </g>
+          </g>
+          <g id="rim" transform="matrix(1 0 .782 1.043 -27 -10)">
+            <rect width="400" height="112" rx="58" ry="37"/>
+          </g>
+          <g id="cap">
+            <path d="M0 0Q11-10 31-10H315C381-10 435 46 435 96V121L0 25Z" fill="url(#enamel)"/>
+            <path d="M0 1Q11-9 31-9H315C381-9 435 47 435 97" fill="none" stroke="#16141d" stroke-width="4"/>
+            <path d="M2 6Q11-5 31-5H315C379-5 428 45 431 95" fill="none" stroke="white" stroke-opacity=".52" stroke-width="2"/>
+            <path d="M348 1q67 13 86 94v22L348 30Z" fill="url(#hatch)" opacity=".36" stroke="none"/>
+            <g transform="matrix(1 0 .782 1.043 -27 15)">
+              <rect width="400" height="112" rx="58" ry="37" fill="url(#lip)"/>
+              <rect x="5" y="4" width="390" height="104" rx="53" ry="34" fill="none" stroke="var(--sole)" stroke-width="1.25"/>
+              <path d="M10 30Q18 5 58 5H345Q379 5 389 26" fill="none" stroke="#fff" stroke-width="2.4" opacity=".45"/>
+              <path d="M11 79Q26 96 60 96H340Q376 96 389 81Q382 106 342 106H58Q20 106 11 79Z" fill="url(#dots)" stroke="none"/>
+              <use href="#bolt" x="55" y="17"/><use href="#bolt" x="365" y="87"/>
+              <g fill="none" stroke="var(--sole)" stroke-width="3" stroke-linecap="round">
+                <path id="grip" d="M118 42h164M118 52h164M118 62h164M118 72h164"/><use href="#grip" y="3" stroke-width="1.5" stroke="white" opacity=".33"/>
+              </g>
+            </g>
+          </g>
+          <g id="sled" stroke="#191921" stroke-width="2" stroke-linejoin="round">
+            <path d="M16-380H329Q413-380 427-292V85L16 6Z" fill="#242429"/>
+            <path d="M18-373H330L406-307V-288L38-303Z" fill="#555358"/>
+            <path d="M16-370L39-373V8H16Z" fill="url(#hardware)"/>
+            <use href="#cell" x="86"/><use href="#cell" x="199"/><use href="#cell" x="312"/>
+            <path d="M16-373Q38-388 54-388H314Q396-388 426-298V-278Q399-369 314-369H54Q35-369 16-352Z" fill="#36363d"/>
+            <path d="M20-371Q38-383 54-383H314Q399-383 424-294" fill="none" stroke="#93928e"/>
+            <path d="M379-315L410-285V60H379Z" fill="url(#rubber)"/>
+            <path d="M391-299V50M409-285V59" fill="none" stroke="#9a9ca0"/>
+            <path d="M412-282L425-270V66H412Z" fill="url(#hardware)"/>
+            <path d="M131-319v292m111-292v292" fill="none" stroke="#151722" stroke-width="3"/>
+            <path d="M128-318v281m111-281v281" fill="none" stroke="#3a4846" stroke-width="1"/>
+            <g transform="matrix(.65 .4 0 .85 396 -26)"><use href="#bolt" y="-273"/><use href="#bolt" y="-36"/></g>
+          </g>
+          <g id="vent" stroke="var(--deep)" stroke-width="1.4">
+            <rect x="0" y="0" width="28" height="7" rx="3.5" fill="var(--shine)"/><rect x=".5" y="0" width="26.5" height="5.4" rx="2.7" fill="#242426"/>
+            <path d="M3 4h20" stroke="#77746d" stroke-width=".9"/>
+          </g>
+          <g id="vents"><use href="#vent"/><use href="#vent" y="13"/><use href="#vent" y="26"/><use href="#vent" y="39"/><use href="#vent" y="52"/><use href="#vent" y="65"/><use href="#vent" y="78"/><use href="#vent" y="91"/></g>
+          <g id="ribbed" stroke="var(--deep)" stroke-width="1.2">
+            <rect width="155" height="31" rx="15.5" x="4" y="5" fill="var(--deep)" opacity=".45"/>
+            <rect width="155" height="31" rx="15.5" fill="url(#rib)"/>
+            <path d="M5 13Q7 5 16 5H136" fill="none" stroke="white" stroke-width="2.3" opacity=".76"/>
+            <path d="M136 1Q154 1 154 16Q154 30 136 30Z" fill="url(#hatch)" opacity=".36" stroke="none"/>
+          </g>
+          <clipPath id="top"><path d="M0 480V62Q0 0 60 0H296C378 0 435 65 435 132V576C435 526 381 470 315 470H31Q11 470 0 480Z"/></clipPath>
+          <g id="housing">
+            <g clip-path="url(#top)">
+              <rect width="435" height="576" fill="url(#porcelain)"/>
+              <path d="M-3-1H217C180 85 196 113 248 166C355 277 35 308 99 419L140 476H-3Z" fill="url(#enamel)" stroke="var(--base)" stroke-width="1.5"/>
+              <path d="M214 0C177 85 193 113 245 166C352 277 32 308 96 419L137 476" stroke="#fffbef" opacity=".5" stroke-width="1.5" fill="none"/>
+              <rect width="435" height="532" fill="url(#edge)"/>
+              <path d="M0 477V60Q0 0 62 0H300Q375 0 412 64Q374 19 301 19H67Q12 19 12 68V474Z" fill="white" opacity=".21"/>
+              <path d="M6 460V64Q6 7 60 7H302Q372 7 411 69M16 84V60Q16 17 65 17H175" fill="none" stroke="white" opacity=".58" stroke-width="2"/>
+              <path d="M0 95h10v370H0Z" fill="url(#dots)" opacity=".52"/>
+              <path d="M328 5Q436 30 436 142V580L383 495V95Q383 37 328 5Z" fill="url(#hatch)" opacity=".28"/>
+              <path d="M380 38Q435 75 435 138V573L415 525V131Q415 74 380 38Z" fill="url(#cross)" opacity=".58"/>
+              <path d="M4 461Q14 453 35 453H314C374 453 419 491 435 539V577H0Z" fill="url(#dots)" opacity=".43"/>
+              <path d="M0 475Q10 464 32 464H315Q399 464 432 549" fill="none" stroke="var(--line)" stroke-width="1.4"/>
+              <path d="M429 129V536M334 76V458" stroke="white" opacity=".52" stroke-width="1.2"/>
+              <path d="M401 99V505" stroke="var(--deep)" stroke-width="1.4" opacity=".74"/>
+              <use href="#vents" transform="translate(384 155) skewY(49)"/>
+              <g stroke="var(--base)" stroke-width="1.4">
+                <rect x="5" y="92" width="26" height="290" rx="13" fill="var(--base)"/>
+                <rect x="10" y="100" width="21" height="282" rx="10" fill="url(#enamel)"/>
+                <path d="M33 109V367Q33 383 20 383" fill="none" stroke="white" opacity=".62" stroke-width="2.1"/>
+                <path d="M7 102h7v264H7Z" fill="url(#hatch)" opacity=".45"/>
+              </g>
+              <use href="#ribbed" x="180" y="334"/><use href="#ribbed" x="180" y="385"/>
+              <use href="#book" x="42" y="401" width="32" height="32" color="var(--stamp)"/>
+              <text x="61" y="52" fill="var(--stamp)" letter-spacing="-.8" font-size="21" class="mark">Omnipotent</text>
+              <path d="M49 87H335V250L52 244Z" fill="var(--line)" opacity=".45" filter="url(#contact)"/>
+            </g>
+            <path d="M0 480V62Q0 0 60 0H296C378 0 435 65 435 132V576C435 526 381 470 315 470H31Q11 470 0 480Z" stroke="var(--line)" fill="none" stroke-width="2.4"/>
+          </g>
+        </defs>
+        <!-- Face coordinates run from the antenna toward the cap. Depth projects vertically. -->
+        <g id="camera">
+          <g id="assembly" transform="matrix(.8 .46 -.6 .614 0 0)">
+            <g fill="var(--shadow)" pointer-events="none">
+              <g filter="url(#cast)" opacity=".45">
+                <rect x="60" y="102" width="411" height="489" rx="64"/>
+                <rect x="136" y="-66" width="53" height="157" rx="24"/>
+                <rect class="moves" x="62" y="-289" width="396" height="415" rx="46" transform="translate(0 635)"/>
+              </g>
+              <g filter="url(#contact)" opacity=".46">
+                <rect x="89" y="106" width="337" height="480" rx="55"/>
+                <rect class="moves" x="84" y="-291" width="340" height="413" rx="44" transform="translate(0 635)"/>
+              </g>
+            </g>
+            <g id="parts">
+              <use href="#aerial" transform="translate(107 -2)"/>
+              <use href="#rim" y="480" fill="var(--shade)" stroke="var(--line)" stroke-width="2"/>
+              <g transform="matrix(1 0 .782 1.043 -27 470)">
+                <rect x="14" y="9" width="372" height="94" rx="42" ry="27" fill="#1c1b21" stroke="var(--line)" stroke-width="3"/>
+                <rect x="21" y="13" width="358" height="84" rx="38" ry="26" fill="url(#dots)" stroke="#535055" stroke-width="2"/>
+                <circle cx="55" cy="17" r="8" fill="#d1a555" stroke="#493226" stroke-width="2"/><circle cx="55" cy="17" r="4" fill="#171615"/>
+                <circle cx="365" cy="87" r="8" fill="#d1a555" stroke="#493226" stroke-width="2"/><circle cx="365" cy="87" r="4" fill="#171615"/>
+              </g>
+              <g id="tray" class="moves" transform="translate(0 635)"><use href="#sled"/></g>
+              <path d="M16 467H332Q419 487 426 568V600H16Z" fill="url(#under)" pointer-events="none" id="recess"/>
+              <use href="#housing" pointer-events="visiblePainted"/>
+              <g id="display" transform="translate(48 76)">
+                <rect x="3" y="6" width="273" height="156" rx="8" fill="#141419" stroke="#19191c" stroke-width="2"/>
+                <rect width="273" height="156" rx="7" fill="#29292d" stroke="#101115" stroke-width="2.3"/>
+                <path d="M3 144V9Q3 3 10 3H263" fill="none" stroke="#8b8b88" stroke-width="1.7"/>
+                <path d="M9 152H260Q269 152 269 142V8" fill="none" stroke="#09090e" stroke-width="2.4"/>
+                <rect x="9" y="20" width="255" height="116" rx="2" fill="#101015" stroke="#525252" stroke-width="1"/>
+                <svg x="12" y="23" width="249" height="110" viewBox="0 0 249 110" id="paper">
+                  <defs>
+                    <path id="pine" d="M0 0-3 11-1 10-6 20-3 19-8 28-4 27-9 34-6 33-12 43-6 42-13 50-2 48-2 56H2V48L15 51 7 42 12 44 6 33 10 34 4 25 9 28 3 18 7 21 2 9 4 11Z"/>
+                    <g id="grove"><use href="#pine" transform="scale(.86)"/><use href="#pine" transform="translate(13 18) scale(.62)"/><use href="#pine" transform="translate(32 4) scale(.78)"/><use href="#pine" transform="translate(44 21) scale(.52)"/></g>
+                    <pattern id="woodcut" width="4" height="6" patternUnits="userSpaceOnUse" patternTransform="skewX(-28)"><path d="M1 0V6" stroke="currentColor" stroke-width="1.4"/></pattern>
+                  </defs>
+                  <rect width="249" height="110" fill="var(--pulp)"/>
+                  <g fill="currentColor">
+                    <circle cx="176" cy="32" r="15"/>
+                    <path d="M0 56 28 34 44 47 68 23 81 34 98 16 116 37 122 35 138 48 148 44 168 57 204 35 209 38 235 20 249 28V80H0Z" fill="url(#woodcut)" stroke="currentColor" stroke-width="1.6"/>
+                    <path d="M13 52 28 36 42 47 66 24 58 43 68 40 48 62 73 48 98 17 95 35 108 45 99 41 89 57 110 47 123 36 120 49 129 55 113 55 94 67 74 69 53 67Z" fill="var(--pulp)"/>
+                    <path d="M37 63 67 25 61 42 68 37 54 55 71 45 69 53 83 44 63 64ZM98 16 117 38 110 37 122 53 102 43 95 32 86 41ZM171 63 207 35 202 48 236 20 226 38 246 27 237 53 225 48 190 67Z"/>
+                    <path d="M0 45 26 51 43 64 74 55 99 68 131 65 150 58 164 61 186 51 201 53 220 40 249 32V76H0Z"/>
+                    <path d="M62 72H249V99H62Z" fill="var(--pulp)"/>
+                    <path d="M8 70 143 75 95 77 168 79 106 82 140 84 64 86 170 89 95 91 207 92 237 82 215 80 244 75 161 73 249 65V110H0ZM148 83h32v1h-32ZM135 86h59v1h-59ZM59 13l7 2 6-4-6 7ZM43 21l6 1 6-3-6 6ZM77 8l5 1 5-3-5 5Z"/>
+                    <use href="#grove" transform="translate(1 24) scale(1.35)"/><use href="#grove" transform="translate(48 56) scale(.72)"/><use href="#grove" transform="translate(204 45) scale(1.1)"/>
+                    <use href="#pine" transform="translate(237 6) scale(1.8)"/><use href="#pine" transform="translate(8 5) scale(1.9)"/><use href="#pine" transform="translate(220 25) scale(1.42)"/>
+                  </g>
+                  <rect width="249" height="110" fill="url(#dots)" opacity=".34"/>
+                  <rect id="wash" width="249" height="110" fill="var(--pulp)" opacity="0"/>
+                </svg>
+                <path d="M12 130V23H261" stroke="#121216" stroke-width="4" opacity=".23" fill="none"/>
+              </g>
+              <g class="moves" transform="translate(0 635)" id="pull" stroke="var(--line)" stroke-width="2.2" stroke-linejoin="round"><use href="#cap"/></g>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </div>
+    <div id="notes" hidden>
+      <div class="inspection-head">
+        <span class="label">In detail</span>
+        <button id="close" aria-label="Close inspection"><svg class="icon" aria-hidden="true"><path d="m4 4 12 12M4 16 16 4"/></svg></button>
+      </div>
+      <svg id="lens" aria-hidden="true"><use href="#parts"/></svg>
+      <div class="inspection-nav">
+        <button id="back" aria-label="Previous part"><svg class="icon" aria-hidden="true"><use href="#next"/></svg></button>
+        <span id="index" class="label"></span>
+        <button id="forward" aria-label="Next part"><svg class="icon" aria-hidden="true"><use href="#next"/></svg></button>
+      </div>
+      <div aria-live="polite"><h2 id="part"></h2><p id="explanation"></p></div>
+    </div>
+    <div class="handle">
+      <button id="slide" aria-keyshortcuts="ArrowRight ArrowLeft" aria-controls="instrument" aria-labelledby="drag" aria-describedby="hint">
+        <span id="drag"><svg class="icon" aria-hidden="true"><path d="M3 17 17 3M3 7v10h10M7 3h10v10"/></svg>Drag cartridge</span>
+        <span id="hint" aria-live="polite">Tap to power up</span>
+      </button>
+    </div>
+    <div class="finishes">
+      <div class="label">Housing finish</div>
+      <div class="selector">
+        <div class="knob">
+          <div class="ticks"></div>
+          <div id="dial" role="slider" aria-label="Housing finish" tabindex="0" aria-valuemin="1" aria-valuemax="6" aria-valuenow="1" aria-valuetext="Original" aria-orientation="vertical">
+            <div class="face"><div class="needle"></div></div>
+          </div>
+        </div>
+        <div id="names"></div>
+      </div>
+    </div>
+    <noscript>The illustrated cutaway shows the three-cell cartridge without its cover. E-paper holds the last image with the cartridge removed.</noscript>
+    <div class="plate"><span class="label">Illustrated cutaway</span> <span>Open hardware in development</span></div>
+  </section>
+  <section class="field" aria-labelledby="field-title">
+    <h2 id="field-title">From the library<br> to your device<span>.</span></h2>
+    <div>
+      <svg class="mini" viewBox="0 0 190 130" aria-hidden="true">
+        <g transform="translate(78 40) matrix(.87 .45 -.74 .49 0 0)" stroke="var(--line)" stroke-width="1.7" stroke-linejoin="round">
+          <rect x="8" y="10" width="106" height="84" rx="6" fill="var(--shadow)" opacity=".22" stroke="none"/>
+          <path d="M0 0H108V81Q108 87 102 87H5Q0 87 0 81Z" fill="var(--base)"/>
+          <rect x="-5" y="-6" width="108" height="87" rx="5" fill="var(--secondary)"/>
+          <rect x="4" y="14" width="90" height="37" fill="var(--shade)" rx="2"/>
+          <path d="M5 23H93M5 32H93M5 41H93M15 14V50M26 14V50M37 14V50M48 14V41M59 14V41M70 14V50M81 14V50" stroke-width="1.1"/>
+          <rect x="31" y="55" width="37" height="20" rx="2" fill="none"/>
+        </g>
+        <g transform="matrix(.87 .45 .09 1 66 1)" stroke="var(--line)" stroke-width="1.6">
+          <rect x="4" y="-1" width="105" height="68" rx="4" fill="var(--primary)"/>
+          <rect width="105" height="68" rx="4" fill="var(--secondary)"/>
+          <rect x="5" y="5" width="95" height="57" rx="1" fill="#f8f6e9"/>
+          <path d="M5 15H100M12 22H45M12 27H33M12 32H41M12 37H39M12 42H44M12 47H33M12 52H41M10 10H13M16 10H19M22 10H25"/>
+          <path d="M53 22H93V55H53Z" fill="var(--primary)"/><use href="#book" width="23" height="23" x="62" y="27" color="var(--stamp)" stroke="none"/>
+        </g>
+      </svg>
+      <h3>Browse over Wi-Fi</h3>
+      <p>Join Omnipotent’s local network and open its library in a browser. Look up a wiring diagram or a trail map without an internet connection.</p>
+    </div>
+    <div>
+      <svg class="mini" viewBox="0 0 190 130" aria-hidden="true">
+        <g transform="translate(90 6) matrix(.92 .47 -.7 .62 0 0)" stroke="var(--line)" stroke-width="1.8" stroke-linejoin="round">
+          <rect x="10" y="12" width="78" height="109" rx="8" fill="var(--shadow)" opacity=".22" stroke="none"/>
+          <rect x="3" y="4" width="78" height="109" rx="7" fill="var(--base)"/>
+          <rect width="78" height="109" rx="7" fill="var(--primary)"/>
+          <rect x="7" y="8" width="64" height="83" rx="2" fill="#f8f6e9"/>
+          <path d="M17 19H50M17 23H40M17 31H33M17 35H39M17 39H37M17 43H36M17 47H38M17 51H33M17 59H60M17 63H55M17 67H61M17 71H57M17 75H60M17 79H35"/>
+          <path d="M50 52V31M50 37Q40 37 42 30Q50 29 50 37M50 45Q58 46 60 37Q50 35 50 45M50 51Q42 51 42 42Q50 42 50 51Z" fill="var(--shade)"/>
+          <rect x="33" y="97" width="12" height="5" rx="2" fill="var(--secondary)"/>
+        </g>
+      </svg>
+      <h3>Take a file away</h3>
+      <p>Save a compatible book or paper to your own reader. Once the copy is yours, you can walk out of range and let Omnipotent sleep.</p>
+    </div>
+  </section>
+  <footer>
+    <div><h2>Try the firmware<span>.</span></h2><p>The hardware is in development. The actual firmware runs right in your browser.</p></div>
+    <nav aria-label="Explore Workbench">
+      <a class="action" data-mode="device" href="/workbench.html#mode=device&amp;colour=Original&amp;case=1">Try the device <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+      <a data-mode="build" href="/workbench.html#mode=build&amp;colour=Original&amp;case=1">Explore the build <svg class="icon" aria-hidden="true"><use href="#next"/></svg></a>
+    </nav>
+  </footer>
+</main>
+</body>
+</html>

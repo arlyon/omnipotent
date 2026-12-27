@@ -3,7 +3,7 @@ export { label, finishes, description };
 const label = id => (components[id] ?? boards[id])[0];
 const finishes = {
   Original:['#e13927','#edece9'], Expedition:['#fac035','#353437'], Marine:['#1956bf','#f3f0e8'],
-  Alpine:['#f7f5ed','#b3b1aa'], Forest:['#656a46','#e6cfaa'], Carbon:['#45444a','#1b1d1e'],
+  Alpine:['#f7f5ed','#b3b1aa'], Camo:['#656a46','#e6cfaa'], Carbon:['#45444a','#1b1d1e'],
 };
 const details = {
   screen:'The panel retains its last image while disconnected. Explore the live framebuffer in Scenarios.',

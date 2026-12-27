@@ -64,26 +64,59 @@ function eject(slot) {
   host.mount(slot,0);
   old.flash.close();
 }
-async function mount(slot,name,capacity) {
+// A demo card is sparse: its logical capacity is much larger than the
+// handful of pages touched by the guide installer. No OPFS access is needed.
+let snapshots;
+function temporaryFlash(name,capacity){
+  const pages=snapshots.get(name)??new Map();
+  snapshots.set(name,pages);
+  const pageSize=4096;
+  function copy(data,at,writing){
+    if(at+data.length>capacity)throw new RangeError('Outside the card');
+    for(let i=0;i<data.length;){
+      const offset=(at+i)%pageSize,base=at+i-offset;
+      const n=Math.min(data.length-i,pageSize-offset);
+      let page=pages.get(base);
+      if(writing){
+        if(!page){page=new Uint8Array(pageSize).fill(255);pages.set(base,page);}
+        page.set(data.subarray(i,i+n),offset);
+      }else if(page)data.set(page.subarray(offset,offset+n),i);
+      else data.fill(255,i,i+n);
+      i+=n;
+    }
+    return data.length;
+  }
+  return {
+    read:(dst,{at})=>copy(dst,at,false),write:(src,{at})=>copy(src,at,true),
+    flush(){postMessage({name,pages});},close(){this.flush();}
+  };
+}
+async function openFlash(name,capacity){
+  if(snapshots)return temporaryFlash(name,capacity);
   const image=await root.getFileHandle(name,{create:true});
   for(let i=0;;i++) {
     try {
-      const flash=await image.createSyncAccessHandle();
-      media[slot]={flash,registry:registry(files),dirty:false,scheduled:false};
-      break;
+      return await image.createSyncAccessHandle();
     } catch(error) {
       if(error.name!=='NoModificationAllowedError'||i===10) throw error;
       await new Promise(resolve=>setTimeout(resolve,50));
     }
   }
+}
+async function mount(slot,name,capacity) {
+  const flash=await openFlash(name,capacity);
+  media[slot]={flash,registry:registry(files),dirty:false,scheduled:false};
   if (!host.mount(slot,capacity)) {
     eject(slot);
     throw Error('Could not mount storage. Existing data was preserved.');
   }
 }
-async function boot() {
-  if (!navigator.storage?.getDirectory) throw Error('Persistent device storage requires HTTPS or localhost.');
-  root=await navigator.storage.getDirectory();
+async function boot(images) {
+  snapshots=images;
+  if(!snapshots){
+    if (!navigator.storage?.getDirectory) throw Error('Persistent device storage requires HTTPS or localhost.');
+    root=await navigator.storage.getDirectory();
+  }
   const wasm=await fetch(new URL('../device.wasm',import.meta.url));
   const {instance}=await WebAssembly.instantiate(await wasm.arrayBuffer(),{browser});
   host=instance.exports;
@@ -108,5 +141,5 @@ async function dispatch({id,wire,registry,card,slot}) {
   if(!host.request(slot)) throw Error('The device rejected the request.');
   postMessage({id,response},[response.buffer]);
 }
-let commands=boot().catch(fail);
-onmessage=({data})=>{commands=commands.then(()=>dispatch(data)).catch(fail);};
+let commands=Promise.resolve();
+onmessage=({data})=>{commands=commands.then(()=>data.boot?boot(data.snapshots):dispatch(data)).catch(fail);};
