@@ -25,7 +25,7 @@ test('schedule round trip including an overnight interval and zero workloads',()
 
 test('only user choices can change the estimate, not current assumptions',()=>{
   const standard=stateFrom(new URLSearchParams('idleMA=0&searchMA=0&transferMA=0'));
-  assert.equal(estimate(standard).days,219);
+  assert.equal(estimate(standard).days,407);
   const smallest=stateFrom(new URLSearchParams('duration=-1&searches=200&minutes=90'));
   assert.equal(smallest.duration,120);
   assert.ok(estimate(smallest).mWh.idle>0);

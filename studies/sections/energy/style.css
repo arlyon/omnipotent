@@ -43,7 +43,7 @@ input[type=range]::-moz-range-thumb {
 }
 input[type=range]:hover { --knob: 21px }
 
-/* Half-year calendar */
+/* Standby calendar */
 .almanac header {
   display: flex;
   justify-content: space-between;

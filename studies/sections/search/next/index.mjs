@@ -189,7 +189,7 @@ const performanceSection = `<section class="performance" aria-labelledby="perfor
   <div class="race-intro">
     <h2 id="performance-title">Ruthlessly <span>efficient.</span></h2>
     <div>
-      <p>A large USB power bank stores about a quarter of a million joules. One Omnipotent cartridge holds about half that. How long can each keep a library running?</p>
+      <p>A large USB power bank stores about a quarter of a million joules. So does one Omnipotent cartridge. How long can each keep a library running?</p>
       <p>We built our search engine for a microcontroller. An index lets it skip most of the reading, finish the search and get back to sleep. An always-on Raspberry Pi keeps spending energy even when nobody’s looking anything up.</p>
     </div>
   </div>

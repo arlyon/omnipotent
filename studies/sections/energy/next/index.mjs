@@ -1,4 +1,4 @@
-import {cartridgeWh, profile, targetDays} from '../power.mjs';
+import {cartridgeAssumption, cartridgeWh, profile, targetDays} from '../power.mjs';
 import {angle, bounds, close, day, dialMinute, editTime, move, turn} from './schedule.mjs';
 
 const pad = n => String(n).padStart(2, '0');
@@ -54,7 +54,7 @@ export function mount(root, _v, lab) {
   root.replaceChildren(root.ownerDocument.createRange().createContextualFragment(`
     <header>
       <h2>Months. <span>Not hours.</span></h2>
-      <p>Find what you need, take a copy and keep reading while Omnipotent sleeps. We’re designing for six months of standby on a single battery cartridge. See how long a charge might last with your daily routine.</p>
+      <p>Find what you need, take a copy and keep reading while Omnipotent sleeps. Our goal is a year of standby on a single battery cartridge. See how long a charge might last with your daily routine.</p>
     </header>
     <figure>
       <div class="clock">
@@ -71,7 +71,7 @@ export function mount(root, _v, lab) {
       <figcaption>
         <div class="scale" aria-hidden="true">
           <div class="track"><i></i></div>
-          <div class="marks"><span>0</span><span>6-month goal</span><span>12+ months</span></div>
+          <div class="marks"><span>0</span><span>1-year goal</span><span>2+ years</span></div>
         </div>
         <p class="balance"></p>
       </figcaption>
@@ -99,7 +99,7 @@ export function mount(root, _v, lab) {
           <dt>Transfer · ${profile.transferMA} mA</dt><dd data-load="transfer"></dd>
           <dt>Closed · ${profile.sleepMA} mA asleep, 0 off</dt><dd data-load="night"></dd>
         </dl>
-        <p class="note">Daily energy at 3.3 V. Search ticks and the solid transfer bar replace idle time. Each cartridge holds three 3,500 mAh cells at 3.6 V. We assume 80% is usable (${cartridgeWh.toFixed(2)} Wh) and exclude USB input and other loads.</p>
+        <p class="note">Daily energy at 3.3 V. Search ticks and the solid transfer bar replace idle time. We model each cartridge with ${cartridgeAssumption}. We assume 80% is usable (${cartridgeWh.toFixed(2)} Wh) and exclude USB input and other loads.</p>
         <p class="note budget"></p>
       </details>
     </div>`));
