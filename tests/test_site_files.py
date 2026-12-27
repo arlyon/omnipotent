@@ -107,9 +107,9 @@ class SiteFiles(unittest.TestCase):
         self.assertIn("future extensions", self.html)
 
     def test_battery_example_exposes_assumptions_and_calculation(self):
-        nominal_wh = 3 * 3.5 * 3.6
+        nominal_wh = 3 * 6.5 * 3.6
         usable_wh = nominal_wh * 0.8
-        self.assertIn("Three 3,500 mAh cells at 3.6 V", self.html)
+        self.assertIn("Three 6,500 mAh cells at 3.6 V", self.html)
         self.assertIn(f"{nominal_wh:.1f} Wh nominal", self.html)
         self.assertIn(f"{usable_wh:.1f} Wh usable", self.html)
         self.assertIn("Designed for a year between charges", self.html)

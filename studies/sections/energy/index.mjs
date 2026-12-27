@@ -1,4 +1,4 @@
-import {targetDays, months, calendarAt, dailyPower} from './power.mjs';
+import {targetDays, months, calendarAt, dailyPower, cartridgeAssumption, cartridgeWh} from './power.mjs';
 
 export async function mount(root, v, lab) {
   root.classList.add('energy', {a: 'almanac', b: 'day', c: 'takeaway'}[v]);
@@ -142,7 +142,7 @@ function schedule(root, lab) {
         </div>
         <p class="note">All loads use 3.3 V. From 09:00 to 21:00, inner ticks mark searches and the solid bar marks a bulk transfer centred on 15:00. Both replace idle time. Overnight, deep sleep assumes 0.05 mA and off assumes zero.</p>
         <dl class="ledger">${['Connected idle', 'Searches', 'Transfers', 'Overnight'].map(name => `<dt>${name}</dt><dd></dd>`).join('')}</dl>
-        <p class="note">Per cartridge: three 3,500 mAh cells at 3.6 V, 80% usable (30.24 Wh). Divide usable energy by 182.5 days for the daily limit. No USB input or other loads included.</p>
+        <p class="note">Per cartridge we assume ${cartridgeAssumption}, 80% usable (${cartridgeWh.toFixed(2)} Wh). Divide usable energy by 182.5 days for the daily limit. No USB input or other loads included.</p>
       </details>
     </div>`));
   const select = selector => root.querySelector(selector);

@@ -1,4 +1,4 @@
-import {endurance} from '../../energy/power.mjs';
+import {cartridgeAssumption, endurance} from '../../energy/power.mjs';
 import {enclosure, enclosureDefs} from '../../hardware/next/enclosure.mjs';
 
 const piDrawing = `<svg viewBox="0 0 270 160" fill="var(--paper)" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
@@ -43,7 +43,7 @@ export const raceMarkup = `<div class="race-track">
     <div class="assumption">The bars show usable joules left, assuming 80% of stored energy reaches each device. These are estimates for an always-on Pi and your schedule below, not measured runtimes. <span>Time speeds up after the Pi runs out.</span></div>
   </div>
 </div>
-<p class="method">The 3.7 V power bank supplies an estimated 3.06 joules per second at <a href="https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#typical-power-requirements">Raspberry Pi’s Ethernet idle load</a> (5.1 V × 0.6 A). Each cartridge holds three 3,500 mAh cells at 3.6 V. We average your daily use over 24 hours, assuming Wi-Fi station mode, not hotspot operation.</p>`;
+<p class="method">The 3.7 V power bank supplies an estimated 3.06 joules per second at <a href="https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#typical-power-requirements">Raspberry Pi’s Ethernet idle load</a> (5.1 V × 0.6 A). We model each cartridge with ${cartridgeAssumption}. We average your daily use over 24 hours, assuming Wi-Fi station mode, not hotspot operation.</p>`;
 
 const joules = n => `${Math.round(n).toLocaleString('en-US')} J`;
 function duration(seconds) {

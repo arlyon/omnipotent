@@ -1,4 +1,4 @@
-import {cartridgeWh, profile, targetDays} from '../power.mjs';
+import {cartridgeAssumption, cartridgeWh, profile, targetDays} from '../power.mjs';
 import {angle, bounds, close, day, dialMinute, editTime, move, turn} from './schedule.mjs';
 
 const pad = n => String(n).padStart(2, '0');
@@ -99,7 +99,7 @@ export function mount(root, _v, lab) {
           <dt>Transfer · ${profile.transferMA} mA</dt><dd data-load="transfer"></dd>
           <dt>Closed · ${profile.sleepMA} mA asleep, 0 off</dt><dd data-load="night"></dd>
         </dl>
-        <p class="note">Daily energy at 3.3 V. Search ticks and the solid transfer bar replace idle time. Each cartridge holds three 3,500 mAh cells at 3.6 V. We assume 80% is usable (${cartridgeWh.toFixed(2)} Wh) and exclude USB input and other loads.</p>
+        <p class="note">Daily energy at 3.3 V. Search ticks and the solid transfer bar replace idle time. We model each cartridge with ${cartridgeAssumption}. We assume 80% is usable (${cartridgeWh.toFixed(2)} Wh) and exclude USB input and other loads.</p>
         <p class="note budget"></p>
       </details>
     </div>`));

@@ -1,6 +1,9 @@
 export const targetDays = 182.5;
 const usableFraction = .8;
-const nominalWh = 3 * 3.5 * 3.6;
+// BAK N21700CX-65E nominal ratings; mechanical fit is not yet verified.
+const cellMAh = 6500, cellVoltage = 3.6;
+const nominalWh = 3 * cellMAh / 1000 * cellVoltage;
+export const cartridgeAssumption = `three ${cellMAh.toLocaleString('en-US')} mAh cells at ${cellVoltage} V`;
 export const cartridgeWh = nominalWh * usableFraction;
 
 // The Pi reference is continuous idle. Average the scheduled load over a day,

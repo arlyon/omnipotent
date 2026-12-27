@@ -9,8 +9,8 @@ test('endurance compares usable joules and follows the battery schedule', () => 
   assert.equal(pi.stored,266400);
   assert.equal(pi.usable,213120);
   assert.equal(Math.round(pi.seconds/60),1161);
-  assert.equal(device.stored,136080);
-  assert.equal(device.usable,108864);
+  assert.equal(device.stored,252720);
+  assert.equal(device.usable,202176);
   assert.equal(Math.floor(device.seconds/86400),days);
   assert.equal(endurance(2,total).device.seconds,2*device.seconds);
   assert.equal(endurance(1,total*2).device.seconds,device.seconds/2);
@@ -34,23 +34,23 @@ test('ten hours and the six-month floor share the April 1 origin', () => {
 
 test('one cartridge: 80% usable, active periods replace exactly four idle minutes', () => {
   const day = dailyPower(usage);
-  near(cartridgeWh, 30.24);
-  near(day.budget, 30240 / 182.5);
+  near(cartridgeWh, 56.16);
+  near(day.budget, 56160 / 182.5);
   near(day.mWh.idle, 98.45);
   near(day.mWh.search, 13.2);
   near(day.mWh.transfer, 24.2);
   near(day.mWh.night, 1.98);
   near(day.total, 137.83);
-  near(day.remaining, 30240 / 182.5 - 137.83);
-  assert.equal(day.days, 219);
+  near(day.remaining, 56160 / 182.5 - 137.83);
+  assert.equal(day.days, 407);
 });
 
 test('idle limits and overnight off; two cartridges double budget, not load', () => {
   for (const idleMA of [2, 3.5]) {
     const day = dailyPower({...usage, idleMA, searches: 0, minutes: 0, nightMA: 0, batteries: 2});
     near(day.total, idleMA * 3.3 * 12);
-    near(day.budget, 60480 / 182.5);
-    assert.equal(day.days, Math.floor(60480 / day.total));
+    near(day.budget, 112320 / 182.5);
+    assert.equal(day.days, Math.floor(112320 / day.total));
   }
 });
 
