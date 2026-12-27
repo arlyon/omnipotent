@@ -95,10 +95,15 @@ a svg {transform: rotate(-45deg)}
   .stream .slot {width: 16cqw; top: 56%}
   figure .machine .cad-device {--stroke:1.1px}
   .machine:focus-visible::after {inset: 4%}
-  figcaption {bottom: 2%}
+  figcaption {bottom: 3.2%}
   .keys span {display: none}
 }
 @container (max-width: 670px) {
+  .frame {padding-top: 12px}
+  .intro {margin-top: -2.4svh; gap: .65rem}
+  @media (orientation:portrait) and (min-height:781px) {
+    h1 span {font-size: 2.58em}
+  }
   p {font-size: 1.0625rem}
   .actions {font-size: .95rem; gap: 1.25em}
   .actions button {padding-inline: 1em; gap: .8em}
