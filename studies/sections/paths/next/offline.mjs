@@ -67,7 +67,7 @@ export function offline(root,lab){
     const identity=name(node);
     button.querySelector('.identity').textContent=identity;
     paintPreview(button.querySelector('.cad-device canvas'),node.finish,node.awake?'library':'sleep',node.awake?node.files.size:undefined);
-    const action=node.id===0 && lab.machine ? (node.awake?'Take apart':'Assemble') : (node.awake?'Sleep':'Wake');
+    const action=node.awake?'Sleep':'Wake';
     button.querySelector('small').textContent=active?action:titles(node);
     button.setAttribute('aria-label',active?`${action} ${identity}`:`Visit ${identity}: ${titles(node)}`);
     button.setAttribute('aria-current',String(active));
@@ -89,8 +89,7 @@ export function offline(root,lab){
       button.onclick=()=>visit(id);return button;
     }));
     shelf();
-    const wake=active.id===0 && lab.machine?'Assemble':'Wake';
-    status.textContent=message||(!active.awake?`${wake} this machine to browse. Your reader still has its saved copy.`:
+    status.textContent=message||(!active.awake?'Wake this machine to browse. Your reader still has its saved copy.':
       `${active.finish} holds ${active.files.size} of ${publications.length} titles. ${network.online&&active.id===0?'The publisher lists them in an open index.':'A saved index lists them even offline.'}`);
   }
   function visit(id){
@@ -103,7 +102,6 @@ export function offline(root,lab){
   }
   buttons.forEach((button,id)=>button.onclick=()=>{
     if(id!==network.current.id)return visit(id);
-    if(id===0 && lab.machine)return lab.machine.assemble(!network.current.awake);
     network.current.awake=!network.current.awake;refresh();traffic();
   });
   get('.plug').onclick=()=>{
@@ -134,11 +132,6 @@ export function offline(root,lab){
       get(`[data-file="${i}"]`).focus({preventScroll:true});
     }
   };
-  lab.machine?.watch(({powered})=>{
-    if(network.nodes[0].awake===powered)return;
-    network.nodes[0].awake=powered;
-    refresh();traffic();
-  });
   lab.watch(({finish})=>{
     if(finish!==network.current.finish){network.current.finish=finish;refresh();}
   });

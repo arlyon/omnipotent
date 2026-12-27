@@ -3,9 +3,9 @@ export const definitions=`<defs>
     <path d="M0 0V6" stroke="var(--ink)" stroke-width="1.2"/>
   </pattern>
   <linearGradient id="sleeve">
-    <stop stop-color="var(--edge)"/><stop offset=".18" stop-color="var(--panel)"/>
-    <stop offset=".44" stop-color="var(--paper)"/><stop offset=".82" stop-color="var(--panel)"/>
-    <stop offset="1" stop-color="var(--edge)"/>
+    <stop stop-color="#216575"/><stop offset=".18" stop-color="#379aa7"/>
+    <stop offset=".44" stop-color="#78cbca"/><stop offset=".82" stop-color="#3195a2"/>
+    <stop offset="1" stop-color="#195b68"/>
   </linearGradient>
 </defs>`;
 
@@ -15,11 +15,11 @@ export function part(name,art,extra='') {
   const fill=(path,paint)=>path?`<path d="${path}" fill="${paint}"/>`:'';
   return `<g data-part="${name}"><g class="engraving" transform="scale(.25)">
     ${fill(art.outline,name==='cap'?'var(--coating)':'var(--paper)')}
-    ${fill(art.pcb,'var(--ink)')}${fill(art.components,'var(--paper)')}
+    ${fill(art.pcb,'var(--paint)')}${fill(art.components,'var(--paper)')}
     ${fill(art.case,'var(--coating)')}${extra}
     ${fill(art.display,'var(--edge)')}${fill(art.glass,'var(--paper)')}
     ${[art.cell1,art.cell2,art.cell3].map(d=>fill(d,'url(#sleeve)')).join('')}
-    ${fill(art.face,'var(--wash)')}${fill(art.pins,'var(--shell)')}
+    ${fill(art.face,'var(--wash)')}${fill(art.pins,'#d9a446')}
     <path class="contour" d="${art.outline}"/>
     <path class="edge" d="${art.edges}"/>
     ${art.details?`<path class="fine" d="${art.details}"/>`:''}

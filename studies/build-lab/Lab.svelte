@@ -3,6 +3,7 @@
   import {MediaQuery} from 'svelte/reactivity';
   import {Drawer} from 'vaul-svelte';
   import {finishes} from '/js/bench-labels.mjs';
+  import {items} from '../sections/catalogue.mjs';
   import {powerModules,bindModule} from '/js/module-tray.mjs';
   import {createEpaperSurface,displayAvailable} from '/js/epaper.mjs';
   import {screenStates} from '/js/state.mjs';
@@ -21,6 +22,8 @@
   const variants={A:'CAD studio',B:'Assembly table',C:'Showroom'};
   const names=Object.keys(finishes);
   const query=new URLSearchParams(location.search);
+  const selectedItems=query.get('items')?.split(',')??[];
+  const content=items.filter(item=>selectedItems.includes(item)).join(', ');
   const comparison=document.getElementById('lab').hasAttribute('data-comparison');
   const initial=comparison&&Object.hasOwn(variants,query.get('variant'))?query.get('variant'):'A';
   const config=new URLSearchParams(location.hash.slice(1));
@@ -63,7 +66,7 @@
   });
   const link=$derived(isStudio?shareURL:`${location.origin}/build/#colour=${s.finish}&stack=${stack.join(',')}`);
   const order=$derived(['Computer',s.count+` battery sled${s.count===1?'':'s'}`,...(s.usb?['USB-C base']:[])]);
-  const inquiry=$derived(`mailto:alex@arlyon.dev?subject=Omnipotent%20order%20inquiry&body=${encodeURIComponent(`Hello Alex,\n\nCould you confirm pricing and availability for this build?\n${s.finish}\n${isStudio?`${orderText(rows)}\nPreliminary estimate: $${total} USD`:order.join(' + ')}\n${link}`)}`);
+  const inquiry=$derived(`mailto:alex@arlyon.dev?subject=Omnipotent%20order%20inquiry&body=${encodeURIComponent(`Hello Alex,\n\nCould you confirm pricing and availability for this build?\n${s.finish}\n${isStudio?`${content?`Content interests: ${content}\n`:''}${orderText(rows)}\nPreliminary estimate: $${total} USD`:order.join(' + ')}\n${link}`)}`);
   onMount(()=>{
     studio(surface,{pick,detach,pull,settled:assembly.settled}).then(result=>{view=result;colours.add(result);}).catch(error=>{console.error(error);failed='3D unavailable. Enable WebGL and reload.';});
   });
@@ -139,7 +142,7 @@
       begin(){return !button.disabled&&!dragging;},
       move(e,first){
         if(first){
-          dragging=true;ghost=button.querySelector('img').cloneNode();ghost.className='flying';document.body.append(ghost);
+          dragging=true;ghost=button.querySelector('.illustration, img').cloneNode(true);ghost.setAttribute('class','flying');document.body.append(ghost);
         }
         const over=!!document.elementFromPoint(e.clientX,e.clientY)?.closest('.viewport');
         ghost.style.left=`${e.clientX}px`;ghost.style.top=`${e.clientY}px`;ghost.classList.toggle('over',over);
@@ -309,6 +312,7 @@
     <div class="receipt">
       {#if isStudio}
         <p>Finish <b>{s.finish}</b></p>
+        {#if content}<p>Content interests <b>{content}</b></p>{/if}
         {#each rows as row}
           <p>{row.label} × {row.qty}<b>${row.amount}</b></p>
           {#if row.lines.length>1}{#each row.lines as line}<div class="subtotal">{line.name} × {row.qty}<span>${line.amount}</span></div>{/each}{/if}

@@ -19,7 +19,7 @@ export async function project(stage, lab) {
   camera.position.z = 1;
   const paint = assemblyPaint(model, () => {});
   const screen = model.getObjectByName('epaper_surface');
-  screen.material = epaperMaterial(stage.querySelector('.screen-size canvas'), renderer);
+  screen.material = epaperMaterial(stage.querySelector('.housing .cad-device canvas'), renderer);
   const shell = new THREE.Group(), board = new THREE.Group(), sled = new THREE.Group();
   for (const mesh of [...model.children]) {
     const { part } = mesh.userData;
@@ -71,8 +71,6 @@ export async function project(stage, lab) {
         target.getContext('2d').drawImage(canvas, 0, 0);
         layer.classList.add('rendered');
       }
-      if (name === 'shell') stage.classList.add('has-cad');
-      if (name === 'usb') stage.classList.add('has-base');
       busy = false;
       render();
     }
@@ -107,7 +105,6 @@ export async function project(stage, lab) {
     unwatch();
     environment.dispose();
     renderer.dispose();
-    stage.classList.remove('has-cad', 'has-base');
     for (const layer of stage.querySelectorAll('.rendered')) layer.classList.remove('rendered');
   });
 }

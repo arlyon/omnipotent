@@ -1,5 +1,6 @@
 .root {
-  --mono: 'Adwaita Mono', ui-monospace, monospace;
+  --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --fit: linear(0, .12 8%, .45 18%, .78 30%, .97 42%, 1.028 54%, 1.018 67%, 1 86%, 1);
   --gap: clamp(22px, 3cqw, 50px);
   max-width: 1640px;
   overflow: clip;
@@ -13,27 +14,26 @@ h2 span, .supply, .finish output { color: var(--accent) }
 header p { width: min(33%, 36ch); color: var(--muted); margin-bottom: .2em }
 .builder { display: grid; grid-template-columns: 17fr 48fr minmax(312px, 29fr); gap: var(--gap); align-items: center }
 .builder > * { min-width: 0 }
-button, a, summary { scroll-margin-block: 10px }
+button, a { scroll-margin-block: 10px }
 .tray { display: grid; align-self: stretch; grid-template-rows: 1.18fr 1fr; border-block: 1px solid var(--line) }
 .part, .layer { user-select: none; -webkit-user-select: none; cursor: grab; touch-action: none }
 .part { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px 0; gap: 6px }
 .part + .part { border-top: 1px solid var(--line) }
-.part img { width: min(69%, 150px); margin-bottom: 8px; filter: drop-shadow(2px 5px 3px #19140c24); transition: transform .24s; pointer-events: none }
-.part:nth-child(2) img { width: min(79%, 175px); margin-bottom: 18px }
+.part .illustration { width: min(65%, 130px); aspect-ratio: 900/1182; margin-bottom: 12px; pointer-events: none }
+.part:nth-child(2) .illustration { width: min(85%, 174px); aspect-ratio: 1182/572; margin-bottom: 18px }
 .part span { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: clamp(1rem, 1.32cqw, 1.32rem); letter-spacing: -.025em }
-.part small, .transfer, details p { font-size: .88rem; color: var(--muted) }
+.part small { font-size: .88rem; color: var(--muted) }
 .part i, .layer i { display: grid; place-items: center; border-radius: 50%; width: 26px; height: 26px; color: var(--accent); border: 1px solid currentColor; transition: background .2s, color .2s }
 .part i svg, .layer i svg { width: 18px }
 .part[aria-disabled=true] { cursor: default; touch-action: pan-y }
 .part[aria-disabled=true] i { color: var(--muted); border-color: var(--line) }
-.part:not([aria-disabled=true]):is(:hover,:focus-visible) img { transform: translateY(-4px) }
 .part:not([aria-disabled=true]):is(:hover,:focus-visible) i, .layer:is(:hover,:focus-visible) i { background: var(--accent); color: var(--paper) }
 .part:active, .layer:active { cursor: grabbing }
 .tray.return { background: var(--wash); outline: 1px dashed var(--accent); outline-offset: 4px }
 .stage {
   position: relative;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: 1fr auto;
   align-self: stretch;
   align-items: center;
   border-radius: 6px;
@@ -41,14 +41,12 @@ button, a, summary { scroll-margin-block: 10px }
   padding-block: clamp(16px, 2cqw, 32px) 16px;
   user-select: none;
 }
-.plate { display: flex; justify-content: space-between; padding-inline: 6%; text-transform: uppercase; font: .76rem var(--mono); letter-spacing: .11em; color: var(--muted) }
-.has-cad:not(:has(.stack[data-count="0"])) .schematic, .has-base .schematic { visibility: hidden }
 .scene { position: relative; width: 100%; aspect-ratio: 1.32; margin: auto }
 .housing, .stack { position: absolute; width: 48%; left: 74%; top: 49%; transform: translate(-50%,-50%) }
 .housing { aspect-ratio: 100/152; filter: drop-shadow(7px 12px 8px #261a1225) }
 .housing::before, .stack::before { content: ''; position: absolute; width: 90%; height: 12%; border-radius: 50%; background: #1c161629; filter: blur(12px); left: 6%; top: 92% }
 .housing::before { transform: rotate(9deg); width: 83%; top: 90% }
-.stack { width: 41%; left: 27%; top: 55%; transition: width .35s, top .35s; z-index: 1 }
+.stack { width: 41%; left: 27%; top: 55%; transition: width .44s var(--fit), top .44s var(--fit); z-index: 1 }
 .stack::before { top: 0; padding-top: 10%; transform: translateY(740%) rotate(9deg) }
 .stack[data-count="0"]::before { transform: translateY(410%) rotate(9deg) }
 .stack[data-count="2"] { width: 29%; top: 50% }
@@ -58,9 +56,9 @@ button, a, summary { scroll-margin-block: 10px }
 .layer:disabled {cursor:default}
 .layer:disabled i {visibility:hidden}
 .stack.open:not([data-count="2"]) { top: 50% }
-.stack > * { display: block; position: absolute; width: 100%; left: 0; top: 0; transition: margin-top .36s cubic-bezier(.22,.7,.2,1), opacity .24s, transform .36s cubic-bezier(.2,.78,.25,1) }
+.stack > * { display: block; position: absolute; width: 100%; left: 0; top: 0; transition: margin-top .44s var(--fit), opacity .18s, transform .46s var(--fit) }
 .board { aspect-ratio: 84/44; z-index: 3; pointer-events: none; filter: drop-shadow(2px 5px 4px #19141833) }
-.board > svg { transform: translateY(33%) scale(1.28) }
+.board > svg { transform: translateY(-7%) scale(.95) }
 .layer, .socket { aspect-ratio: 84/106 }
 .layer[data-cad="usb"], .socket.thin { aspect-ratio: 84/42 }
 [data-cad] > :is(img,canvas,svg) { width: 100%; height: 100%; object-fit: contain; pointer-events: none; position: absolute; inset: 0 }
@@ -77,7 +75,7 @@ button, a, summary { scroll-margin-block: 10px }
 .stage[data-drag] { outline: 1px dashed var(--accent); outline-offset: -5px }
 .stage[data-drag=ready] { outline: 1px solid var(--accent); outline-offset: 0 }
 .tray.return + .stage { outline: none }
-.tray.return .part img { opacity: .36 }
+.tray.return .illustration { opacity: .36 }
 .stage[data-drag] .hint { color: var(--accent); font-weight: 600 }
 .hint { font-size: .875rem; text-align: center; color: var(--muted); padding: 0 5%; margin: auto; min-height: 2.8em; display: grid; align-items: center; text-wrap: balance }
 .summary { font-size: 1rem }
@@ -107,15 +105,12 @@ dd { font-weight: 500; text-align: end }
 .items { margin-block: -11px; padding-block: 11px }
 .items svg, .assumptions svg { flex: none; width: 18px }
 .assumptions { min-height: 44px; font-size: .88rem; color: var(--muted) }
-:is(.items,.assumptions,summary):hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
+:is(.items,.assumptions):hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
 .bench { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; border-radius: 4px; min-height: 54px; padding: 0 20px; color: var(--paper); background: var(--ink); font-weight: 500; text-decoration: none; transition: background-color .2s }
 .bench:hover { background: var(--accent) }
-.bench svg { transition: transform .2s }
-.bench:hover svg { transform: translate(2px,-2px) }
-.transfer { margin-top: 10px }
-summary { font-size: .93rem; cursor: pointer; list-style: none; padding-block: 14px }
-summary::-webkit-details-marker { display: none }
-summary span { color: var(--muted); font-size: .85rem }
+.price { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; font-weight: 600 }
+.price small { display: block; color: var(--muted); font-size: .82rem; font-weight: 400 }
+.price output { font: 500 clamp(1.6rem,2.35cqw,2.1rem) var(--mono); letter-spacing: -.06em }
 @container (max-width: 1100px) {
   .root { padding-inline: 3.5cqw; --gap: 2.4cqw }
   .builder { grid-template-columns: 18fr 45fr minmax(285px, 30fr) }
@@ -134,11 +129,9 @@ summary span { color: var(--muted); font-size: .85rem }
   .sizes { grid-area: 1/2; margin: 32px 0 0; align-self: start }
   dl { grid-column: 1/-1; margin-top: 28px }
   .assumptions { grid-column: 1/-1 }
-  .bench { grid-row: 4; margin-top: 10px }
-  .transfer { grid-row: 5 }
-  details { grid-area: 4/2/6; align-self: start; padding-top: 12px }
-  .part img { width: 57% }
-  .part:nth-child(2) img { width: 70%; margin-bottom: 12px }
+  .bench { grid-area: 4/2; margin-top: 12px }
+  .part .illustration { width: 62% }
+  .part:nth-child(2) .illustration { width: 78%; margin-bottom: 12px }
   .hint { padding: 0 12px }
 }
 @container (max-width: 670px) {
@@ -147,9 +140,9 @@ summary span { color: var(--muted); font-size: .85rem }
   .builder { display: flex; flex-direction: column; gap: 16px; align-items: stretch }
   .tray { grid-template-columns: 1fr 1fr; grid-template-rows: auto }
   .part { padding-block: 14px; gap: 2px; touch-action: pan-y }
-  .part[aria-disabled=false] img { touch-action: none; pointer-events: auto }
+  .part[aria-disabled=false] .illustration { touch-action: none; pointer-events: auto }
   .part + .part { border-top: none; border-left: 1px solid var(--line) }
-  .part img, .part:nth-child(2) img { height: clamp(76px,22cqw,110px); width: 78%; object-fit: contain; margin-bottom: 8px }
+  .part .illustration, .part:nth-child(2) .illustration { height: clamp(84px,24cqw,118px); width: 82%; margin-bottom: 8px }
   .part span { font-size: .93rem; letter-spacing: -.03em }
   .part small { font-size: .78rem }
   .part i { width: 22px; height: 22px }
@@ -162,5 +155,4 @@ summary span { color: var(--muted); font-size: .85rem }
   .sizes { margin-top: 12px; gap: 2cqw }
   .sizes button { font-size: clamp(.76rem,3.2cqw,1rem) }
   .swatches { gap: 4px }
-  details { padding-top: 0 }
 }

@@ -1,7 +1,7 @@
-const artwork = name => new URL(`../studies/sections/configure/next/${name}.svg`, import.meta.url).href;
+const artwork = name => new URL(`../studies/build-lab/${name}.svg`, import.meta.url).href;
 export const powerModules = [
   {id:'battery', name:'Battery sled', detail:'3 × 21700 cells', image:artwork('sled')},
-  {id:'usb', name:'USB-C base', detail:'Fits underneath', image:artwork('a0')},
+  {id:'usb', name:'USB-C base', detail:'Fits underneath', image:artwork('base')},
 ];
 
 // Pointer releases own taps as well as drops: touch browsers can suppress
