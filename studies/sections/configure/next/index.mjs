@@ -1,6 +1,6 @@
 import { paintPreview } from '../../../../js/preview-ink.mjs';
-import { drawing, icon } from '../drawings.mjs';
-import { face as shell } from '../../device/plates.mjs';
+import { icon } from '../drawings.mjs';
+import { enclosure, enclosureDefs } from '../../hardware/next/enclosure.mjs';
 import { exchange, fitted } from './stack.mjs';
 import { studioQuery } from '../../catalogue.mjs';
 import { estimate, initialCart } from '../../../build-lab/order.mjs';
@@ -19,9 +19,10 @@ function markup(sizes) {
     </div>
     <div class="stage">
       <div class="scene">
-        <div class="housing" data-cad="shell" aria-hidden="true">${shell}<canvas></canvas></div>
+        ${enclosureDefs}
+        <div class="housing" data-cad="shell" aria-hidden="true">${enclosure(null)}<canvas></canvas></div>
         <div class="stack" role="group" aria-label="Mainboard and fitted power modules">
-          <div class="board" data-cad="board" aria-hidden="true">${drawing('board')}<canvas></canvas></div>
+          <div class="board" data-cad="board" aria-hidden="true">${illustration('/studies/build-lab/board.svg')}<canvas></canvas></div>
           <div class="socket" aria-hidden="true">
             <svg viewBox="0 0 168 212" preserveAspectRatio="none"><path d="M4 28 34 2l130 29-30 26zM4 28v149l130 30 30-26V31m-30 26v150"/></svg>
           </div>
@@ -202,10 +203,7 @@ export function mount(root, _v, lab) {
   sizes.forEach(button => { button.onclick = () => lab.set({ storage: Number(button.dataset.size) }); });
   root.querySelector('.items').onclick = () => lab.go('content');
   root.querySelector('.assumptions').onclick = () => lab.go('energy');
-  const ink = document.createElement('canvas');
-  ink.width = 296;
-  ink.height = 128;
-  root.querySelector('.screen-size').append(ink);
+  const ink = root.querySelector('.housing .cad-device canvas');
   lab.watch(state => {
     const { finish, storage, items, batteries, usb } = state;
     root.querySelector('.price output').textContent = `$${estimate(initialCart(studioQuery(state)))}`;

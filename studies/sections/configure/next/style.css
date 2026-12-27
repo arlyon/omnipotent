@@ -58,7 +58,7 @@ button, a { scroll-margin-block: 10px }
 .stack.open:not([data-count="2"]) { top: 50% }
 .stack > * { display: block; position: absolute; width: 100%; left: 0; top: 0; transition: margin-top .44s var(--fit), opacity .18s, transform .46s var(--fit) }
 .board { aspect-ratio: 84/44; z-index: 3; pointer-events: none; filter: drop-shadow(2px 5px 4px #19141833) }
-.board > svg { transform: translateY(33%) scale(1.28) }
+.board > svg { transform: translateY(-7%) scale(.95) }
 .layer, .socket { aspect-ratio: 84/106 }
 .layer[data-cad="usb"], .socket.thin { aspect-ratio: 84/42 }
 [data-cad] > :is(img,canvas,svg) { width: 100%; height: 100%; object-fit: contain; pointer-events: none; position: absolute; inset: 0 }

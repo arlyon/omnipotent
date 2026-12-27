@@ -19,7 +19,7 @@ export async function project(stage, lab) {
   camera.position.z = 1;
   const paint = assemblyPaint(model, () => {});
   const screen = model.getObjectByName('epaper_surface');
-  screen.material = epaperMaterial(stage.querySelector('.screen-size canvas'), renderer);
+  screen.material = epaperMaterial(stage.querySelector('.housing .cad-device canvas'), renderer);
   const shell = new THREE.Group(), board = new THREE.Group(), sled = new THREE.Group();
   for (const mesh of [...model.children]) {
     const { part } = mesh.userData;
