@@ -8,6 +8,7 @@ pub mod api;
 pub mod catalog;
 #[cfg(feature = "device")]
 pub mod device;
+pub mod inventory;
 pub mod lan;
 #[cfg(feature = "library")]
 pub mod library;
@@ -537,12 +538,49 @@ pub async fn install_controlled(
     index: &Verified,
     model: &[u8; 8],
     buf: &mut [u8],
-    mut report: impl FnMut(catalog::TransferPhase, u64) -> Result<()>,
+    report: impl FnMut(catalog::TransferPhase, u64) -> Result<()>,
 ) -> Result<bool> {
-    use catalog::TransferPhase::*;
     let (_, r) = sub
         .select(core::slice::from_ref(index))?
         .ok_or(Error::Invalid)?;
+    install_release_controlled(store, remote, sub, r, model, buf, report).await
+}
+
+/// Install an explicitly pinned publisher statement through the same transaction
+/// used for publisher indexes. Distributor authentication alone is insufficient.
+pub async fn install_statement(
+    store: &mut impl Store,
+    remote: &mut impl Remote,
+    sub: &Subscription,
+    statement: &inventory::VerifiedRelease,
+    model: &[u8; 8],
+    buf: &mut [u8],
+) -> Result<bool> {
+    if statement.publisher != sub.publisher {
+        return Err(Error::Signature);
+    }
+    install_release_controlled(
+        store,
+        remote,
+        sub,
+        &statement.release,
+        model,
+        buf,
+        |_, _| Ok(()),
+    )
+    .await
+}
+
+async fn install_release_controlled(
+    store: &mut impl Store,
+    remote: &mut impl Remote,
+    sub: &Subscription,
+    r: &Release,
+    model: &[u8; 8],
+    buf: &mut [u8],
+    mut report: impl FnMut(catalog::TransferPhase, u64) -> Result<()>,
+) -> Result<bool> {
+    use catalog::TransferPhase::*;
     if !needed(store, sub, r, model)? {
         return Ok(false);
     }
