@@ -5,6 +5,7 @@
   "scripts": {
     "kernel": "clang --target=wasm32 -O3 -msimd128 -nostdlib -ffreestanding -Wl,--no-entry -Wl,--export=project -Wl,--export=__heap_base -Wl,--strip-all inference/q4.c -o inference/q4.wasm",
     "dev": "npm run kernel && vite",
+    "build:workbench": "npm run kernel && node ../workbench/build.mjs && vite build -c workbench.config.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "build": "npm run kernel && vite build && node pwa.mjs && node budget.mjs",
     "test:embedding": "npm run kernel && node --experimental-strip-types --test inference/parity.test.mjs",

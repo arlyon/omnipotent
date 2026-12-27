@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "Omnipotent")(type "KiCad")(uri "${KIPRJMOD}/../lib/Omnipotent.kicad_sym")(options "")(descr "Project-local hardware"))
+)

@@ -53,6 +53,8 @@ extract micropq crate::search::{Batch::unscaled,negative_score,cutoff_delta} \
     --edition=2024 --crate-type lib crates/omnipotent-core/src/delegate.rs
 "$cache/charon" rustc --preset aeneas --sysroot default --dest-file "$out/lifecycle.llbc" -- \
     --edition=2024 --crate-type lib crates/omnipotent-core/src/lifecycle.rs
+"$cache/charon" rustc --preset aeneas --sysroot default --dest-file "$out/semantics.llbc" -- \
+    --edition=2024 --crate-type lib crates/microbm25/src/semantics.rs
 cd "$out"
 mkdir OmnipotentFormat Micropq
 translate=("$cache/aeneas" -backend lean -loops-to-rec -warnings-as-errors)
@@ -64,16 +66,17 @@ translate=("$cache/aeneas" -backend lean -loops-to-rec -warnings-as-errors)
 "${translate[@]}" -dest . address.llbc
 "${translate[@]}" -dest . delegate.llbc
 "${translate[@]}" -dest . lifecycle.llbc
+"${translate[@]}" -dest . semantics.llbc
 paths=$(cd "$cache/backends/lean" && lake env printenv LEAN_PATH)
 export LEAN_PATH="$out:$paths"
 cp "$root"/verification/{Types,Funs}External.lean OmnipotentFormat/
 cp "$root/verification/IndexExternal.lean" Micropq/FunsExternal.lean
-cp "$root"/verification/{Cancellation,Delegation,Grouped,Chunking,Dot,Arithmetic,Layout,Lut,Scoring,Cutoff,TopK,Rerank,Storage,Catalog,Page,Wire,Bundle,Read,Write,Mount,Routing,Execution}.lean .
-for module in OmnipotentFormat/{TypesExternal,Types,FunsExternal,Funs} Micropq/{Types,FunsExternal,Funs} Stream Packing Address Delegate Lifecycle Dot; do
+cp "$root"/verification/{Lexical,Cancellation,Delegation,Grouped,Chunking,Dot,Arithmetic,Layout,Lut,Scoring,Cutoff,TopK,Rerank,Storage,Catalog,Page,Wire,Bundle,Read,Write,Mount,Routing,Execution}.lean .
+for module in OmnipotentFormat/{TypesExternal,Types,FunsExternal,Funs} Micropq/{Types,FunsExternal,Funs} Stream Packing Address Delegate Lifecycle Semantics Dot; do
     lean -o "$module.olean" "$module.lean"
 done
 lean -o Arithmetic.olean Arithmetic.lean | tee proof.log
-for module in Cancellation Delegation Chunking Grouped Layout Lut Scoring Cutoff TopK Rerank Storage Catalog Page Wire Bundle Read Write Mount Routing Execution; do
+for module in Lexical Cancellation Delegation Chunking Grouped Layout Lut Scoring Cutoff TopK Rerank Storage Catalog Page Wire Bundle Read Write Mount Routing Execution; do
     lean -o "$module.olean" "$module.lean" | tee -a proof.log
 done
 for theorem in dot_spec sub_dot_spec bias_spec step_spec inverse_norm_spec lut_step_spec \
@@ -109,10 +112,16 @@ for theorem in dot_spec sub_dot_spec bias_spec step_spec inverse_norm_spec lut_s
 done
 
 # Separate until the additional contracts have their own baseline review.
-for theorem in Chunking.pack_spec Grouped.spans_spec Grouped.frame_spec Page.scan_with_spec \
+for theorem in Lexical.{accumulate_spec,partition_spec,frequency_bound,varint_roundtrip,gap_roundtrip} \
+    Lexical.{next_doc_spec,combine_spec,pruning_spec,align_spec} \
+    Chunking.pack_spec Grouped.spans_spec Grouped.frame_spec Page.scan_with_spec \
     Delegation.{decide_spec,select_spec,unhandled_inert} \
     Cancellation.{reserve_spec,transition_spec,cancellation_spec,workspace_spec}; do
-    grep -Fxq "'Omnipotent.$theorem' depends on axioms: [propext, Classical.choice, Quot.sound]" proof.log || {
+    axioms='propext, Classical.choice, Quot.sound'
+    case $theorem in
+        Lexical.frequency_bound|Lexical.varint_roundtrip) axioms='propext, Quot.sound' ;;
+    esac
+    grep -Fxq "'Omnipotent.$theorem' depends on axioms: [$axioms]" proof.log || {
         echo "Missing proof or unexpected axioms: $theorem" >&2
         exit 1
     }

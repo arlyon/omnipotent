@@ -21,6 +21,11 @@ pub trait Flash {
     fn capacity(&self) -> usize;
     fn read(&mut self, offset: usize, dst: &mut [u8]) -> Result<()>;
     fn replace(&mut self, offset: usize, sector: &[u8; SECTOR]) -> Result<()>;
+    /// Uncommitted payload. Buffered media must persist these sectors before
+    /// the next durable `replace` publishes a new metadata bank.
+    fn stage(&mut self, offset: usize, sector: &[u8; SECTOR]) -> Result<()> {
+        self.replace(offset, sector)
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -341,7 +346,7 @@ impl<F: Flash> Volume<F> {
             bytes = &bytes[take..];
             let end = p.written + take;
             if end % SECTOR == 0 || end == total {
-                self.flash.replace(start + p.written - at, &self.buffer)?;
+                self.flash.stage(start + p.written - at, &self.buffer)?;
                 self.buffer.fill(0xff);
             }
             p.written = end;

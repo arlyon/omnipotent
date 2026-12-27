@@ -1,21 +1,20 @@
 use super::*;
 use crate::segment::{Posting, Stream};
+use crate::semantics::{Alignment, Binary, align, combine};
 
 #[derive(Clone, Copy)]
 enum Op {
     Term(u8),
     Phrase(u8, u8),
-    And,
-    Or,
-    Except,
+    Binary(Binary),
     Open,
 }
 
 impl Op {
     fn priority(self) -> u8 {
         match self {
-            Self::And | Self::Except => 2,
-            Self::Or => 1,
+            Self::Binary(Binary::And | Binary::Except) => 2,
+            Self::Binary(Binary::Or) => 1,
             _ => 0,
         }
     }
@@ -101,13 +100,13 @@ impl Query {
                 .unwrap_or(input.len());
             let word = &input[..end];
             let operator = match word {
-                "AND" => Some(Op::And),
-                "OR" => Some(Op::Or),
-                "NOT" => Some(Op::Except),
+                "AND" => Some(Binary::And),
+                "OR" => Some(Binary::Or),
+                "NOT" => Some(Binary::Except),
                 _ => None,
             };
             if !operand {
-                let op = operator.unwrap_or(Op::Or);
+                let op = Op::Binary(operator.unwrap_or(Binary::Or));
                 while ops
                     .last()
                     .is_some_and(|top| top.priority() >= op.priority())
@@ -162,7 +161,7 @@ impl Query {
                 for token in words {
                     let i = q.term(normalize(token))?;
                     q.emit(Op::Term(i))?;
-                    q.emit(Op::Or)?;
+                    q.emit(Op::Binary(Binary::Or))?;
                 }
                 input = &input[end..];
             }
@@ -213,20 +212,10 @@ impl Query {
                 Op::Term(i) => term(i),
                 Op::Phrase(start, end) => phrase(&self.phrase_terms[start as usize..end as usize])?,
                 Op::Open => return Err(Error::Invalid),
-                _ => {
+                Op::Binary(binary) => {
                     let right = stack.pop().ok_or(Error::Invalid)?;
                     let left = stack.pop().ok_or(Error::Invalid)?;
-                    match op {
-                        Op::Except => {
-                            if upper || right == 0 {
-                                left
-                            } else {
-                                0
-                            }
-                        }
-                        Op::And if left == 0 || right == 0 => 0,
-                        _ => left | right,
-                    }
+                    combine(binary, upper, left, right)
                 }
             };
             stack.push(mask).map_err(|_| Error::Budget)?;
@@ -252,8 +241,15 @@ fn phrase(segment: &Segment<'_>, ids: &[u8], cursors: &[Posting<'_>], doc: u32) 
     let mut start = 1u32;
     'candidate: loop {
         for (i, (input, pos, buf)) in streams.iter_mut().enumerate() {
-            let target = start.checked_add(i as u32).ok_or(Error::Invalid)?;
-            while *pos < target {
+            loop {
+                match align(start, i as u32, *pos) {
+                    Alignment::Match => break,
+                    Alignment::Restart(next) => {
+                        start = next;
+                        continue 'candidate;
+                    }
+                    Alignment::Read => {}
+                }
                 if input.empty() {
                     return Ok(0);
                 }
@@ -262,10 +258,6 @@ fn phrase(segment: &Segment<'_>, ids: &[u8], cursors: &[Posting<'_>], doc: u32) 
                     return Err(Error::Invalid);
                 }
                 *pos = pos.checked_add(delta).ok_or(Error::Invalid)?;
-            }
-            if *pos > target {
-                start = *pos - i as u32;
-                continue 'candidate;
             }
         }
         return Ok(mask);

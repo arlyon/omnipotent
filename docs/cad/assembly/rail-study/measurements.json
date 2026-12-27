@@ -1,0 +1,53 @@
+{
+  "A": {
+    "pilot_overlap_mm3": 18.42262,
+    "services_overlap_mm3": 0,
+    "liner_gap_mm": 1.6,
+    "mainboard": {
+      "notch_area_mm2": 18.47,
+      "component_overlap_mm3": 0
+    },
+    "power-base": {
+      "notch_area_mm2": 18.47,
+      "component_overlap_mm3": 0
+    }
+  },
+  "B": {
+    "pilot_overlap_mm3": 0,
+    "services_overlap_mm3": 0,
+    "liner_gap_mm": 1.6,
+    "mainboard": {
+      "notch_area_mm2": 18.47,
+      "component_overlap_mm3": 0,
+      "total_area_removed_mm2": 77.02,
+      "component_in_relief_mm3": 0,
+      "cut_copper_solids_excluding_zones": 0
+    },
+    "power-base": {
+      "notch_area_mm2": 18.47,
+      "component_overlap_mm3": 0,
+      "total_area_removed_mm2": 77.02,
+      "component_in_relief_mm3": 0,
+      "cut_copper_solids_excluding_zones": 0
+    },
+    "lid_bore_gap_mm": 2.38,
+    "stop_area_mm2": 62.58,
+    "usb_base_outside_bore_mm3": 17.649,
+    "nominal_reverse_travel_mm": 0.2,
+    "remaining_stroke_mm": 0.4953,
+    "compression_at_reverse_stop_mm": 0.2953
+  },
+  "C": {
+    "pilot_overlap_mm3": 0,
+    "services_overlap_mm3": 622.57095,
+    "liner_gap_mm": 3.849,
+    "mainboard": {
+      "notch_area_mm2": 20.0,
+      "component_overlap_mm3": 0
+    },
+    "power-base": {
+      "notch_area_mm2": 20.0,
+      "component_overlap_mm3": 0
+    }
+  }
+}

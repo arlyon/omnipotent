@@ -36,7 +36,7 @@ async function checkDetailsModal(page, name, source) {
   assert.equal(await page.locator('main').evaluate(element => element.inert), true);
   assert.equal(await page.locator(`#${source.id}`).isVisible(), false);
   for (const pattern of source.content) assert.match(await dialog.textContent(), pattern);
-  if (source.id === 'build-details') assert.equal(await dialog.getByRole('link', {name:'Download the 3D concept'}).getAttribute('href'), 'assets/models/omnipotent/omnipotent-1k.glb');
+  if (source.id === 'build-details') assert.equal(await dialog.getByRole('link', {name:'Download the 3D concept'}).getAttribute('href'), 'assets/models/omnipotent/assembly.glb');
   assert.equal(await page.locator('.modal-close').evaluate(element => element === document.activeElement), true);
   await dialog.evaluate(element => Promise.all(element.getAnimations({subtree:true}).map(animation => animation.finished)));
   await page.screenshot({path:path.join(output, `${name}-${source.id}-modal.png`)});

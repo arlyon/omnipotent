@@ -2,6 +2,7 @@ import type { ArticleResponse, search } from './api.ts';
 import { articleView, type ArticleView, type Block } from './reader.ts';
 import { articleUrl, parseArticlePath, type ArticleRoute } from './routes.ts';
 import type { Turn } from './agent-loop.ts';
+import { deviceFetch } from '../../shared/device.ts';
 
 export type Source = { route: ArticleRoute; title: string };
 export type Evidence = { sources: Source[]; text: string };
@@ -47,7 +48,7 @@ export function passage(view: ArticleView) {
 let sequence = 0;
 async function rpc(method: string, params: object, signal: AbortSignal) {
   const id = method.startsWith('notifications/') ? undefined : ++sequence;
-  const response = await fetch('/mcp', { method: 'POST', redirect: 'error', signal,
+  const response = await deviceFetch('/mcp', { method: 'POST', redirect: 'error', signal,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18' },
     body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
   if (!response.ok) throw new Error(`Library tools unavailable (${response.status}).`);

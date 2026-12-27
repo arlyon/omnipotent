@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { deviceFetch, embedded } from '../../shared/device.ts';
   import Button from './ui/Button.svelte';
   import { preferences, change, inference } from './preferences.svelte.ts';
   import { modelFiles, modelCache, modelBytes, modelPath, modelRevision, type ModelFile } from './model-assets.ts';
@@ -98,8 +99,8 @@
         if (remove) await caches.delete(modelCache);
         else {
           const asset = createModelLoader({ origin: location.origin, source: preferences.embedding,
-            offline: preferences.offline, cache: await caches.open(modelCache),
-            request: (url, init) => fetch(url, { ...init, signal: request.signal }),
+            offline: preferences.offline, embedded, cache: await caches.open(modelCache),
+            request: (url, init) => (String(url).startsWith('/') ? deviceFetch : fetch)(url, { ...init, signal: request.signal }),
             progress: (loaded, total) => progress = `Downloading · ${Math.floor(loaded / total * 100)}%`,
           });
           for (const name of names) await asset(name);

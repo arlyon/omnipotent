@@ -291,16 +291,51 @@ impl<F: Flash> Device<F> {
         }
         crate::needed(&mut Writer(&self.volume, &self.cancel), sub, r, &self.model)
     }
+    fn source_id(url: &str) -> String {
+        alloc::format!(
+            "source-{}",
+            crate::hex(&crate::sha256(url.as_bytes())[..16])
+        )
+    }
+    /// Supply a pinned, signed catalogue at startup without scheduling network
+    /// work. Forgetting a source keeps its high-water mark, so it stays removed.
+    pub fn seed_catalog(&mut self, url: &str, publisher: &str, bytes: &[u8]) -> Result<()> {
+        let id = Self::source_id(url);
+        let mut cfg = self.volume.get_mut().settings().clone();
+        let feeds = self.feeds.get_mut();
+        let existing = feeds.iter_mut().find(|f| f.source.url == url);
+        if existing.is_none() && cfg.observed.iter().any(|o| o.id == id) {
+            return Ok(());
+        }
+        let mut watch = Watch::default();
+        let index = watch.observe(Some(publisher), Some((None, bytes.to_vec())))?;
+        if let Some(feed) = existing {
+            if feed.source.publisher != publisher {
+                return Err(Error::Signature);
+            }
+            match cfg.record(&feed.source.id, &index) {
+                Err(Error::Rollback) => return Ok(()), // A newer signed release was seen.
+                Ok(true) => self.volume.get_mut().configure(cfg)?,
+                Ok(false) => (),
+                Err(e) => return Err(e),
+            }
+            feed.watch = watch;
+            feed.index = Some(index);
+            return Ok(());
+        }
+        self.save_discovery(url, watch, index)
+    }
     async fn discover(&self, net: &mut impl Network, url: &str) -> Result<()> {
         let mut watch = Watch::default();
         let index = net.poll(url, None, &mut watch).await?;
         if self.cancel.get() {
             return Err(Error::Interrupted);
         }
-        let id = alloc::format!(
-            "source-{}",
-            crate::hex(&crate::sha256(url.as_bytes())[..16])
-        );
+        self.save_discovery(url, watch, index)?;
+        self.automatic()
+    }
+    fn save_discovery(&self, url: &str, watch: Watch, index: Verified) -> Result<()> {
+        let id = Self::source_id(url);
         let source = Source {
             id: id.clone(),
             url: url.into(),
@@ -319,7 +354,7 @@ impl<F: Flash> Device<F> {
             watch,
             index: Some(index),
         });
-        self.automatic()
+        Ok(())
     }
     async fn refresh(&self, net: &mut impl Network, id: &str) -> Result<()> {
         let (source, mut watch) = {

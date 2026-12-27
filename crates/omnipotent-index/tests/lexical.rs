@@ -81,6 +81,53 @@ fn splitting_a_collection_preserves_scores_and_rank() {
 }
 
 #[test]
+fn reordered_segments_preserve_scores_even_with_ties_and_empty_segments() {
+    let docs = [
+        ("A", "water"),
+        ("B", "water"),
+        ("C", "water water"),
+        ("D", "soil"),
+    ];
+    let full = build(&docs);
+    let q = Query::parse("water soil").unwrap();
+    let reference = search::<4>(&[Segment::open(&full).unwrap()], &q).unwrap();
+    assert_eq!(reference.len(), docs.len());
+    for cut in 0..=docs.len() {
+        let left = build(&docs[..cut]);
+        let right = build(&docs[cut..]);
+        let reordered = [
+            Segment::open(&right).unwrap(),
+            Segment::open(&left).unwrap(),
+        ];
+        let hits = search::<4>(&reordered, &q).unwrap();
+        assert_eq!(hits.len(), docs.len());
+        for h in hits {
+            let base = if h.document.slot == 0 { cut } else { 0 };
+            let id = base + h.document.id as usize;
+            let expected = reference
+                .iter()
+                .find(|item| item.document.id as usize == id)
+                .unwrap();
+            assert_eq!(h.score.to_bits(), expected.score.to_bits());
+        }
+    }
+}
+
+#[test]
+fn overflowing_corpus_length_rejects_the_query_before_emitting_matches() {
+    // Each header is individually within its u32 document / u32 length bounds.
+    let mut data = build(&[("a", "water")]);
+    data[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+    data[16..24].copy_from_slice(&(1_u64 << 63).to_le_bytes());
+    let segment = Segment::open(&data).unwrap();
+    let q = Query::parse("water").unwrap();
+    assert_eq!(
+        microbm25::ranked::<4>(&[segment, segment], &q, |_| panic!("partial match")),
+        Err(Error::Budget)
+    );
+}
+
+#[test]
 fn rrf_preserves_vector_recall_and_hard_constraints() {
     let data = build(&[
         ("A", "battery"),
@@ -165,6 +212,39 @@ fn combining_marks_are_retained_and_parser_limits_do_not_truncate() {
     let mut b = Builder::default();
     b.add("x", ["y"]).unwrap();
     assert_eq!(b.write_to(|_| Err(Error::Io)), Err(Error::Io));
+}
+
+#[test]
+fn phrase_restarts_and_negative_blocks_agree_with_direct_matching() {
+    // Cover all strings of length 0..=6 over three terms. Include repeated
+    // terms and distractors that can force several forward restarts.
+    let mut builder = Builder::default();
+    let mut expected = Vec::new();
+    for len in 0..=6 {
+        for mut code in 0..3usize.pow(len) {
+            let words = (0..len)
+                .map(|_| {
+                    let w = ["a", "b", "c"][code % 3];
+                    code /= 3;
+                    w
+                })
+                .collect::<Vec<_>>();
+            let id = builder.add("", [words.join(" ").as_str()]).unwrap();
+            let phrase = words.windows(3).any(|w| w == ["a", "b", "a"]);
+            let excluded = words.windows(2).any(|w| w == ["c", "c"]) && !words.contains(&"b");
+            if (phrase || words.windows(2).any(|w| w == ["a", "a"])) && !excluded {
+                expected.push(id);
+            }
+        }
+    }
+    let data = builder.finish().unwrap();
+    let query = Query::parse(r#"("a b a" OR "a a") NOT ("c c" NOT b)"#).unwrap();
+    let mut matched = Vec::new();
+    microbm25::ranked::<1>(&[Segment::open(&data).unwrap()], &query, |hit| {
+        matched.push(hit.id)
+    })
+    .unwrap();
+    assert_eq!(matched, expected);
 }
 
 #[test]

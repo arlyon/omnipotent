@@ -1,0 +1,15 @@
+[package]
+name = "omnipotent-browser"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+embassy-futures = "0.1.2"
+embedded-io-async = "0.7"
+nanofish = { version = "=0.17.1", default-features = false }
+omnipotent-index = { path = "../../crates/omnipotent-index" }
+omnipotent-sync = { path = "../../crates/omnipotent-sync", features = ["device"] }

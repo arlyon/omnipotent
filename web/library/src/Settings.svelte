@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { navigation, embedded, central } from '../../shared/device.ts';
+  const {location, history} = navigation();
   import { onMount, tick } from 'svelte';
   import { libraryState, readUsage, type Bootstrap, type LibraryAction, type readPreview, type readStatus } from './api.ts';
   import { modelPath } from './model-assets.ts';
@@ -86,6 +88,8 @@
   function displayName(id: string) {
     if (id === 'uk-map') return 'United Kingdom · Map';
     if (id === 'uk-terrain') return 'United Kingdom · Terrain';
+    const region = /^(.+)-(map|terrain)$/.exec(id);
+    if (region) return `${region[1]} · ${region[2]}`.replaceAll('-', ' ').replace(/\b\w/g, c => c.toUpperCase());
     return id === 'wikipedia-en-flash-20mb' ? 'English Wikipedia · 20 MB edition' : id;
   }
   function size(n: number, precision = 1) {
@@ -164,7 +168,9 @@
       if (catalog.busy) return;
       if (catalog.error === 'Space') error = 'Not enough space for a separate verified copy. Installed collections have not changed.';
       else if (catalog.error === 'Signature') error = 'The index signature is invalid or the publisher key changed.';
-      else if (catalog.error === 'Io') error = 'Could not reach the source. Check the URL and network connection.';
+      else if (catalog.error === 'Io') error = embedded
+        ? 'The browser could not read the source. Check network access and CORS permissions, or reopen the files for a local registry.'
+        : 'Could not reach the source. Check the URL and network connection.';
       else if (catalog.error) error = catalog.error;
       else if (editor === 'add' && catalog.sources.some(s => s.url === url.trim().replace(/\/index\.json$|\/$/, ''))) {
         url = ''; editor = '';
@@ -232,7 +238,7 @@
   onMount(() => {
     if (location.pathname !== '/settings') history.replaceState({}, '', `/settings#${location.pathname.slice(1)}`);
     void import('./Models.svelte').then(module => Models = module.default).catch(() => modelError = 'Model settings are unavailable. Reload to retry.');
-    if (!hosting) void model();
+    if (!hosting && !embedded) void model();
     // A seeded page can paint and accept input before any revalidation.
     if (!catalog) void run();
     else timer = setTimeout(() => void run(), catalog.busy || catalog.error ? 700 : 3000);
@@ -268,7 +274,7 @@
     <h1>Settings</h1>
     <nav aria-label="Settings sections">
       {#each links as [id, label, path]}
-        <a href={`#${id}`} aria-current={active === id ? 'location' : undefined}>{@render icon(path)}{label}</a>
+        <a href={`#${id}`} onclick={event => { if (embedded) { event.preventDefault(); history.replaceState({}, '', `#${id}`); jump(); } }} aria-current={active === id ? 'location' : undefined}>{@render icon(path)}{label}</a>
       {/each}
     </nav>
   </aside>
@@ -431,7 +437,7 @@
         </div></div>
         {#if preferences.offline}<p>Turn off Offline only to connect to sources.</p>{/if}
         {#each catalog.sources as source (source.url)}
-          <div class="row" data-row={source.url}>{@render icon(sections[2][2])}<div>{source.url}/index.json<small role="status">{refreshing === source.url ? 'Refreshing…' : 'Signature verified'}</small></div>
+          <div class="row" data-row={source.url}>{@render icon(sections[2][2])}<div>{#if source.url === central}<strong>Central</strong><small>{source.url}/index.json</small>{:else}{source.url}/index.json{/if}<small role="status">{refreshing === source.url ? 'Refreshing…' : 'Signature verified'}</small></div>
             <button class={['plain', { refreshing: refreshing === source.url }]} aria-label={`Refresh ${source.url}`} disabled={busy || preferences.offline} onclick={() => run({ action:'refresh',url:source.url })}>{@render icon('M20 10a8 8 0 1 0-1.3 7M20 4v6h-6')}</button>
             {@render options(source.url,source.url)}
           </div>

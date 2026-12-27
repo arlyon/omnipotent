@@ -1,5 +1,6 @@
 import { createClient, type NormalizeOAS, type OASInput, type OASOutput } from 'fets';
 import type spec from './openapi.ts';
+import { deviceFetch, embedded } from '../../shared/device.ts';
 import type { ArticleRoute } from './routes.ts';
 import { connection, remember, savedArticle } from './offline.svelte.ts';
 
@@ -11,11 +12,11 @@ export type LibraryAction = OASInput<Api, '/library', 'post', 'json'>;
 const api = createClient<Api>({
   endpoint: location.origin,
   async fetchFn(url, init) {
-    try { return await fetch(url, init); }
+    try { return await deviceFetch(url, init); }
     catch (error) {
       // A single dropped TLS connection is not evidence the board is gone.
       // Probe a read-only endpoint; never replay an ambiguous mutation.
-      if (!init?.signal?.aborted) {
+      if (!embedded && !init?.signal?.aborted) {
         try { await fetch('/preview', { mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(4000) }); }
         catch { connection.unavailable = true; }
       }

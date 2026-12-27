@@ -12,6 +12,8 @@
   import { discover, passage, prompt, type Source, type Overview as Summary } from './research.ts';
   import type { ArticleView } from './reader.ts';
   import { parseArticlePath } from './routes.ts';
+  import { navigation } from '../../shared/device.ts';
+  const { location } = navigation();
 
   let { open = $bindable(), embed, navigate, article }: {
     open: boolean; embed: (text: string) => Promise<number[]>; navigate: (event: MouseEvent) => void; article?: ArticleView;

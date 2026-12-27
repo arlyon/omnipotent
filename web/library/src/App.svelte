@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { navigation, embedded, loadEmbedding } from '../../shared/device.ts';
+  const {location, history} = navigation();
   import { onMount, tick } from 'svelte';
   import Button from './ui/Button.svelte';
   import Input from './ui/Input.svelte';
@@ -150,8 +152,8 @@
       }
       else fail(data.message);
     };
-    instance.onerror = () => { model = 'off'; fail('The browser could not load the inference runtime.'); };
-    instance.postMessage({ kind: 'load', offline: preferences.offline, source: preferences.embedding } satisfies Request);
+    instance.onerror = () => { model = 'off'; fail('Could not load local search.'); };
+    loadEmbedding(instance, { kind: 'load', offline: preferences.offline, source: preferences.embedding } satisfies Request);
   }
   async function fetchResults(embedding: number[]) {
     try {
@@ -234,7 +236,7 @@
   function navigate(event: MouseEvent) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (!(event.currentTarget instanceof HTMLAnchorElement)) return;
-    if (event.currentTarget.hash && event.currentTarget.pathname === location.pathname) return;
+    if (!embedded && event.currentTarget.hash && event.currentTarget.pathname === location.pathname) return;
     event.preventDefault();
     history.pushState({}, '', event.currentTarget.href);
     if (event.currentTarget.classList.contains('result-title')) void showRoute(event.currentTarget);
@@ -249,7 +251,7 @@
     <a href="/" onclick={navigate} aria-current={page === 'search' || page === 'article' ? 'page' : undefined}>{connection.unavailable ? 'Saved articles' : 'Search'}</a>
     {#if !connection.unavailable}<a href="/map" onclick={navigate} aria-current={page === 'map' ? 'page' : undefined}>Map</a>{/if}
     {#if connection.unavailable}
-      <Button onclick={() => location.reload()}>Reconnect</Button>
+      <Button onclick={() => window.location.reload()}>Reconnect</Button>
     {:else if !checked || directory || hostFailed}
       <a href="/settings" onclick={navigate} aria-current={page === 'library' || page === 'sources' ? 'page' : undefined}>Settings</a>
       {#if wifi && wifi.state !== 'unsupported'}
@@ -315,7 +317,6 @@
       <h2 aria-live="polite">{hits.length ? `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}` : 'No matches in this library'}</h2>
       {#if !hits.length}<p>Try a broader topic or a different name.</p>{/if}
       {#if hits.length}
-        {#if !preview}<p>The current device API returns passage locations, not snippets or article bodies.</p>{/if}
         <ol class="rows results">
           {#each hits as hit (`${hit.bundle}:${hit.generation}:${hit.row}`)}
             <li>
@@ -348,9 +349,9 @@
   :global(*) { box-sizing: border-box; }
   @font-face { font-family: Allo; src: url('/fonts/Allo-Regular.woff2'); font-display: swap; }
   @font-face { font-family: Allo; src: url('/fonts/Allo-SemiBold.woff2'); font-weight: 600; font-display: swap; }
-  :global(body) { --paper: oklch(98.5% .004 235); --ink: oklch(23% .009 40); --muted: oklch(46% .014 40); --line: oklch(87% .01 60); --accent: oklch(50% .19 31); margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.56 Allo, system-ui, sans-serif; }
+  :global(body:has(> #app)), :global(#device-scroll) { --paper: oklch(98.5% .004 235); --ink: oklch(23% .009 40); --muted: oklch(46% .014 40); --line: oklch(87% .01 60); --accent: oklch(50% .19 31); margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.56 Allo, system-ui, sans-serif; }
   :global(::view-transition-group(article-title)), :global(::view-transition-group(article-lead)) { animation-duration: .24s; animation-timing-function: cubic-bezier(.18,.86,.24,1); }
-  :global(a) { color: var(--accent); text-underline-offset: .22em; }
+  :global(#app a) { color: var(--accent); text-underline-offset: .22em; }
   :global(#app) { max-width: 69rem; margin: auto; padding: 0 clamp(1rem, 5vw, 3rem) 4rem; }
   header, .rows li { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem 1.25rem; flex-wrap: wrap; }
   header { min-height: 5.5rem; align-items: center; border-bottom: 1px solid var(--line); }
@@ -385,7 +386,7 @@
   h2 { font-size: 1.1rem; margin-top: 2rem; }
   p { max-width: 65ch; }
   .lead { margin-bottom: 1.45rem; color: var(--muted); }
-  :global(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+  :global(#app :focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
   .rows { list-style: none; margin: 0; padding: 0; }
   .rows li { border-top: 1px solid var(--line); padding: .75rem 0; overflow-wrap: anywhere; }
   .results { max-width: 45rem; }

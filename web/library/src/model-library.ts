@@ -1,3 +1,4 @@
+import { deviceFetch } from '../../shared/device.ts';
 import { archiveKey, readModel, streamModel, validArchive, type InstalledModel } from './model-loader.ts';
 
 const revision = '8ed288026e23958ad9dfa92d53ed773a8eee7125';
@@ -31,7 +32,7 @@ export function chatSpec(selection: string) {
 }
 
 export async function installedModels(signal?: AbortSignal): Promise<InstalledModel[]> {
-  const response = await fetch('/models', { redirect: 'error', signal });
+  const response = await deviceFetch('/models', { redirect: 'error', signal });
   if (!response.ok) throw new Error('Could not read the installed models.');
   const models: unknown = await response.json();
   if (!Array.isArray(models)) throw new Error('Invalid model catalog.');
@@ -65,11 +66,11 @@ export async function weights(selection: string, signal: AbortSignal, status: (t
     loaded += count;
     status(`Loading local model · ${Math.floor(loaded / size * 100)}%`);
   }
-  if (!handle) return new Blob([await readModel(url, size, fetch, progress, signal)]);
+  if (!handle) return new Blob([await readModel(url, size, deviceFetch, progress, signal)]);
   // OPFS publishes the new file only on close; a failed stream is never a cache hit.
   const writer = await handle.createWritable();
   try {
-    await streamModel(url, size, writer, fetch, progress, signal);
+    await streamModel(url, size, writer, deviceFetch, progress, signal);
     signal.throwIfAborted();
     await writer.close();
     return await handle.getFile();

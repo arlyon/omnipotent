@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod query;
+mod semantics;
 pub use query::Query;
 
 pub const MAGIC: &[u8; 8] = b"OMNILEX1";
