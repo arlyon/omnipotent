@@ -26,12 +26,14 @@ export const enclosureDefs=`<svg width="0" height="0" aria-hidden="true" style="
   <g id="assembled" class="equipment">${fastenedCap}${housing}</g>
 </defs></svg>`;
 
+export const panel = `<foreignObject width="296" height="128" transform="matrix(1.5625 .2118 0 1.594 -282 -670)" pointer-events="none">
+  <canvas xmlns="http://www.w3.org/1999/xhtml" width="296" height="128"></canvas>
+</foreignObject>`;
+
 export function enclosure(legend='Omnipotent',viewBox='-425 -1310 850 1490') {
   return `<svg class="cad-device" viewBox="${viewBox}" aria-hidden="true">
     <use href="#assembled"/>
-    ${legend===null ? `<foreignObject width="296" height="128" transform="matrix(1.5625 .2118 0 1.594 -282 -670)">
-      <canvas xmlns="http://www.w3.org/1999/xhtml" width="296" height="128"></canvas>
-    </foreignObject>` : `<g transform="matrix(1 .136 0 1 -271 -656)" fill="var(--ink)">
+    ${legend===null ? panel : `<g transform="matrix(1 .136 0 1 -271 -656)" fill="var(--ink)">
       <path d="M15 24h16v21h9V24h16v21h9V24h16v36H15z"/>
       <path d="M104 34H406M15 155H419" stroke="currentColor" stroke-width="4"/>
       <text class="legend" x="15" y="129" font-family="var(--body)" font-weight="600" font-size="59">${legend}</text>

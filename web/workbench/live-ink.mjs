@@ -3,7 +3,7 @@
 export function liveInk(display) {
   const catalogs=[];
   let power='starting',usb=false,client=false,connected=true,preview=false;
-  let detail,timeout,previous;
+  let detail,timeout,previous,internet;
   function paint() {
     if(!connected || preview) return;
     const volumes=catalogs.filter(Boolean);
@@ -11,20 +11,21 @@ export function liveInk(display) {
     const total=volumes.reduce((sum,v)=>sum+v.capacity,0);
     const free=volumes.reduce((sum,v)=>sum+v.free,0);
     const active=volumes.find(v=>v.transfer)?.transfer;
-    const footer=`${usb?'USB':'BATTERY'} / ${client?'1 CLIENT':'NO CLIENTS'}`;
-    const base={icon:'books',header:'DEVICE',title:'LIBRARY READY',footer,
-      detail:`${ids.size} COLLECTION${ids.size===1?'':'S'} / ${Math.floor(free/1024**2)} MiB FREE`,
+    const link=internet===false?'Local only':client?'1 client':'No clients';
+    const footer=`${usb?'USB':'Battery'} / ${link}`;
+    const base={icon:'ready',header:'Library ready',title:`${ids.size} ${ids.size===1?'collection':'collections'}`,footer,
+      detail:volumes.length?`${Math.floor(free/1024**2)} MiB free`:'Checking storage',
       used:total?Math.round(100*(total-free)/total):null};
     let frame=base;
-    if(power!=='online') frame={...base,icon:'battery',title:power==='starting'?'STARTING':'UNAVAILABLE',detail:'',used:null};
+    if(power!=='online') frame={...base,header:'Device',icon:power==='starting'?'starting':'unavailable',title:power==='starting'?'Starting':'Unavailable',detail:'',used:null};
     else if(active) {
       const percent=Math.floor(100*active.bytes/active.total);
-      frame={...base,header:active.phase.toUpperCase(),title:`${percent}%`,detail:active.id,used:percent};
+      frame={...base,icon:'transfer',header:active.phase,title:`${percent}%`,detail:active.id,used:percent};
     } else if(detail) frame={...base,...detail};
     const signature=JSON.stringify(frame);
     if(previous!==signature) {
       previous=signature;
-      display.setContent({...frame,label:[frame.header,frame.title,frame.detail,frame.footer].join(' · ')});
+      display.setContent({...frame,label:[frame.header.toUpperCase(),frame.title.toUpperCase(),frame.detail,frame.footer.toUpperCase()].join(' · ')});
     }
   }
   function notice(next) {
@@ -32,7 +33,8 @@ export function liveInk(display) {
     if(next) timeout=setTimeout(()=>{detail=null;paint();},6000);
   }
   return {
-    sync(state,onUSB,inPanel,attached,testing) {
+    sync(state,onUSB,inPanel,attached,testing,online) {
+      internet=online;
       if(!attached || testing) previous=null;
       if(state==='offline') {catalogs.length=0;notice(null);}
       power=state;usb=onUSB;client=inPanel;connected=attached;preview=testing;paint();
@@ -42,15 +44,15 @@ export function liveInk(display) {
         const old=catalogs[slot];
         catalogs[slot]=data;
         if(!data) notice(null);
-        else if(old?.busy && !data.busy && data.error) notice({header:'TRANSFER',title:'INTERRUPTED',detail:data.error});
+        else if(old?.busy && !data.busy && data.error) notice({icon:'interrupted',header:'Transfer',title:'Interrupted',detail:data.error});
         else if(old && data.installed.length>old.installed.length) {
           const added=data.installed.find(item=>!old.installed.some(i=>i.release.id===item.release.id));
-          if(added) notice({header:'INSTALLED',title:added.release.id,detail:slot?'microSD':'INTERNAL'});
+          if(added) notice({icon:'installed',header:'Installed',title:added.release.id,detail:slot?'microSD':'Internal storage'});
         }
       } else if(path==='/search') {
-        notice({header:'SEARCH',title:`${data.hits.length} RESULTS`,detail:data.hits[0]?.title || 'NO MATCHES'});
+        notice({icon:'search',header:'Search',title:`${data.hits.length} ${data.hits.length===1?'result':'results'}`,detail:data.hits[0]?.title || 'No matches'});
       } else if(path.startsWith('/resources/')) {
-        notice({header:'READING',title:data.title,detail:data.description || 'LOCAL ARTICLE'});
+        notice({icon:'reading',header:'Reading',title:data.title,detail:data.description || 'Local article'});
       }
       paint();
     },

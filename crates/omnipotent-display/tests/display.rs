@@ -1,5 +1,5 @@
 use omnipotent_display::{
-    BYTES, Display, Edition, HEIGHT, Icon, STRIDE, Screen, WIDTH, waveshare::Panel,
+    Activity, BYTES, Display, Edition, HEIGHT, Icon, STRIDE, Screen, WIDTH, waveshare::Panel,
 };
 
 const YELLOW: Edition = Edition::BlackYellow;
@@ -98,6 +98,51 @@ fn panel_native_order_and_refresh_handshake() {
         assert!(panel.prepare(&ACCESS, edition).is_some());
         panel.commit();
         assert!(panel.prepare(&ACCESS, edition).is_none());
+    }
+}
+
+#[test]
+fn live_signals_stay_in_the_right_column_and_text_is_monochrome() {
+    let mut display = Display::new();
+    for activity in [
+        Activity::Starting,
+        Activity::Ready,
+        Activity::Transfer,
+        Activity::Installed,
+        Activity::Interrupted,
+        Activity::Search,
+        Activity::Reading,
+        Activity::Unavailable,
+    ] {
+        let screen = Screen {
+            footer: "Battery / Local only",
+            used: Some(51),
+            ..Screen::new(
+                Icon::Live(activity),
+                "Device",
+                "A long title that must stop before the signal",
+                "Test — ñ 水",
+            )
+        };
+        for edition in [YELLOW, RED] {
+            display.render(&screen, edition);
+            let mut accent = false;
+            let mut text = false;
+            for row in display.pixels().chunks_exact(STRIDE) {
+                for x in 0..WIDTH {
+                    let pixel = (row[x / 4] >> (6 - x % 4 * 2)) & 3;
+                    if x < 180 {
+                        assert!(pixel <= 1);
+                        text |= pixel == 1;
+                    } else {
+                        accent |= pixel == if edition == RED { 3 } else { 2 };
+                    }
+                }
+            }
+            assert!(text && accent);
+            display.commit();
+            assert!(display.render(&screen, edition).is_empty());
+        }
     }
 }
 

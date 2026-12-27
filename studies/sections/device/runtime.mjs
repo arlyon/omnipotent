@@ -30,6 +30,9 @@ export function connect(root, variant, lab, onReady) {
   frame.title = variant === 'c' ? 'Omnipotent assembly and running library' : 'Omnipotent library running in Workbench';
   // Embedded Workbench uses a page-local flash image, not the normal card.
   frame.dataset.view=variant;
+  // The same-origin Workbench can read the initial contacts before mounting,
+  // so an exploded machine never starts a worker just to switch it off.
+  if (variant === 'd') frame.machine = lab.machine;
   let timer, observer, update, sync;
   function fail(text, busy=false) {
     clearTimeout(timer);
@@ -76,7 +79,8 @@ export function connect(root, variant, lab, onReady) {
       if (notice?.includes('3D unavailable')) return fail('The assembly needs WebGL. Enable hardware acceleration, then try again.');
       if (doc.querySelector('.device-panel > p')?.textContent.includes('Library unavailable')) return fail('The library couldn’t load.');
       if (!update) {
-        if (!doc.querySelector('#device-scroll #app')) return;
+        const disconnected = power === 'offline' && frame.machine && doc.querySelector('.unreachable');
+        if (!disconnected && !doc.querySelector('#device-scroll #app')) return;
         if(doc.documentElement.dataset.storage!=='temporary')return fail('Temporary storage is unavailable. Refresh to load the latest Workbench.');
         clearTimeout(timer);
         doc.documentElement.dataset.embed = variant;
@@ -97,11 +101,14 @@ export function connect(root, variant, lab, onReady) {
     check();
   };
   lab.watch(() => { if (update && frame.isConnected) sync(); });
+  function activate() {
+    if (frame.isConnected || stage.dataset.status === 'error') return;
+    visible.disconnect();
+    start();
+  }
   const visible = new IntersectionObserver(entries => {
-    if (entries.some(entry => entry.isIntersecting)) {
-      visible.disconnect();
-      start();
-    }
+    if (entries.some(entry => entry.isIntersecting)) activate();
   });
   visible.observe(root);
+  frame.machine?.watch(({powered}) => { if (powered) activate(); });
 }

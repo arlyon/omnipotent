@@ -150,7 +150,8 @@ export function scenarios(display, ownsScreen) {
     },
     reconnect() {
       frozen = false; editor.disabled = false;
-      display.setState('ready'); status('Default screen restored. Your timeline is unchanged.');
+      if (ownsScreen()) display.setState('ready');
+      status('Display reconnected. Your timeline is unchanged.');
     },
     get frozen() { return frozen; },
   };

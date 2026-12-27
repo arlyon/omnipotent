@@ -2148,6 +2148,9 @@ dependencies = [
 [[package]]
 name = "omnipotent-display"
 version = "0.1.0"
+dependencies = [
+ "png",
+]
 
 [[package]]
 name = "omnipotent-embed"

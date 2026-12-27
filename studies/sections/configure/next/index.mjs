@@ -1,3 +1,4 @@
+import { paintPreview } from '../../../../js/preview-ink.mjs';
 import { drawing, icon } from '../drawings.mjs';
 import { face as shell } from '../../device/plates.mjs';
 import { exchange, fitted } from './stack.mjs';
@@ -202,9 +203,13 @@ export function mount(root, _v, lab) {
   sizes.forEach(button => { button.onclick = () => lab.set({ storage: Number(button.dataset.size) }); });
   root.querySelector('.items').onclick = () => lab.go('content');
   root.querySelector('.assumptions').onclick = () => lab.go('energy');
-  lab.watch(({ storage, items, batteries, usb }) => {
+  const ink = document.createElement('canvas');
+  ink.width = 296;
+  ink.height = 128;
+  root.querySelector('.screen-size').append(ink);
+  lab.watch(({ finish, storage, items, batteries, usb }) => {
     sizes.forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.size) === storage));
-    root.querySelector('.screen-size').textContent = `${storage} GB`;
+    paintPreview(ink, finish, 'storage', storage);
     root.querySelector('.items span').textContent = items.join(', ') || 'Choose content';
     const supply = root.querySelector('.supply');
     const label = ['USB-C base', '1 battery sled', '2 battery sleds'][batteries] + (usb && batteries?' + USB-C':'');

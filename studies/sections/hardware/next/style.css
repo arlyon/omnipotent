@@ -18,7 +18,8 @@ h2{font-size:calc(clamp(2.2rem,4.7cqw,5rem)*var(--scale))}
 .source:hover{color:var(--accent)}.action:hover{background:var(--accent)}
 button svg,.source svg,#gesture svg{width:1.15em;fill:none;stroke:currentColor;stroke-width:1.55;flex:none}
 .drawing{width:100%;overflow:visible;user-select:none;touch-action:pan-y;pointer-events:none}
-.drawing [data-part]{cursor:grab;pointer-events:visiblePainted}
+/* Rail motion already interpolates the pose. A CSS transition would lag its viewBox. */
+.drawing [data-part]{cursor:grab;pointer-events:visiblePainted;transition-property:none}
 .drawing:active [data-part]{cursor:grabbing}
 .contour,.edge,.fine,.guide,.cut,.leader,.land{fill:none;stroke:var(--ink);stroke-linecap:round;stroke-linejoin:round}
 .engraving{stroke:none;fill:none}

@@ -6,7 +6,9 @@ export const epaperPalette = Object.freeze([
   Object.freeze([245, 243, 233]), Object.freeze([25, 25, 24]),
   Object.freeze([248, 210, 0]), Object.freeze([196, 29, 34]),
 ]);
-const icons = ['moon', 'radio', 'books', 'mail', 'sun', 'battery'];
+// Wire order matches omnipotent-display/src/wasm.rs.
+const icons = ['moon', 'radio', 'books', 'mail', 'sun', 'battery',
+  'starting', 'ready', 'transfer', 'installed', 'interrupted', 'search', 'reading', 'unavailable'];
 const encoder = new TextEncoder();
 const editions = new EventTarget();
 let edition = 'black-yellow';

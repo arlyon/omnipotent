@@ -1,6 +1,6 @@
 //! One standalone, single-threaded WASM instance per surface. No imports or
 //! callbacks: the host can only access linear memory between synchronous calls.
-use crate::{Display, Edition, Icon, Region, Screen};
+use crate::{Activity, Display, Edition, Icon, Region, Screen};
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
@@ -43,6 +43,14 @@ pub extern "C" fn render(icon: u32, red: bool, battery: u32, used: u32) -> usize
         Icon::Mail,
         Icon::Sun,
         Icon::Battery,
+        Icon::Live(Activity::Starting),
+        Icon::Live(Activity::Ready),
+        Icon::Live(Activity::Transfer),
+        Icon::Live(Activity::Installed),
+        Icon::Live(Activity::Interrupted),
+        Icon::Live(Activity::Search),
+        Icon::Live(Activity::Reading),
+        Icon::Live(Activity::Unavailable),
     ];
     let screen = Screen {
         header: field(0),

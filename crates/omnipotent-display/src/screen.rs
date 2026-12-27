@@ -1,5 +1,8 @@
 use crate::{STRIDE, WIDTH};
 
+mod live;
+pub use live::Activity;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edition {
     BlackYellow,
@@ -14,6 +17,7 @@ pub enum Icon {
     Mail,
     Sun,
     Battery,
+    Live(Activity),
 }
 
 /// Presentation inputs, not sensors. Missing measurements are not zeroes.
@@ -130,8 +134,16 @@ pub(super) struct Raster<'a> {
 impl<'a> Raster<'a> {
     pub fn new(screen: &'a Screen<'a>, edition: Edition) -> Self {
         let mut icon = ICONS;
-        // Icons are length-prefixed runs per row, in archive order.
-        for _ in 0..screen.icon.map_or(0, |i| i as usize * 64) {
+        // Only the illustrated scenario icons are in the archived artwork.
+        let index = match screen.icon {
+            Some(Icon::Radio) => 1,
+            Some(Icon::Books) => 2,
+            Some(Icon::Mail) => 3,
+            Some(Icon::Sun) => 4,
+            Some(Icon::Battery) => 5,
+            Some(Icon::Moon | Icon::Live(_)) | None => 0,
+        };
+        for _ in 0..index * 64 {
             icon = &icon[1 + icon[0] as usize..];
         }
         let width: usize = screen
@@ -166,6 +178,10 @@ impl<'a> Raster<'a> {
             }
             return &line.bytes;
         };
+        if let Icon::Live(activity) = icon {
+            line.live(s, activity, self.inks[2]);
+            return &line.bytes;
+        }
         let accent = self.inks[if icon == Icon::Battery { 3 } else { 2 }];
         match y {
             0..20 => {

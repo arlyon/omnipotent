@@ -1,6 +1,21 @@
 [tools]
 rust = { version = "1.99.1", profile = "minimal", components = ["clippy", "rustfmt"], targets = ["riscv32imac-unknown-none-elf", "wasm32-unknown-unknown"] }
 
+[tasks.ink-assets]
+description = "Regenerate the device strikes and homepage PNGs with AlloVariable.woff2 from allo-font 1.2.5 (set ALLO_FONT)"
+run = """
+set -eu
+: "${ALLO_FONT:?Set ALLO_FONT to the path to AlloVariable.woff2}"
+mkdir -p target/screens
+cc -O2 docs/assets/panel-studies/strike.c $(pkg-config --cflags --libs freetype2 harfbuzz) -o target/screens/strike
+for strike in '14 550 100' '16 450 8' '20 600 0' '28 600 32'; do
+  set -- $strike
+  target/screens/strike "$ALLO_FONT" --atlas "$@" > "target/screens/allo-$1.bin"
+  cp "target/screens/allo-$1.bin" "crates/omnipotent-display/src/allo-$1.bin"
+done
+cargo run --locked -p omnipotent-display --example previews
+"""
+
 [tasks.display]
 description = "Rebuild the static site's standalone display renderer"
 run = "rustc --edition 2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=z -C panic=abort -C lto -C strip=symbols -C link-arg=-zstack-size=16384 crates/omnipotent-display/src/lib.rs -o assets/display.wasm"

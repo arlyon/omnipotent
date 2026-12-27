@@ -3,7 +3,7 @@
 const block=256*1024;
 const indexLimit=16384;
 
-export function registry(files) {
+export function registry(files, online=true) {
   let active;
   function close() {
     if (!active) return;
@@ -20,6 +20,7 @@ export function registry(files) {
       return file.slice(offset).stream().getReader();
     }
     if(url.startsWith('https://local.invalid/')) throw new Error('Select the local registry files again');
+    if(!online)throw new Error('Internet disconnected');
     const result=await fetch(url,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
       signal:controller.signal,headers:offset ? {Range:`bytes=${offset}-`} : {}});
     const valid=offset ? result.status===206 && result.headers.get('content-range')===`bytes ${offset}-${total-1}/${total}` : result.status===200;
@@ -66,5 +67,9 @@ export function registry(files) {
       throw error;
     } finally {clearTimeout(timer);}
   }
-  return {read,close};
+  function setInternet(connected){
+    online=connected;
+    if(!online && active && !files.has(active.url))close();
+  }
+  return {read,close,setInternet};
 }

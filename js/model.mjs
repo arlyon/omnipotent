@@ -3,13 +3,13 @@ import { assemblyPaint } from './paint.mjs';
 import { loadAssembly, separate } from './assembly.mjs';
 import { lightStudio, sizeStudio } from './studio.mjs';
 import { modelPose, smoothstep } from './state.mjs';
-import { createEpaperSurface } from './epaper.mjs';
 import { epaperMaterial } from './epaper-material.mjs';
 import { collectionContent } from './collections.mjs';
 
 export async function createModel(host, { onReady, onFailure, onPose = () => {}, onViewChange = () => {}, maxZoom = 1, screenCanvas }) {
-  // Paint the drawing before attempting WebGL so the fallback keeps its screen.
-  const display = createEpaperSurface({canvas:screenCanvas, state:screenCanvas ? 'ready' : 'blank'});
+  // A supplied drawing already owns its ink. Only the scroll-driven reference
+  // model needs the dynamic collection and refresh states from WASM.
+  const display = screenCanvas ? null : (await import('./epaper.mjs')).createEpaperSurface();
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
   renderer.setClearColor(0x000000, 0);
   renderer.domElement.setAttribute('aria-hidden', 'true');
@@ -25,12 +25,14 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
   const viewRight = new THREE.Vector3(1, 0, 0);
   const yawRotation = new THREE.Quaternion(), pitchRotation = new THREE.Quaternion();
   let viewYaw = 0, viewPitch = 0, drag = null;
-  const paper = epaperMaterial(display.canvas, renderer);
+  const paper = epaperMaterial(screenCanvas ?? display.canvas, renderer);
   let model, panel;
   let disposed = false, visible = true, frame = 0, currentSeated = 0, transition = null;
   let displayKey = '', modelScale = 1;
   let latest = { progress: 0, separated: null, reduced: false, collection: null, collecting: false };
-  const unsubscribe = display.subscribe(() => { paper.map.needsUpdate = true; requestRender(); });
+  function refreshInk() { paper.map.needsUpdate = true; requestRender(); }
+  const unsubscribe = display?.subscribe(refreshInk);
+  screenCanvas?.addEventListener('change', refreshInk);
 
   function render(now = performance.now()) {
     frame = 0;
@@ -63,7 +65,9 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
       modelScale = latest.reduced ? targetScale : THREE.MathUtils.lerp(modelScale, targetScale, 0.22);
       if (Math.abs(modelScale - targetScale) < 0.001) modelScale = targetScale;
       assembly.scale.setScalar(modelScale);
-      if (latest.collection && currentSeated >= 0.999) {
+      if (screenCanvas) {
+        state = 'daylight';
+      } else if (latest.collection && currentSeated >= 0.999) {
         const key = `collection:${latest.collection.loaded}`;
         if (key !== displayKey) display.setContent(collectionContent(latest.collection));
         displayKey = key;
@@ -205,7 +209,8 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
     host.setAttribute('aria-hidden', 'true');
     for (const name of ['tabindex', 'role', 'aria-label', 'aria-describedby']) host.removeAttribute(name);
     cancelAnimationFrame(coast);
-    cancelAnimationFrame(frame); resize.disconnect(); intersection.disconnect(); unsubscribe(); display.dispose();
+    cancelAnimationFrame(frame); resize.disconnect(); intersection.disconnect(); unsubscribe?.(); display?.dispose();
+    screenCanvas?.removeEventListener('change', refreshInk);
     if (model) releaseModel(model);
     if (!panel) { paper.map.dispose(); paper.dispose(); }
     environment.dispose(); renderer.dispose(); renderer.domElement.remove();

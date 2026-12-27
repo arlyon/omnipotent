@@ -1,6 +1,7 @@
 import {sections, keys, order, originals, finishes, items, sizes, variant, choice, bounded, stateFrom, stateTo, workbench, isRevision, recipeFrom, curated} from './catalogue.mjs';
 import {estimate} from './energy/power.mjs';
 import {applyType} from './type.mjs';
+import {createMachine} from './machine.mjs';
 import {colourEngine} from './colour.mjs';
 import {preferredFinish} from '../../js/finish.mjs';
 
@@ -127,7 +128,8 @@ function stickyHeader(){
   });
   if(home)home.before(navigation);else document.body.append(navigation);
 }
-const lab={get state(){return state;},items,sizes,finishes,watch,set:change,swatches,cad,reduced,composed,estimate:()=>estimate(state),
+const machine=composed && ['hardware','device'].every(key=>recipe[keys.indexOf(key)]==='d') ? createMachine() : null;
+const lab={machine,get state(){return state;},items,sizes,finishes,watch,set:change,swatches,cad,reduced,composed,estimate:()=>estimate(state),
   workbench:(mode='build')=>workbench(state,mode),
   go(key){if(hosts.has(key))hosts.get(key).getRootNode().host.scrollIntoView({behavior:reduced.matches?'instant':'smooth'});
     else if(parent!==window)parent.postMessage({type:'navigate',key},location.origin);

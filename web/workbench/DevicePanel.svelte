@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { embed, observeRoute, panelRoute, traverse } from '../shared/device.ts';
-  let {device, power, reason, retry, cardError, displayOnly, destination, target, expanded=$bindable()}=$props();
+  let {device, power, reason, retry, cardError, displayOnly, assembly, destination, target, expanded=$bindable()}=$props();
   const storage=$derived(power==='online'?device.storage(target):null);
   let route=$state(panelRoute());
   let note=$state('');
@@ -58,11 +58,17 @@
           </g>
           <path stroke="var(--red)" stroke-width="3" d="M61 9V2m8 10 5-5m-21 5-5-5"/>
         </svg>
-        <h2>Device unreachable</h2>
-        <p><strong>omnipotent.local</strong> has no power. Refit the mainboard under Inspect the hardware, or add a USB-C base to the computer.</p>
-        <p role="status">{attempts?'Still offline. ':''}The library will reconnect when power returns.</p>
-        <code>ERR_DEVICE_UNPOWERED</code>
-        <button class="primary" onclick={()=>reload()}>Retry</button>
+        {#if assembly}
+          <h2>Device disconnected</h2>
+          <p role="status">The board is off its power contacts. Assemble the device to start the firmware.</p>
+          <button class="primary" onclick={()=>assembly.assemble(true)}>Turn on device</button>
+        {:else}
+          <h2>Device unreachable</h2>
+          <p><strong>omnipotent.local</strong> has no power. Refit the mainboard under Inspect the hardware, or add a USB-C base to the computer.</p>
+          <p role="status">{attempts?'Still offline. ':''}The library will reconnect when power returns.</p>
+          <code>ERR_DEVICE_UNPOWERED</code>
+          <button class="primary" onclick={()=>reload()}>Retry</button>
+        {/if}
       </div>
     </div>
   {:else if power==='error'}
