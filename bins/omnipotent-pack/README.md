@@ -65,6 +65,21 @@ The collector checks the curated 30 English [Completed books](https://en.wikiboo
 
 This is a **local review** pipeline. Page IDs, revision links, contributor attribution and site-default rights are retained. Check [Wikibooks](https://en.wikibooks.org/wiki/Wikibooks:Copyrights) and [Appropedia](https://www.appropedia.org/Appropedia:Copyrights) exceptions per revision before redistribution. Extracted text omits tables, figures and media and may lose meaning. It is not reviewed medical guidance. The search example is limited to 256 MiB per standalone OMNIPQ8 file and returns the best passage's article per file.
 
+## Hugging Face model collections
+
+`huggingface` resolves a public model repository to a single commit. Preview the selected files with `--dry-run` in place of `--output`. With no filters it packs the entire repository, including every weight variant. Repeat `--include` and `--exclude` to match full repository paths (`*` crosses `/`, `?` matches one character). Model cards, licences and notices are kept unless explicitly excluded. Check redistribution rights before staging.
+
+```sh
+pack=target/release/omnipotent-pack
+"$pack" huggingface --repo onnx-community/embeddinggemma-2-ONNX \
+  --revision daa72c51243991dfcaf9f9137d2c573d8f7790c0 --id embeddinggemma-2 \
+  --include onnx/model_q4.onnx_data --include tokenizer.json --include tokenizer_config.json \
+  --output embeddinggemma.bin
+"$pack" geo catalog embeddinggemma.bin
+```
+
+The output is one OMNIBIN v1 model collection with repository and revision provenance. Each selected file is an unmodified native resource. Paths are identities, never local extraction instructions. Downloads check byte lengths and LFS SHA-256 when supplied. A failed conversion does not publish an incomplete bundle. Stage with the same ID used when packing.
+
 ## Signed static registry and firmware sync
 
 `registry` is separate from the disposable search cache (`index`) and the unsigned geo experiment. **One immutable OMNIBIN v1 object per collection generation.** `registry stage` wraps native PMTiles archives without altering their bytes. For 512px Terrarium DEMs specify `--terrarium`. Resource directories have no model tag. Only indexed article collections require a matching embedding model. Publish complete signed snapshots, never raw PMTiles entries.

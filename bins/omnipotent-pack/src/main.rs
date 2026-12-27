@@ -1,4 +1,5 @@
 mod geography;
+mod huggingface;
 mod index;
 mod recovery;
 use anyhow::{Context, Result, ensure};
@@ -30,6 +31,8 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Package an immutable Hugging Face model snapshot as native OMNIBIN resources.
+    Huggingface(huggingface::Options),
     /// Stage signed release indexes or check subscriptions against static origins.
     Registry(registry::Options),
     /// Build and query geographic indexes or inspect map coverage.
@@ -250,6 +253,7 @@ fn token_budget_applies_to_creation_and_resume() {
 
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Huggingface(options) => huggingface::run(options)?,
         Command::Index(options) => embassy_futures::block_on(index::run(options))?,
         Command::Geo(options) => geography::run(options)?,
         Command::Registry(options) => registry::run(options)?,
