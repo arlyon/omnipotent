@@ -54,7 +54,7 @@ export function mount(root, _v, lab) {
   root.replaceChildren(root.ownerDocument.createRange().createContextualFragment(`
     <header>
       <h2>Months. <span>Not hours.</span></h2>
-      <p>Find what you need, take a copy and keep reading while Omnipotent sleeps. We’re designing for six months of standby on a single battery cartridge. See how long a charge might last with your daily routine.</p>
+      <p>Find what you need, take a copy and keep reading while Omnipotent sleeps. Our goal is a year of standby on a single battery cartridge. See how long a charge might last with your daily routine.</p>
     </header>
     <figure>
       <div class="clock">
@@ -71,7 +71,7 @@ export function mount(root, _v, lab) {
       <figcaption>
         <div class="scale" aria-hidden="true">
           <div class="track"><i></i></div>
-          <div class="marks"><span>0</span><span>6-month goal</span><span>12+ months</span></div>
+          <div class="marks"><span>0</span><span>1-year goal</span><span>2+ years</span></div>
         </div>
         <p class="balance"></p>
       </figcaption>

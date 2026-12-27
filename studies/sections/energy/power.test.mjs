@@ -25,23 +25,24 @@ const usage = {
   searchMA: 120, minutes: 2, transferMA: 220, nightMA: .05
 };
 
-test('ten hours and the six-month floor share the April 1 origin', () => {
+test('the one-year standby timeline runs from April 1 to the next April 1', () => {
   assert.equal(calendarAt(10), 'April 1, 10:00');
   assert.equal(calendarAt(30 * 24), 'May 1, 00:00');
-  assert.equal(targetDays, 182.5);
-  assert.equal(calendarAt(targetDays * 24), 'September 30, 12:00');
+  assert.equal(targetDays, 365);
+  assert.equal(calendarAt(targetDays * 24 - 1), 'March 31, 23:00');
+  assert.equal(calendarAt(targetDays * 24), 'April 1, 00:00');
 });
 
 test('one cartridge: 80% usable, active periods replace exactly four idle minutes', () => {
   const day = dailyPower(usage);
   near(cartridgeWh, 56.16);
-  near(day.budget, 56160 / 182.5);
+  near(day.budget, 56160 / 365);
   near(day.mWh.idle, 98.45);
   near(day.mWh.search, 13.2);
   near(day.mWh.transfer, 24.2);
   near(day.mWh.night, 1.98);
   near(day.total, 137.83);
-  near(day.remaining, 56160 / 182.5 - 137.83);
+  near(day.remaining, 56160 / 365 - 137.83);
   assert.equal(day.days, 407);
 });
 
@@ -49,7 +50,7 @@ test('idle limits and overnight off; two cartridges double budget, not load', ()
   for (const idleMA of [2, 3.5]) {
     const day = dailyPower({...usage, idleMA, searches: 0, minutes: 0, nightMA: 0, batteries: 2});
     near(day.total, idleMA * 3.3 * 12);
-    near(day.budget, 112320 / 182.5);
+    near(day.budget, 112320 / 365);
     assert.equal(day.days, Math.floor(112320 / day.total));
   }
 });

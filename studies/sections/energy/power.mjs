@@ -1,4 +1,4 @@
-export const targetDays = 182.5;
+export const targetDays = 365;
 const usableFraction = .8;
 // BAK N21700CX-65E nominal ratings; mechanical fit is not yet verified.
 const cellMAh = 6500, cellVoltage = 3.6;
@@ -19,10 +19,13 @@ export function endurance(batteries, dailyMWh) {
     device: batteries ? supply(batteries * nominalWh, dailyMWh / 24000) : null
   };
 }
-export const months = [['April', 30], ['May', 31], ['June', 30], ['July', 31], ['August', 31], ['September', 30]];
+export const months = [
+  ['April', 30], ['May', 31], ['June', 30], ['July', 31], ['August', 31], ['September', 30],
+  ['October', 31], ['November', 30], ['December', 31], ['January', 31], ['February', 28], ['March', 31]
+];
 
 export function calendarAt(hours) {
-  let day = Math.floor(hours / 24);
+  let day = Math.floor(hours / 24) % targetDays;
   for (const [name, length] of months) {
     if (day < length) return `${name} ${day + 1}, ${String(hours % 24).padStart(2, '0')}:00`;
     day -= length;

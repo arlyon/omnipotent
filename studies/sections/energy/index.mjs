@@ -16,7 +16,7 @@ function calendar(root) {
   root.replaceChildren(document.createRange().createContextualFragment(`
     <header>
       <h2>Months. <span>Not hours.</span></h2>
-      <p>From April to September on one cartridge. That’s our standby goal for Omnipotent, not a measured runtime.</p>
+      <p>From one April to the next on one cartridge. That’s our standby goal for Omnipotent, not a measured runtime.</p>
     </header>
     <div class="sheet" aria-hidden="true">
       <div class="month dates"><span></span>${Array.from({length:31}, (_, i) => `<span>${pad(i + 1)}</span>`).join('')}</div>
@@ -28,7 +28,7 @@ function calendar(root) {
         <input type="range" aria-label="Time since April 1 at midnight" min="0" max="${end}" value="${end}">
         <output></output>
       </div>
-      <button class="goal" type="button" aria-label="Show the six-month standby goal"><i></i><span>182½ days<small>Standby goal</small></span></button>
+      <button class="goal" type="button" aria-label="Show the one-year standby goal"><i></i><span>${targetDays} days<small>Standby goal</small></span></button>
     </div>
     <p class="note">Pick a day or drag the timeline. The ten-hour example shows elapsed time, not relative efficiency.</p>`));
   const input = root.querySelector('input');
@@ -142,7 +142,7 @@ function schedule(root, lab) {
         </div>
         <p class="note">All loads use 3.3 V. From 09:00 to 21:00, inner ticks mark searches and the solid bar marks a bulk transfer centred on 15:00. Both replace idle time. Overnight, deep sleep assumes 0.05 mA and off assumes zero.</p>
         <dl class="ledger">${['Connected idle', 'Searches', 'Transfers', 'Overnight'].map(name => `<dt>${name}</dt><dd></dd>`).join('')}</dl>
-        <p class="note">Per cartridge we assume ${cartridgeAssumption}, 80% usable (${cartridgeWh.toFixed(2)} Wh). Divide usable energy by 182.5 days for the daily limit. No USB input or other loads included.</p>
+        <p class="note">Per cartridge we assume ${cartridgeAssumption}, 80% usable (${cartridgeWh.toFixed(2)} Wh). Divide usable energy by ${targetDays} days for the daily limit. No USB input or other loads included.</p>
       </details>
     </div>`));
   const select = selector => root.querySelector(selector);
@@ -177,8 +177,8 @@ function schedule(root, lab) {
     select('.cost').textContent = `${total.toFixed(1)} mWh / day`;
     select('.balance').textContent = days === null ? 'No battery runtime to estimate'
       : `${Math.abs(remaining).toFixed(1)} mWh ${remaining < 0 ? 'over budget' : 'left'} per day`;
-    select('.capacity').textContent = days === null ? 'Add a cartridge to compare with the 182½-day goal.'
-      : `182½-day goal · ${budget.toFixed(1)} mWh/day${lab.state.usb ? ' · On battery alone' : ''}`;
+    select('.capacity').textContent = days === null ? 'Add a cartridge to compare with the one-year goal.'
+      : `${targetDays}-day goal · ${budget.toFixed(1)} mWh/day${lab.state.usb ? ' · On battery alone' : ''}`;
     root.querySelectorAll('dd').forEach((node, i) => {
       node.textContent = `${Object.values(mWh)[i].toFixed(2)} mWh`;
     });
