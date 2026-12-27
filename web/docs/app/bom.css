@@ -1,0 +1,179 @@
+.bom {
+  margin: 1.75rem 0;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.board-tabs,
+.bom-actions,
+.bom-tools,
+.board-files {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.board-tabs {
+  border-bottom: 1px solid var(--line);
+  gap: 0;
+}
+.board-tabs button,
+.bom-actions button {
+  padding: 0.6rem 0.8rem;
+  font-weight: 550;
+}
+.board-tabs button {
+  border-bottom: 2px solid transparent;
+}
+.board-tabs [aria-pressed="true"] {
+  border-color: var(--red);
+  color: var(--red);
+}
+.bom-drawing {
+  border: 1px solid var(--line);
+  border-top: 0;
+  background: #fffefa;
+  border-radius: 0 0 10px 10px;
+}
+.bom-actions {
+  justify-content: space-between;
+  padding: 0.8rem 1rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.bom-actions button {
+  padding: 0.35rem 0.65rem;
+  border-radius: 6px;
+}
+.bom-actions [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.bom-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.bom-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 1rem 7% 1.5rem;
+  background: radial-gradient(#e6e2da 0.8px, transparent 0.9px) 50% 50% / 15px 15px;
+}
+.pcb {
+  position: relative;
+  max-width: 100%;
+}
+.pcb img {
+  display: block;
+  height: auto;
+  width: 100%;
+}
+.marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: 20px;
+  width: 20px;
+  border: 3px solid #191717;
+  border-radius: 50%;
+  background: #ffcf39c9;
+  box-shadow: 0 0 0 3px #fff;
+}
+.part-details {
+  border-top: 1px solid var(--line);
+  padding: 1rem;
+  color: var(--muted);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+.part-details > div:first-child {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 550;
+}
+.part-details b {
+  color: var(--red);
+  margin-right: 0.5rem;
+}
+.part-details a {
+  margin-left: 0.45rem;
+}
+.bom-tools {
+  margin: 1.25rem 0 0.75rem;
+}
+.bom-tools :is(input, select) {
+  background: #fffefa;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  padding: 0.55rem 0.6rem;
+}
+.bom-tools input {
+  flex: 1 1 210px;
+}
+.bom-list {
+  max-height: 320px;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.bom-list table {
+  width: 100%;
+  margin: 0;
+}
+.bom-list thead {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+  z-index: 1;
+}
+.bom-list tbody tr {
+  cursor: pointer;
+}
+.bom-list tbody tr:hover {
+  background: #efede7;
+}
+.bom-list tbody [data-active="true"] {
+  background: var(--tint);
+}
+.bom-list button,
+.bom-list strong {
+  color: var(--red);
+  font-weight: 640;
+}
+.bom-list td,
+.bom-list th {
+  padding: 0.55rem 0.65rem;
+}
+.bom-list td:not(:nth-child(2)) {
+  white-space: nowrap;
+}
+.board-files {
+  gap: 0.6rem 1rem;
+  margin-top: 1.25rem;
+}
+@media (max-width: 620px) {
+  .board-tabs button {
+    width: 50%;
+    font-size: 0.86rem;
+  }
+  .bom-tools input {
+    flex-basis: 100%;
+  }
+  .bom-tools select {
+    flex: 1 1 42%;
+  }
+  .bom-actions {
+    padding: 0.6rem;
+    font-size: 0.78rem;
+  }
+  .bom-list :is(td, th) {
+    padding: 0.5rem 0.35rem;
+    font-size: 0.8rem;
+  }
+  .marker {
+    height: 14px;
+    width: 14px;
+    border-width: 2px;
+  }
+}

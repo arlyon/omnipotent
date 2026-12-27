@@ -1,0 +1,24 @@
+---
+title: Dependency graph
+description: Inspect the packages and build assets behind each application, down to individual Cargo declarations.
+---
+
+import PackageGraph from '../app/package-graph';
+
+Select **Search app** for the browser client or **WASM backend** for the Rust device. **Browser panel** shows how the two are assembled. Arrows point from a component to what it uses, not in the direction of HTTP requests.
+
+<PackageGraph />
+
+## How to read the edges
+
+The graph combines Cargo metadata from three workspaces with checked imports and assets from the web builds. Rust labels omit `omnipotent-`. Solid grey lines are ordinary dependencies, dashes are optional, dots are development dependencies and teal lines are web imports or assets. The S31 HTTPS build embeds the search app, so that asset edge is optional too.
+
+These are declarations across variants, not a resolved image. For example, the [WASM backend](/docs/browser/) requests `sync/device`, activating `library` and its optional index and decoder dependencies. Hiding optional edges hides those declarations even though this build uses them.
+
+## Why core has one direct consumer
+
+`omnipotent-core` classifies routes and tracks job lifecycles. Only [omnipotent-nanofish](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-nanofish/Cargo.toml) lists it as an ordinary direct dependency. Linux cancellation tests and S31 examples use it through development dependencies. The [library application](/docs/application/) lives in `omnipotent-sync`.
+
+## Linux binaries and examples
+
+The [Linux package](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-linux/Cargo.toml) reaches `sync` through `pack` without asking for `device`. Its examples use a direct development dependency that enables `device`. This is why the default file server and the `library_preview` API host appear as one node. Use [Entrypoints](/docs/entrypoints/) to compare running programs or the [Package explorer](/docs/packages/) to inspect source and build commands.

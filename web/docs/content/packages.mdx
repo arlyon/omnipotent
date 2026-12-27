@@ -1,0 +1,20 @@
+---
+title: Package explorer
+description: Find a Rust crate, firmware image, web package or browser module by its name, source path or job.
+---
+
+import { Catalogue } from '../app/package-graph';
+
+## First-party components
+
+Each entry lists its direct local dependencies. Cargo versions describe the package, not a firmware release. Browser modules and unversioned private applications have no version badge. To follow dependencies in both directions, open the [dependency graph](/docs/graph/).
+
+Build commands start at the repository root and assume the [toolchains and dependencies](/docs/build/) are installed. They build default targets, not every feature or example. The [C6 build](/docs/c6/) embeds Wi-Fi credentials; protect the image. The [S31 command](/docs/firmware/) deliberately builds the credential-free sample.
+
+<Catalogue />
+
+## Where to make a change
+
+If the reader displays the wrong title but the article response is correct, start in the [search application](/docs/web/). If several hosts return the same incorrect article, follow the collection, generation and document ID through [the shared application](/docs/application/) before changing a storage driver.
+
+If you change the response itself, start at the [route declaration](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/routes.rs). Check the Rust contract tests and regenerate the client types using the [contract workflow](https://github.com/arlyon/omnipotent/blob/14aff01/.github/workflows/library-contract.yml). Then test the client against the [Linux library example](/docs/linux/), not the default file server. See [Build system](/docs/build/) for commands.

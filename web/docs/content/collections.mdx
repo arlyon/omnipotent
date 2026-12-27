@@ -1,0 +1,37 @@
+---
+title: Manage collections
+description: Add a trusted source, install a collection and replace it without losing the working copy.
+---
+
+## Choose a source
+
+A **source** is an address where Omnipotent checks for releases. A **publisher** signs those releases. The publisher may package material created by somebody else.
+
+Start with **Settings → Sources**. If the source you need is already listed, select its refresh control. Otherwise:
+
+1. Get the index URL from the publisher through a channel you trust.
+2. Turn off **Offline only** while you connect. Select **+ Add source**, enter the index URL and select **Add**.
+3. Look for **Signature verified** under the address.
+
+On the first successful fetch, Omnipotent remembers the key supplied by the index. Future refreshes must match it. This checks continuity, not the identity of whoever gave you the URL. If the key changes unexpectedly, [investigate before continuing](/docs/recovery/#the-publisher-key-changed).
+
+## Install a collection
+
+Open **Settings → Collections → + Browse**. Compare the title, kind, generation and size. For [maps](/docs/maps/), start with the vector map rather than terrain. For [search](/docs/reading/), choose an article collection.
+
+Choose **Download**. The device downloads the object, verifies it against the signed release and activates it. Wait for **Ready to use** and check **Installed**. A partial download is not an installed collection.
+
+On the S31 flash library, a download occupies [onboard storage](/docs/device/). It is not stored in the browser, and the current firmware cannot move it to an SD card.
+
+## Check available space
+
+Under **Storage**, expand **Storage breakdown**. Select a collection to see how much space its content and index take where that information is available. **Search memory** describes working buffers, not space you can free by deleting downloads.
+
+Updates need space for the replacement while the old copy is still active. A device can have enough free bytes in total but no single free area large enough for a download.
+
+## Pause, update or remove
+
+- **Pause** keeps the partial download. Choose **Resume** to continue. Cancelling discards the partial copy. Pausing or cancelling also turns off automatic updates for that collection.
+- **Update** downloads a newer generation. The old copy stays active until verification succeeds. The options menu also offers **Automatic updates**, which checks every 15 minutes.
+- **Remove download** deletes a managed collection. Turn off automatic updates first. For a local file, **Remove from library** leaves the original file on disk.
+- **Remove source** stops checking that index. It does not uninstall its collections.

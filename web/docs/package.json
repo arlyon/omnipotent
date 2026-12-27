@@ -2,6 +2,10 @@
   "name": "omnipotent-docs",
   "private": true,
   "scripts": {
+    "hardware": "python3 ../../hardware/docs.py",
+    "prepare-docs": "python3 packages.py && npm run hardware",
+    "predev": "npm run prepare-docs",
+    "prebuild": "npm run prepare-docs",
     "dev": "next dev",
     "build": "next build --webpack && node mount.mjs"
   },

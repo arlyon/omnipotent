@@ -1,0 +1,35 @@
+---
+title: ESP32-C6 firmware
+description: Serve an embedded OPDS catalogue and sample EPUB over Wi-Fi.
+---
+
+## Concrete target
+
+The [C6 entry point](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32c6/src/main.rs) is a `no_std`, `no_main` Rust application using esp-hal, esp-rtos and Embassy. It joins Wi-Fi as a station, obtains an IPv4 address through DHCP, and listens on TCP port 80. This is a sample file server, not the shared library application described under [Architecture](/docs/architecture/).
+
+The [embedded file table](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-nanofish/src/sample.rs) maps `/` and `/opds` to an OPDS 2.0 feed with media type `application/opds+json`. `/books/connection-check.epub` returns the checked-in EPUB as `application/epub+zip`.
+
+## Prerequisites and build only
+
+Use an ESP32-C6 board with working Wi-Fi, power and a serial console to observe the DHCP address. The network must provide DHCP; clients must be able to reach the board. The [target configuration](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32c6/.cargo/config.toml) requires the Rust `riscv32imac-unknown-none-elf` target.
+
+Supply `OMNIPOTENT_WIFI_SSID` and `OMNIPOTENT_WIFI_PASSWORD` in the local build environment. Both are required at compile time and embedded in the image, though firmware does not log them. Protect build artifacts and keep credentials out of source control.
+
+From the repository root, this command builds without flashing:
+
+```sh
+cd firmware/esp32c6
+cargo build --locked --release
+```
+
+## Endpoint example and limits
+
+For an already-running board reporting `OPDS ready: http://192.0.2.1/opds`, a client on the LAN can request:
+
+```sh
+curl --fail http://192.0.2.1/opds
+```
+
+Substitute the actual printed address. The server is plain, unauthenticated HTTP: use a trusted LAN, not an internet-facing port. It handles one connection at a time, with a 30-second serving deadline and one request per connection. Failed Wi-Fi connections retry after five seconds.
+
+There is no SD-card ingestion, writable library, search endpoint or display integration in this target. [S31](/docs/s31/) is separate firmware with additional library variants; its images and target configuration are not interchangeable with C6. See [Firmware](/docs/firmware/) and [Protocols](/docs/protocols/) for context.

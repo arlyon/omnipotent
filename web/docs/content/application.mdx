@@ -1,0 +1,22 @@
+---
+title: "Shared library application"
+description: "How the shared Rust application serves library requests through filesystem and flash adapters."
+---
+
+## Crate boundaries
+
+The shared application is `omnipotent_sync::library::App`, not `omnipotent-core`. Its [library implementation](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/library.rs) owns search scratch space and title-resolution state; its backend supplies mounts, model identity, catalog operations, capabilities and device status. `omnipotent-sync` also implements signed releases and device update transactions.
+
+[omnipotent-core](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-core/src/lib.rs) provides allocator-free, sans-I/O route classification and job lifecycles. [omnipotent-nanofish](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-nanofish/src/lib.rs) adapts those routes to Nanofish file serving through `FileStore`, including mount-prefix stripping. An unowned request remains untouched; a missing file inside an owned namespace returns 404. This file-serving adapter is distinct from the shared application's API dispatcher.
+
+## Follow an article request
+
+For example, `GET /resources/wikipedia-en-preview/1/0` requests document zero from generation one. The [shared route table](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/routes.rs) implements Nanofish's `StreamingHandler` for `App`, parses the collection, nonzero generation and document number, then invokes `App::article`.
+
+The application asks `Backend::mounts` for OMNIBIN collections and selects the matching identity and generation. It rejects resource-only collections, opens the article decoder after checking model identity, reads through `ReadAt`, parses the record and constructs `ArticleResponse`. The dispatcher serializes JSON before network writes; absent collections or documents become 404 responses.
+
+## Platform adapters
+
+The [Linux preview example](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-linux/examples/library_preview.rs) implements `Backend` with filesystem mounts. Its `ReadAt` implementation uses `FileExt::read_exact_at`; registry-backed collections come from the desktop store.
+
+On [S31](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/src/library.rs), `App` receives a shared `Device`, explicit search buffers and a clock. A separate worker refreshes indexes and processes downloads through `Mirror`. The [device adapter](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/device/adapter.rs) exposes installed flash extents, never staging extents; streaming reads additionally check that storage still belongs to the snapshot. The [Linux flash example](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-linux/examples/flash_device.rs) exercises that device path with a file-backed flash image.

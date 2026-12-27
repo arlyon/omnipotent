@@ -1,0 +1,52 @@
+---
+title: "Verification and benchmarks"
+description: "Separate conditional search correctness, measured retrieval recall and reproducible performance experiments for Omnipotent."
+---
+
+## What verification establishes
+
+Omnipotent’s [verification contract](https://github.com/arlyon/omnipotent/blob/14aff01/verification/README.md) distinguishes a correct search execution from finding the globally nearest passages. For identical libraries, queries and limits, successful traces satisfying `Execution.end_to_end` return `Catalog.search`: route through grouped roots and selected children, scan a whole-row prefix, shortlist by rounded Q14 product-quantized scores, then rerank with full vectors and stored norms.
+
+| Evidence | Establishes | Does not establish |
+| --- | --- | --- |
+| Serialization and parser proofs | Structural round trips and canonical encodings | Article semantics or norm provenance |
+| Search composition theorem | Agreement with the budgeted reference search, under its contracts | Global nearest-neighbour recall |
+| Production integration tests | Agreement on exercised inputs | Exhaustive correctness of async execution |
+| Benchmarks | Timing and counters for identified workloads | Hardware certification or universal speed |
+
+A valid directory prefix is not a valid complete bundle. The proofs also leave compiler correctness, hardware, scheduler behaviour and SIMD implementations outside their scope. See [OMNIBIN](/docs/omnibin/) for the collection-container context; the verification README describes the inner `OMNIPQ8` search bundle.
+
+## Run checks before timing
+
+The [verification script](https://github.com/arlyon/omnipotent/blob/14aff01/verification/check.sh) extracts current Rust into a fresh directory, checks Lean proofs, audits theorem axioms and rejects contract-fingerprint drift. Fingerprints detect changes conservatively; they do not prove that changed statements imply previous ones. Baseline updates require explicit human approval.
+
+From the repository root on Linux x86-64:
+
+```sh
+mise -C verification install
+mise -C verification exec -- rustup component add rustc-dev rust-src llvm-tools
+mise run verify
+cargo test --locked -p omnipotent-index --all-targets
+python3 -B -m unittest discover -s verification -p test_lab.py
+```
+
+The first verification run downloads pinned tooling and dependencies. No proof code is linked into production.
+
+## Exactness and recall answer different questions
+
+The [Rust lab](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-index/examples/lab.rs) independently recomputes routing, shortlist selection and reranking outside timing. Timed queries must match its ordered score/slot/row tuples and logical scan bytes. Separately, exhaustive scoring of stored full vectors with stored norms supplies recall@10 ground truth.
+
+For example, matching the budgeted oracle while missing an exhaustive top-ten neighbour is not contradictory: execution can be exact while routing or shortlisting loses recall. Neither check establishes human relevance. Synthetic codes and vectors are intentionally independent, so synthetic recall is a stress diagnostic, not a trained-index quality estimate. See [ranking](/docs/ranking/).
+
+## Record comparable measurements
+
+The [Python driver](https://github.com/arlyon/omnipotent/blob/14aff01/verification/lab.py) pins itself and children to an allowed CPU and refuses to overwrite history files:
+
+```sh
+python3 verification/lab.py record .cache/lab/before.json
+# Repeat after the change, under the same machine settings.
+python3 verification/lab.py record .cache/lab/after.json
+python3 verification/lab.py compare .cache/lab/before.json .cache/lab/after.json
+```
+
+Host inputs are memory-backed, not measured SD-card I/O. Trusted replay fixtures must agree with the independent oracle before timing; they are not hostile-input validation. Comparison rejects incompatible metadata and quality changes, then screens paired query medians for broad slowdowns. Inspect raw tails too: correlated machine noise can undermine the statistical assumptions.

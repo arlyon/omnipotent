@@ -1,0 +1,32 @@
+---
+title: Offline maps
+description: Choose coverage, find a place by name or coordinates and add elevation to a vector map.
+---
+
+## Prepare your coverage
+
+An offline map lives on the appliance. Your phone can use it without internet, but it still needs a connection to the appliance. Unlike [recent articles](/docs/reading/), a whole map is not copied into your reading browser.
+
+1. In **Settings → Collections → + Browse**, choose a vector map for your region. Select **Download** and wait until it appears under **Installed**.
+2. Open **Map**. If several maps are installed, choose one under **Installed map**. With one map, select its name to fit the view to its coverage.
+3. Pan to an area you recognise, zoom to street level and let the tiles finish drawing. Check the places you’ll need before leaving internet coverage.
+
+## Find a place
+
+Use **Search this area or enter coordinates**. Name search looks through the places, points of interest and streets in the visible, loaded tiles. It is not a region-wide address index. It shows up to six matches and ignores case and accents.
+
+If a name doesn’t appear, move the map closer to the area, let it redraw and try again. You can also select a named feature directly or select an empty spot to drop a pin. For a named place, **Search library** looks for related articles.
+
+## Enter coordinates
+
+Use **latitude, longitude** in decimal degrees. For example, `43.78, 11.25` points to Florence, Italy. You need a map covering Florence to see the location. If a point falls outside your installed maps, check the coordinate order and the signs before downloading more data.
+
+In the library search field you can also enter `geo:43.78,11.25` to open a location on the map.
+
+## Add terrain
+
+Download the terrain collection with the **same coverage bounds** as your vector map. The viewer pairs them automatically. Select **3D** to tilt the view and **2D** to flatten it. Without a matching terrain collection, the view can tilt but the ground stays flat.
+
+If you see **Terrain is installed. Add a vector map to view it**, the elevation data is present but the base map is missing. Install the vector collection, not another terrain file.
+
+For publishers, the viewer expects Protomaps vector layers and 512-pixel Terrarium elevation tiles in lossless WebP. Both use PMTiles v3 wrapped in [OMNIBIN](/docs/reference/). The browser needs WebGL 2 to render the map.

@@ -1,0 +1,45 @@
+---
+title: "Protocols"
+description: "Omnipotent separates implemented library transports and signed distribution from planned discovery, folder access, and radio control."
+---
+
+## Choose a connection
+
+Use the HTTPS library for a browser, the OPDS sample for a compatible book reader, and [MCP](/docs/assistants/#connect-an-external-assistant) for a program that needs read-only search and article access. They are not interchangeable: an OPDS feed does not expose the library’s management API, and a LoRa carrier does not provide a network file service.
+
+## Support matrix
+
+| Protocol or capability | Support by target |
+| --- | --- |
+| HTTP | Implemented: Linux file serving and embedded sample serving; S31 also has a shared-library application target. |
+| HTTPS | Implemented S31 library transport; not a claim that every firmware target serves TLS. |
+| Byte ranges | Implemented for model resource responses and resumed distribution downloads; not a blanket promise for every route. |
+| Signed distribution | Implemented signed indexes, publisher verification, hashed objects, and device installation paths. Registry collections use OMNIBIN. |
+| OPDS | Implemented sample acquisition feed and EPUB on Linux, C6, and S31; full collection catalogues remain planned. |
+| MCP | Implemented stateless, read-only tools through the shared library application’s `POST /mcp` route. |
+| Discovery | mDNS / DNS-SD and hotspot DHCP / DNS are planned. Existing station firmware uses DHCP as a client, not hotspot discovery. |
+| WebDAV | Planned read-only folder access, not an implemented library route. |
+| BLE | Planned GATT setup and status while awake, not an implemented control service. |
+| LoRa | Exploratory low-bandwidth packet transport; application framing remains unselected. |
+
+The [S31 firmware notes](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32s31/README.md) distinguish sample serving from the writable library and HTTPS variants. The [C6 entry point](https://github.com/arlyon/omnipotent/blob/14aff01/firmware/esp32c6/src/main.rs) serves the embedded sample. These are distinct targets, not interchangeable images; see [Firmware](/docs/firmware/).
+
+## Ranges are endpoint-specific
+
+For example, this request shape belongs to the model route, not the article JSON route:
+
+```http
+GET /models/example/1/0 HTTP/1.1
+Host: library.example
+Range: bytes=0-1023
+```
+
+Here `example`, generation `1`, and resource `0` are illustrative identifiers, not guaranteed installed content. The [canonical route table](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/routes.rs) defines single-range model responses, including partial-content and unsatisfiable-range outcomes.
+
+## Integrity is separate from transport
+
+The [distribution client](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/lan.rs) accepts HTTPS endpoints and restricted local HTTP mirrors. It requires an already verified TLS peer for HTTPS and does not implement redirects or chunked transfer.
+
+The S31 notes explicitly describe first-index key verification followed by pinning, and warn that network-accessible management is not authenticated. Signed content does not itself authorize management requests. See [Verification](/docs/verification/).
+
+The [device tests](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/tests/device.rs) cover publisher-key replacement rejection, pause/reboot/resume, and the read-only MCP wire contract. Those tests document implementation boundaries, not universal reader compatibility or production readiness.

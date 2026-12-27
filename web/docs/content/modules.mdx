@@ -1,0 +1,34 @@
+---
+title: Module guide
+description: Start with the behaviour you want to change and follow it to the code responsible for it.
+---
+
+## Search and inference
+
+The [search application](/docs/web/) encodes questions. The [packer](/docs/packer/) encodes passages ahead of time. Both must agree on the [embedding profile](/docs/embeddings/). If the browser produces a valid query but the wrong passages win, inspect the host’s [ranking pipeline](/docs/ranking/), not the reader component.
+
+## Device API and networking
+
+[The route table](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/routes.rs) maps methods and paths to the [library application](/docs/application/). Its `Backend` supplies collections and device capabilities. Compare [HTTP, OPDS and MCP](/docs/protocols/) before adding a route: a file mount is not an API handler.
+
+## Storage backends
+
+| Host | What backs a read |
+| --- | --- |
+| [ESP32-S31](/docs/device/) | A reserved NOR partition with bounded flash access |
+| [Linux](/docs/linux/) | `library_preview` reads filesystem bundles; `flash_device` opens a writable disk image |
+| [WASM](/docs/browser/) | The device worker bridges Rust reads and writes to browser-backed images |
+
+A [collection](/docs/omnibin/) has the same byte layout across hosts. The [decoder](/docs/compression/) asks for a byte range without knowing whether it came from a file or a flash chip.
+
+## Collection lifecycle
+
+The client requests a download through `POST /library`. On a writable device the transfer worker writes payloads to staging. The [device adapter](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/device/adapter.rs) exposes installed generations to readers, not partially written data. For a failed update, compare [free space](/docs/device/), [transfer state](/docs/collections/) and [recovery steps](/docs/recovery/).
+
+## Display engine
+
+[omnipotent-display](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-display/src/lib.rs) renders a 296 × 128 four-colour raster and tracks changed regions. [S31 firmware](/docs/s31/) prepares panel payloads. Raster output does not demonstrate a physical refresh; the firmware leaves panel I/O disabled.
+
+## Almanac
+
+[omnipotent-almanac](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-almanac/src/lib.rs) computes solar events from a UTC day and coordinates, and tide predictions for Boston. It takes inputs from the caller rather than reading a clock or GPS. Neither firmware target currently links it, so it stands alone in the [dependency graph](/docs/graph/).

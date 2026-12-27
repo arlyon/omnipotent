@@ -1,0 +1,32 @@
+---
+title: "Vector search"
+description: "Omnipotent narrows vector search through grouped routing and PQ8 scoring before reranking a bounded shortlist with stored full vectors."
+---
+
+## From collections to candidates
+
+The library searches installed OMNIBIN article collections, skipping resource-only containers. Its adapter creates a one-slot index for each collection and uses the scalar kernel. This matters: although `micropq` supports routing across multiple slots, the library application searches collections separately, then combines their results. `omnipotent-index` re-exports the vector engine rather than implementing a second search path ([index source](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-index/src/lib.rs)). See [OMNIBIN](/docs/omnibin/) for the container boundary.
+
+## Route before scanning
+
+In [micropq](https://github.com/arlyon/omnipotent/blob/14aff01/crates/micropq/src/lib.rs), eight adjacent inverted-file lists form a routing group. Mounting builds each coarse root by summing its child centroids and rescaling the coordinates into signed bytes. The directory and coarse roots must fit in the cache; additional search-prefix bytes are retained when space permits.
+
+Search scores roots with the query dot product multiplied by inverse norm, keeps the best roots globally across mounted slots, then selects the best nonempty child lists from those roots. It consumes the scan budget in list-relevance order, allowing only complete 32-byte codes. Selected ranges are subsequently reordered for physical reads; that reordering does not select different candidates.
+
+## PQ8 lookup and the shortlist
+
+A stored vector has 256 signed-byte coordinates. PQ8 divides it into 32 blocks of eight coordinates, with 256 codewords per block. Each passage code therefore occupies 32 bytes: one codeword index per block ([prefix definitions](https://github.com/arlyon/omnipotent/blob/14aff01/crates/micropq/src/prefix.rs)).
+
+For the query, table preparation computes block-to-codeword dot products and rounds them into signed-byte lookup entries. Scoring a passage adds its 32 selected entries, then applies the list’s centroid bias and scaled step. A bounded heap retains the best approximate scores. This avoids fetching every scanned passage’s full vector.
+
+## Reranking and an example
+
+The [search implementation](https://github.com/arlyon/omnipotent/blob/14aff01/crates/micropq/src/search.rs) fetches shortlisted vectors first, then their stored norms in a separate pass. Final scores are full query–vector dot products multiplied by those norms. It returns at most ten rows; equal engine scores prefer the lower slot, then lower row.
+
+For example, two passages from one article can survive PQ scoring and change order after full-vector reranking. The [library adapter](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-sync/src/library.rs) keeps only the first returned hit for that document, resolves its excerpt, and merges collection hits by descending score. It does not refill places lost to document deduplication.
+
+## Limits and guarantees
+
+Reranking cannot recover a passage excluded by routing, the scan budget, or the shortlist. The scan-byte cap covers PQ payload, not routing reads, block padding, or reranking traffic.
+
+The [correctness contract](https://github.com/arlyon/omnipotent/blob/14aff01/verification/README.md) establishes conditional agreement with the defined search, not global nearest-neighbour recall. Its lookup-rounding bound excludes embedding quantization and codebook approximation. The asynchronous caller, hardware, and SIMD kernels are not covered as complete verified implementations; see [verification](/docs/verification/).

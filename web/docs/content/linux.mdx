@@ -1,0 +1,36 @@
+---
+title: Linux host
+description: "Linux hosting for local files, library previews and a flash-backed device emulator."
+---
+
+## What Linux hosts
+
+To serve the [search application](/docs/web/) with a filesystem-backed library API, use `library_preview`. To serve files over HTTP, use the default binary. The [omnipotent-linux package](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-linux/Cargo.toml) provides a default file-server binary, a transport adapter and two separate examples. See [architecture](/docs/architecture/) and [packages](/docs/packages/) for the wider boundaries.
+
+The [default binary](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-linux/src/main.rs) serves read-only GET/HEAD requests from an embedded sample, a native directory or a finalized OMNIBIN bundle. It does not provide library search, rendering, authentication or remote sync. Directory mounts require Linux 5.6+ for confined path resolution; publishers must replace files atomically rather than modify in-flight files.
+
+## Launch a local preview
+
+With the binary already built, start the sample without provisioning a device or changing network configuration:
+
+```sh
+./target/debug/omnipotent-linux --sample
+```
+
+Open `http://127.0.0.1:8080/opds` for the sample OPDS catalog. The default listener is loopback; no Wi-Fi setup is required.
+
+The [library_preview example](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-linux/examples/library_preview.rs) instead hosts the shared library application, including search and resource access. Its name describes a Linux-hosted library preview, not a firmware image or another web UI. For an existing bundle whose embedding-model tag matches the example:
+
+```sh
+./target/debug/examples/library_preview /absolute/library.bin 8081
+```
+
+Omitting STORE avoids desktop catalog management and registry downloads. Status reporting reads local battery and current Wi-Fi association information; it does not scan or configure networks. See [reading](/docs/reading/) and [embeddings](/docs/embeddings/).
+
+## Transport, storage and emulation
+
+The [transport adapter](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-linux/src/lib.rs) connects Tokio sockets to Nanofish handlers. [Desktop storage](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-pack/src/registry/desktop.rs) separately owns catalog state and transfers. Registry mode requires STORE; a new registry-only store automatically adds the official source, so it is not the offline launch above.
+
+The [flash_device example](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-linux/examples/flash_device.rs) emulates S31 storage using a writable 32 MiB image, reserves its first MiB and runs registry synchronization. It is neither hardware flashing nor the default server; see [firmware](/docs/firmware/).
+
+Cargo lists omnipotent-core only under dev-dependencies here: cancellation tests use its job lifecycle types. The production server uses omnipotent-nanofish; the examples use omnipotent-sync's library application.

@@ -1,0 +1,60 @@
+---
+title: "OMNIBIN format"
+description: "OMNIBIN v1 wraps native resources or searchable article records in a little-endian container with explicit byte boundaries."
+---
+
+## One envelope, two layouts
+
+OMNIBIN separates collection packaging from payload interpretation. `Collection::parse` selects the resource layout when any descriptor byte at `48..64` is nonzero; otherwise it selects article search. Resource collections require no search model, dictionary, or passage table. See the [collection reader](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-format/src/lib.rs).
+
+## The first page
+
+Ranges below are decimal, absolute, and end-exclusive. Integer fields are little-endian; magic and digest fields are raw bytes.
+
+| Byte range | Article search | Resources |
+| --- | --- | --- |
+| `0..8` | `OMNIBIN\x01` | Same magic |
+| `8..12` | Span count, `u32` | Zero |
+| `12..16` | Dictionary length, `u32` | Zero |
+| `16..48` | Dictionary SHA-256 | Zero |
+| `48..52` | Zero | Directory length, `u32` |
+| `52..56` | Zero | Entry count, `u32` |
+| `56..64` | Zero | Total file length, `u64` |
+| `64..68` | Manifest length, `u32` | Same |
+| `68..4096` | Manifest, then zero padding | Same |
+
+The manifest can occupy at most `4028` bytes. These boundaries come from the [v1 envelope implementation](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-format/src/v1.rs).
+
+## Resource and article paths
+
+Resources place encoded metadata after the page, then a terminal table of 16-byte entries: two little-endian `u32` metadata-reference fields followed by an absolute `u64` payload end. Unmodified payloads follow contiguously. The first starts at the directory length; subsequent starts equal the preceding end.
+
+Object identifiers are package-local keys, not filesystem paths or URLs. Native formats remain opaque to resource validation; article payloads instead pass through the `Record` codec.
+
+Article search places its inner search index at offset `4096`. Its `OMNIPQ8\0` header includes the `PQ8I` marker: this is the embedded search representation, not the outer container signature. The [wire-layout test](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-format/tests/bundle.rs) checks both.
+
+## Illustrative search layout
+
+Let `S` be the inner index length, `R` search rows, `A` articles, `N` spans, `D` dictionary bytes, and `L` file length:
+
+```text
+G = 4096 + S
+O = G + 12*R
+F = O + 8*(A+1)
+T = L - D - 12*N
+
+4096..G  inner search index
+G..O     (document, first, count): three u32s
+O..F     A+1 frame boundaries: u64s
+F..T     independent Zstd article frames
+T..L-D   (node, start, end): three u32s
+L-D..L   shared dictionary
+```
+
+For example, document `1` reads its boundary pair at `O+8..O+24`. These frame boundaries are absolute file offsets, not offsets relative to `F`.
+
+## Validation boundaries
+
+Mounting validates directory structure without decompressing articles. The [resource validator](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-format/src/record/resources.rs) additionally checks identities, metadata, and typed payloads.
+
+The [article decoder](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-decoder/src/lib.rs) checks dictionary SHA-256, dictionary identity, frame checksum presence, exact frame extent, declared output size, and the decompressed record. Directory acceptance alone therefore does not establish payload validity. See [compression](/docs/compression/) and [verification](/docs/verification/).

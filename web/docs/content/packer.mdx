@@ -1,0 +1,24 @@
+---
+title: Collection packer
+description: Turn source articles into an indexed collection before the device receives its first query.
+---
+
+## From source to bundle
+
+The [omnipotent-pack CLI](https://github.com/arlyon/omnipotent/blob/14aff01/bins/omnipotent-pack/src/main.rs) runs on a preparation host. Its output crosses the boundary to the [library application](/docs/application/) as data, not a live service.
+
+| Stage | Operation | Output |
+| --- | --- | --- |
+| Ingest | `wikipedia` reads structured Parquet exports; `mediawiki` reads JSONL snapshots | Article records |
+| Prepare | Split articles into passages; `--prepare-only` stops before inference | Worker database |
+| Embed | `embed` resumes from committed work using the selected [encoder](/docs/embeddings/) | Passage vectors |
+| Verify | `verify-worker` checks a grouped worker | A validated intermediate, not an installable object |
+| Finalize | Pass grouped Hybrid 128 workers to `finalize` with repeated `--input` arguments | A searchable [OMNIBIN](/docs/omnibin/) collection |
+
+See the [worked build example](/docs/reference/#build-an-article-collection) for commands. A worker database is not a collection. The `index` command creates a disposable search cache, not a release.
+
+## Publication boundary
+
+`registry stage` prepares signed publication artifacts locally. It does not upload them. Every collection listed in a registry must use OMNIBIN, including a [map archive](/docs/geography/) whose native PMTiles data lives inside a resource payload.
+
+The [search application](/docs/web/) encodes the question at request time. It does not need to reproduce the packer’s passage inference or rebuild the collection for each query.

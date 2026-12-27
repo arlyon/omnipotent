@@ -1,0 +1,34 @@
+---
+title: Getting started
+description: Identify your firmware, connect to the device on a trusted network and check what it serves.
+---
+
+## Identify your hardware
+
+Omnipotent is an open hardware prototype. The ESP32-S31 development board runs the firmware. The custom mainboard, radio, display and USB-C base are separate engineering studies. **Do not fabricate or power those boards.** The inverted module does not yet clear the mainboard and both peripheral carriers have unrouted connections.
+
+If you’re reviewing the design, begin with the [board stack](/docs/hardware/), [bill of materials](/docs/bom/) and [mechanical drawings](/docs/mechanics/). If you have a development board with firmware already installed, identify its image before looking for a web interface.
+
+## Find the device
+
+Open the board’s serial monitor, then reset the board. The sample image prints `Omnipotent S31: booted`. If it reports `Wi-Fi disabled`, the firmware was built without credentials. There is no browser setup screen to join a network. See [firmware variants](/docs/firmware/) before changing images.
+
+Join your phone or computer to the same trusted network. Use the address in the serial output. The board gets an address from DHCP, so it can change after a restart. Do not assume a fixed hostname.
+
+| Image | What to expect |
+| --- | --- |
+| Default sample | An OPDS catalogue and one sample EPUB. Open the printed `/opds` URL in an OPDS reader. |
+| Flash library, HTTP | Library API endpoints backed by onboard flash. This build does not serve the full browser interface. |
+| Flash library, HTTPS | Library API and the bundled web interface when built with UI assets and a matching certificate. |
+
+**Use a trusted LAN.** Anyone who can reach the management interface can change the library. HTTPS protects traffic but does not grant individual users different permissions.
+
+## Open the library
+
+For the HTTPS build, use an address covered by the device certificate. If the browser warns about identity, check the certificate and address before proceeding. Open **Settings → Storage** and check the free space. Then [install a collection](/docs/collections/).
+
+For a first test, choose a small map that fits the available space. Open **Map** and check its coverage. Article search also needs a compatible [embedding model](/docs/embeddings/).
+
+## Keep an article on your phone
+
+On a supported browser, use **Install app** or **Share → Add to Home Screen**. Installing the interface does not copy the library. [Open an article and test it offline](/docs/reading/#take-an-article-with-you) before leaving the network.

@@ -1,0 +1,57 @@
+---
+title: "BM25 and hybrid ranking"
+description: "How Omnipotent’s index code scores lexical matches, enforces query constraints, and combines document ranks with semantic candidates."
+---
+
+## When to use a lexical index
+
+Omnipotent separates positional lexical retrieval in `microbm25` from record conversion and hybrid fusion in `omnipotent-index`. These are index-library capabilities, not evidence that the live interface exposes this query language.
+
+A part number such as `TPS63802DLAR` is a good reason to use exact terms. An embedding can find related regulators without finding that part. The current [device search endpoint](/docs/reference/) takes an embedding; the examples below describe the lexical index, not commands to type into the device UI.
+
+## From records to searchable terms
+
+The [lexical builder](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-index/src/lexical/builder.rs) processes a record’s title followed by its node text. It records term frequencies, document lengths and positions, inserting positional gaps between fields so phrases cannot bridge the title and body or separate nodes.
+
+[Token processing](https://github.com/arlyon/omnipotent/blob/14aff01/crates/microbm25/src/lib.rs) lowercases terms while preserving identifier punctuation such as that in `C++` and `C#`. This path does not stem words or expand synonyms. A separate exact-title key normalizes case and whitespace.
+
+## Lexical scoring and constraints
+
+The [scorer](https://github.com/arlyon/omnipotent/blob/14aff01/crates/microbm25/src/segment.rs) sums BM25 contributions from matching positive terms. Rarer terms receive greater inverse-document-frequency weight; term frequency saturates, and document length is normalized against the corpus average. Statistics are aggregated across the supplied segments.
+
+For each matching term, the implementation uses `k1 = 1.2` and `b = 0.75`. At average document length, one occurrence contributes the term’s inverse-document-frequency weight. Two occurrences contribute `4.4 / 3.2 = 1.375` times that weight, not twice as much. A longer document needs more occurrences to earn the same score.
+
+The [query parser](https://github.com/arlyon/omnipotent/blob/14aff01/crates/microbm25/src/query.rs) distinguishes matching constraints from scoring:
+
+| Expression | Meaning |
+| --- | --- |
+| `solar battery` | Implicit OR |
+| `solar AND battery` | Both terms required |
+| `battery NOT lithium` | Battery matches excluding lithium matches |
+| `"lead acid"` | Adjacent terms in order within one field |
+| `title:="Lead Acid"` | Normalized exact title |
+
+Operators are uppercase. `AND` and anchored `NOT` bind more tightly than `OR`; parentheses group expressions. Leading `NOT` is invalid. Phrase matching checks positions rather than adding a separate phrase-score bonus.
+
+## Worked hybrid example
+
+The [fusion implementation](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-index/src/lexical/fusion.rs) accepts semantic candidates already mapped to documents in vector-rank order. It removes duplicate documents and combines ranks, not raw lexical and vector scores.
+
+The [regression fixture](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-index/tests/lexical.rs) uses these bodies:
+
+| Document | Body |
+| --- | --- |
+| A | `battery` |
+| B | `battery` |
+| C | `lithium battery` |
+| D | `cell` |
+
+For `battery`, semantic input `D, D, C, B` becomes `D, C, B`. B contributes `1/62` from lexical rank and `1/63` from semantic rank, placing it first. D remains eligible despite lacking the lexical term.
+
+For `battery NOT lithium`, C and D are excluded before fusion. Eligibility uses all lexical matches, not just the lexical shortlist. Explicit operators, phrases and exact-title queries trigger this filtering.
+
+## Limits and related concepts
+
+Fusion cannot recover documents absent from both candidate lists. Its reciprocal-rank scores are not calibrated relevance probabilities. Query storage is bounded; capacity failures return errors rather than silently truncating expressions.
+
+See [embeddings](/docs/embeddings/) for semantic representation and [ranking](/docs/ranking/) for the broader ranking context.

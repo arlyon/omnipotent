@@ -1,0 +1,28 @@
+---
+title: Entrypoints
+description: Choose a program to see where it starts, which modules it calls and what it leaves to another process.
+---
+
+import { EntryModules } from '../app/architecture';
+
+## Explore by application
+
+<EntryModules />
+
+## Which web build do I need?
+
+If the library already runs on a device or Linux host, build the [search application](/docs/web/). The browser turns the question into a vector and asks the host to rank the results.
+
+If the browser must also host the library, use the [WASM web build](/docs/browser/). It packages the same Svelte interface with a Rust device running in a separate worker. The worker provides storage and answers requests without a network connection to another host.
+
+| Starting point | Implementation | Result |
+| --- | --- | --- |
+| Search application | [main.ts](https://github.com/arlyon/omnipotent/blob/14aff01/web/library/src/main.ts) | Mounts `App.svelte` on the page |
+| WASM web build | [main.js](https://github.com/arlyon/omnipotent/blob/14aff01/web/workbench/main.js) | Starts the browser shell that connects the app and worker |
+| Device worker | [device.worker.mjs](https://github.com/arlyon/omnipotent/blob/14aff01/web/workbench/device.worker.mjs) | Instantiates `device.wasm` and mounts storage |
+
+## Which server do I need?
+
+For the full library API, use [S31 library firmware](/docs/s31/), the [Linux examples](/docs/linux/) or the WASM backend. The [C6](/docs/c6/), default S31 image and default Linux file server serve files rather than ranked queries. The [collection packer](/docs/packer/) creates the data they consume; it is not a server.
+
+Compare [shared modules](/docs/modules/) or inspect the [package dependency graph](/docs/graph/).

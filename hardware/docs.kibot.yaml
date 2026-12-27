@@ -1,0 +1,20 @@
+kibot:
+  version: 1
+
+outputs:
+  - name: inspection
+    type: ibom
+    options:
+      output: board.html
+      no_compression: true
+      include_nets: true
+      include_tracks: true
+      checkboxes: ''
+  - name: schematic
+    type: pdf_sch_print
+    options:
+      output: schematic.pdf
+  - name: schematic_svg
+    type: svg_sch_print
+    options:
+      output: schematic.svg

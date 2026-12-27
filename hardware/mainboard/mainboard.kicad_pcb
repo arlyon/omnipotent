@@ -528,7 +528,9 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Manufacturer" "Texas Instruments" (at 0 0 0) (layer "F.Fab") (hide yes) (uuid "377b3f5a-c21a-4ee4-8254-13ddfd697988"))
+		(property "MPN" "TPS63802DLAR" (at 0 0 0) (layer "F.Fab") (hide yes) (uuid "09a7bde2-a0bf-4b9e-bcfb-c5b20e106ddd"))
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps63802.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -1410,7 +1412,9 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Manufacturer" "Texas Instruments" (at 0 0 0) (layer "F.Fab") (hide yes) (uuid "2ef7003b-20d5-4c5f-afbe-a25acd7ba5c9"))
+		(property "MPN" "TPS63802DLAR" (at 0 0 0) (layer "F.Fab") (hide yes) (uuid "544a54aa-b5c1-4ecf-9d54-6f995542846a"))
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps63802.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -2570,7 +2574,8 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Manufacturer" "Texas Instruments" (at 0 0 0) (layer "F.Fab") (hide yes) (uuid "9055c256-b6ee-40b1-bf01-e91eb9be0547"))
+		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps25947.pdf"
 			(at 0 0 0)
 			(layer "F.Fab")
 			(hide yes)
