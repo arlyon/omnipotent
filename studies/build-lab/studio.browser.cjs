@@ -14,7 +14,7 @@ const base = process.env.SITE_URL || "http://127.0.0.1:8000";
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       page.setDefaultTimeout(18000);
-      await page.goto(`${base}/studies/build-lab/?variant=A&font=work&colour=Marine`);
+      await page.goto(`${base}/build/?font=work`);
       const activate = async (locator) => {
         await locator.evaluate((el) => {
           if (el.closest(".bom")) el.scrollIntoView({ block: "center", behavior: "instant" });
@@ -232,9 +232,9 @@ const base = process.env.SITE_URL || "http://127.0.0.1:8000";
       await canvas.waitFor();
       await total(295);
       assert.equal(await page.locator(".card-size").count(), 0);
-      await page.goto(`${base}/studies/build-lab/?variant=A&font=work`);
+      await page.goto(`${base}/build/?variant=B&font=work`);
       await canvas.waitFor();
-      await page.route("**/build/", async (route) => {
+      await page.route("**/build/device/", async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 600));
         await route.continue();
       });
@@ -256,6 +256,10 @@ const base = process.env.SITE_URL || "http://127.0.0.1:8000";
       );
       await click(".intro button");
       await page.locator("iframe").waitFor({ state: "detached" });
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await page.locator('.page').getAttribute('data-study'), 'A');
+      await page.goto(`${base}/studies/build-lab/?variant=A`);
+      await canvas.waitFor();
       for (const variant of ["B", "C"]) {
         await page.keyboard.press("ArrowRight");
         await page.waitForSelector(`[data-study=${variant}] .viewport canvas`);

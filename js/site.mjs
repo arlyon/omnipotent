@@ -121,7 +121,7 @@ function choose(name) {
   finishLabel.textContent = name;
   for (const button of chooser.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.title === name));
   for (const link of document.querySelectorAll('[data-bench]')) {
-    link.href = `/build/${field ? '?variant=field' : ''}#mode=${link.dataset.bench}&colour=${name}&case=1`;
+    link.href = `/build/${link.dataset.bench==='device'?'device/':''}${field ? '?variant=field' : ''}#mode=${link.dataset.bench}&colour=${name}&case=1`;
   }
 }
 for (const [name, [a,b]] of Object.entries(finishes)) {

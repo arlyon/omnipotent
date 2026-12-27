@@ -49,7 +49,7 @@ function registry(dir) {
     };
     const status=name=>page.waitForSelector(`#power-state[data-state=${name}]`);
     const part=async id=>{await page.click(`[data-id=${id}]`);await page.click('#toggle');};
-    await page.goto(`${base}/build/#mode=device`);
+    await page.goto(`${base}/build/device/#mode=device`);
     // Cold software WebGL startup can delay even the first worker launch.
     await page.waitForSelector('#power-state[data-state=online]',{timeout:45000});
     await page.waitForSelector('#app #sources');
@@ -87,7 +87,7 @@ function registry(dir) {
     await nav.getByLabel('Forward',{exact:true}).click();
     assert.match(await nav.innerText(),/\/map/);
     await nav.getByLabel('Back',{exact:true}).click();await central.waitFor();
-    assert.equal(new URL(page.url()).pathname,'/build/');
+    assert.equal(new URL(page.url()).pathname,'/build/device/');
     await mode('inspect');await page.click('[data-id=sdCard]');
     await page.fill('#card-size','128');await page.click('#new-card');await page.click('#toggle');
     await useVolume(1);

@@ -21,7 +21,15 @@
   const variants={A:'CAD studio',B:'Assembly table',C:'Showroom'};
   const names=Object.keys(finishes);
   const query=new URLSearchParams(location.search);
-  const initial=Object.hasOwn(variants,query.get('variant'))?query.get('variant'):'A';
+  const comparison=document.getElementById('lab').hasAttribute('data-comparison');
+  const initial=comparison&&Object.hasOwn(variants,query.get('variant'))?query.get('variant'):'A';
+  const config=new URLSearchParams(location.hash.slice(1));
+  if(config.has('colour'))query.set('finish',config.get('colour'));
+  if(config.has('stack')){
+    const modules=config.get('stack').split(',');
+    query.set('battery',modules.filter(id=>id==='battery').length);
+    query.set('usb',modules.filter(id=>id==='usb').length);
+  }
   const compact=new MediaQuery('(max-width: 800px)');
   const motion=new MediaQuery('(prefers-reduced-motion: no-preference)');
   const surface=displayAvailable?createEpaperSurface({state:'ready'}):null;
@@ -46,7 +54,10 @@
   const stack=$derived(['head',...Array(fitted).fill('battery'),...((isStudio?cart.usb:s.usb)?['usb']:[])]);
   const shareURL=$derived.by(()=>{
     const url=new URL(location.href);
-    url.searchParams.set('variant',s.variant);url.searchParams.set('finish',s.finish);
+    url.hash='';
+    if(comparison)url.searchParams.set('variant',s.variant);
+    else url.searchParams.delete('variant');
+    url.searchParams.set('finish',s.finish);
     writeCart(url.searchParams,cart);
     return url.href;
   });
@@ -87,7 +98,7 @@
     if(live||review?.open||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey)return;
     if(e.key==='Escape'){if(s.macro)pick('exit');else reset();return;}
     if(e.target.closest('input,select,textarea,[contenteditable],canvas,iframe'))return;
-    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();cycle(e.key==='ArrowLeft'?-1:1);}
+    if(comparison&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();cycle(e.key==='ArrowLeft'?-1:1);}
   }
   function reset(){
     s.selected=null;s.isolate=false;s.macro=false;s.hidden=[];s.spread=s.variant==='B'||s.count!==1||s.usb?1:0;notice='';view?.pose('hero');
@@ -219,7 +230,7 @@
     {#if !deviceReady}
       <div class="boot" role="status"><span>omnipotent.local</span><span>Turning on…</span></div>
     {/if}
-    <iframe title="Live device library" data-vaul-no-drag data-view="d" class={{ready:deviceReady}} onload={embed} src={`/build/#mode=device&colour=${s.finish}&stack=${stack.join(',')}${isStudio&&!cardCount(cart)?'&out=sdCard':''}`}></iframe>
+    <iframe title="Live device library" data-vaul-no-drag data-view="d" class={{ready:deviceReady}} onload={embed} src={`/build/device/#mode=device&colour=${s.finish}&stack=${stack.join(',')}${isStudio&&!cardCount(cart)?'&out=sdCard':''}`}></iframe>
   </div>
 {/snippet}
 {#snippet viewport()}

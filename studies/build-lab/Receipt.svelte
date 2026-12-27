@@ -111,7 +111,7 @@
             <div class="stock" role="group" aria-label="Drag or tap to add components">
               {#each offers as offer,i (offer.id)}
                 <button class="module" data-offer={offer.id} inert={level===0||level===1&&i>=4} aria-label={`Add ${offer.name}${offer.size?' '+offer.size:''}`} {@attach button=>actions.dragPart(button,offer.id)}>
-                  <img class={{long:offer.id==='large'}} src={`./${offer.image}.svg`} alt="" draggable="false">
+                  <img class={{long:offer.id==='large'}} src={`/studies/build-lab/${offer.image}.svg`} alt="" draggable="false">
                   <span>{offer.label}<small>+${offer.unit}</small></span>
                 </button>
               {/each}

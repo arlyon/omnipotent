@@ -15,7 +15,7 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
       page.on('console', message => {
         if (message.type() === 'error' && /shader|WebGLProgram/i.test(message.text())) errors.push(message.text());
       });
-      await page.goto(`${base}/build/`);
+      await page.goto(`${base}/build/device/`);
       // Cold WebGL shader compilation and the first device mount can outlast
       // the shorter interaction timeout on software-rendered Chromium.
       await page.waitForSelector('#scene canvas',{timeout:30000});
@@ -38,7 +38,7 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
       const mail=new URL(await dialog.locator('a').getAttribute('href'));
       assert.equal(mail.protocol,'mailto:');
       assert.equal(mail.pathname,'alex@arlyon.dev');
-      assert.match(mail.searchParams.get('body'),/build\/#colour=Camo&stack=head%2Cbattery/);
+      assert.match(mail.searchParams.get('body'),/build\/device\/#colour=Camo&stack=head%2Cbattery/);
       await dialog.getByText('Edit build').click();
       assert.equal(await page.locator('aside details').count(),0);
       assert.match(await page.locator('aside h2').evaluate(el=>getComputedStyle(el).fontFamily),/Schibsted Grotesk/);
@@ -250,13 +250,13 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
     }
     const noScreen = await browser.newPage();
     await noScreen.route('**/display.wasm', route => route.abort());
-    await noScreen.goto(`${base}/build/`);
+    await noScreen.goto(`${base}/build/device/`);
     await noScreen.waitForSelector('#scene canvas');
     await noScreen.getByText(/Display unavailable/).first().waitFor();
     await noScreen.close();
     const fallback = await browser.newPage();
     await fallback.route('**/assembly.glb', route => route.abort());
-    await fallback.goto(`${base}/build/`);
+    await fallback.goto(`${base}/build/device/`);
     await fallback.getByText(/3D unavailable/).waitFor();
     assert.ok(await fallback.locator('#preview').isVisible());
     console.log('PASS: workbench, retained WASM pixels, scenarios, assembly, stack, board studies, touch and fallback');
