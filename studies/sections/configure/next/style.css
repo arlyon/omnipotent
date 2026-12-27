@@ -64,7 +64,7 @@ button, a, summary { scroll-margin-block: 10px }
 .layer, .socket { aspect-ratio: 84/106 }
 .layer[data-cad="usb"], .socket.thin { aspect-ratio: 84/42 }
 [data-cad] > :is(img,canvas,svg) { width: 100%; height: 100%; object-fit: contain; pointer-events: none; position: absolute; inset: 0 }
-[data-cad]:not(.rendered) canvas, .rendered > :is(img,svg) { display: none }
+[data-cad]:not(.rendered) > canvas, .rendered > :is(img,svg) { display: none }
 .layer:not(.in) { visibility: hidden; opacity: 0; transform: translateX(-65%); pointer-events: none }
 .layer.in { opacity: 1; transform: none; pointer-events: auto }
 .layer i { position: absolute; top: 50%; transform: translateY(-50%); left: -8%; background: var(--paper); color: var(--ink); width: 30px; height: 30px; border-color: var(--line); box-shadow: 0 2px 4px #1112 }

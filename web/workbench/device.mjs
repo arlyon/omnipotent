@@ -21,9 +21,10 @@ function parse(bytes) {
 // power cycles. It cannot open the standalone Workbench's persistent images.
 export const temporary = window.self !== window.top;
 const snapshots = temporary ? new Map() : null;
-export function startDevice(report,activity) {
+export function startDevice(report,activity,online=true) {
   const worker=new Worker(new URL('./assets/workbench/device.worker.mjs',document.baseURI),{type:'module'});
-  worker.postMessage({boot:true,snapshots});
+  worker.postMessage({boot:true,snapshots,online});
+  function setInternet(connected){worker.postMessage({online:connected});}
   const pending=new Map();
   let sequence=0,live=false,central,cardEpoch=0;
   const timers=[];
@@ -142,5 +143,5 @@ export function startDevice(report,activity) {
     const send=(url,init)=>request(url,init,slot,epoch);
     return {request:send,attach:files=>attach(files,send),central};
   }
-  return {request,stop,attach,mount,storage,get central(){return central;}};
+  return {request,stop,attach,mount,storage,setInternet,get central(){return central;}};
 }

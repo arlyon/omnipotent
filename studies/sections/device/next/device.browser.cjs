@@ -17,7 +17,7 @@ async function exercise(browser, mobile) {
   });
   await page.goto(preview + (mobile ? '&colour=Carbon&cells=0&usb=1' : ''));
   const device = page.frameLocator('iframe');
-  const power = page.locator('.power');
+  assert.equal(await page.locator('.power').count(),0);
   const app = device.locator('html[data-storage=temporary] #app');
   const browse = app.locator('#collections .heading button');
   const installed = app.locator('#collections .entry').filter({hasText:'Bicycle gears'}).locator('button.plain[aria-expanded]');
@@ -61,10 +61,7 @@ async function exercise(browser, mobile) {
   }
   await device.getByRole('button',{name:'Back',exact:true}).click();
   await installed.waitFor();
-  await power.click();
-  await device.locator('.unreachable').waitFor();
-  await page.locator('.power[aria-disabled=false]').click();
-  await installed.waitFor();
+  // Assembly-driven power cycling is exercised on the composed homepage.
   assert.equal(await device.locator('#device-scroll').evaluate(e => e.scrollWidth <= e.clientWidth),true);
   await page.reload();
   await browse.waitFor();
@@ -77,6 +74,6 @@ async function exercise(browser, mobile) {
   try {
     await exercise(browser,false);
     await exercise(browser,true);
-    console.log('PASS desktop + touch: native settings, signed download, search navigation, restart and fresh flash');
+    console.log('PASS desktop + touch: native settings, signed download, search navigation and fresh flash');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

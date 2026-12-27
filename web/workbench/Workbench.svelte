@@ -15,6 +15,8 @@
 
   import {applyFinish, preferredFinish, field} from '../../js/finish.mjs';
   const displayOnly=temporary && window.frameElement?.dataset.view==='d';
+  const assembly=displayOnly ? window.frameElement?.machine : null;
+  let contacts=$state.raw(assembly?.state), unwatch;
   document.documentElement.dataset.storage=temporary?'temporary':'persistent';
   const modes={build:'Configure',device:'Use device',inspect:'Inspect',scenarios:'Scenarios'};
   const query=new URLSearchParams(location.hash.slice(1));
@@ -41,7 +43,7 @@
     try {shelf=saveShelf({cards,selected:index,inserted:false});cardError='';}
     catch {cardError='Cannot save card selection. Check browser storage.';}
   }
-  function updateInk(){live?.sync(power,stack.includes('usb'),mode==='device',displayConnected,preview);}
+  function updateInk(){live?.sync(power,stack.includes('usb'),mode==='device',displayConnected,preview,contacts?.online);}
   async function syncCard(){
     const host=device,version=++mountVersion;
     mounted='';target=0;live?.activity(1,'/library',null);
@@ -67,8 +69,8 @@
   const cartridges=$derived(stack.filter(module=>module==='battery').length);
   const hasCells=$derived(cartridges>1 || ['cell1','cell2','cell3'].some(id=>!removed.has(id)));
   const batteryConnected=$derived(cartridges>0 && hasCells && !removed.has('board') && !removed.has('contacts'));
-  const powered=$derived(stack.includes('head') && (batteryConnected || stack.includes('usb')));
-  const displayConnected=$derived(powered && !removed.has('sled') && !removed.has('screen') && !removed.has('displayPort'));
+  const powered=$derived(contacts?.powered!==false && stack.includes('head') && (batteryConnected || stack.includes('usb')));
+  const displayConnected=$derived(powered && contacts?.attached!==false && !removed.has('sled') && !removed.has('screen') && !removed.has('displayPort'));
   function boot(){
     if(!powered) return;
     power='starting';
@@ -81,7 +83,7 @@
           syncCard();
         }
         updateInk();
-      },(slot,path,data)=>{if(device===host)live?.activity(slot,path,data);});
+      },(slot,path,data)=>{if(device===host)live?.activity(slot,path,data);},contacts?.online);
       device=host;
     } catch(error) {power='error';reason=error.message;}
   }
@@ -182,7 +184,8 @@
   }
   function fallback(){failed=true;ready=false;scene.querySelector('canvas')?.remove();message='3D unavailable. Reload to retry or download the FreeCAD study.';}
   async function start(){
-    const display=displayAvailable?createEpaperSurface({state:'ready'}):null;
+    const display=displayAvailable?createEpaperSurface({state:'blank'}):null;
+    if(assembly)display?.subscribe(canvas=>assembly.show(canvas));
     if(display){ui=scenarios(display,()=>mode==='scenarios');live=liveInk(display);framebuffer.append(display.canvas);}
     builder=stackBuilder(configure);
     if(!displayOnly)view=await benchView(scene,display,pick,fallback,builder.remove);
@@ -196,7 +199,15 @@
       if(modules.includes('usb'))await view?.boards();stack=modules;
     }
     document.getElementById('housing').checked=query.get('case')!=='0';
-    syncPower();ready=true;
+    if(assembly){
+      unwatch=assembly.watch(next=>{
+        if(contacts.online!==next.online)device?.setInternet(next.online);
+        contacts=next;
+        syncPower();
+      });
+      window.addEventListener('pagehide',event=>{if(!event.persisted)unwatch();});
+    }else syncPower();
+    ready=true;
     change(Object.hasOwn(modes,query.get('mode'))?query.get('mode'):'build');
     palette(colour);
     if(['day','night'].includes(query.get('light')))lighting(query.get('light'));
@@ -205,7 +216,7 @@
     else if(mode==='inspect'&&Object.hasOwn(components,part))focus(part);
     if(['front','back','base','top','hero','dock'].includes(query.get('view')))pose(query.get('view'));
   }
-  onMount(()=>{start().catch(error=>{console.error(error);fallback();});return ()=>{live?.dispose();device?.stop();};});
+  onMount(()=>{start().catch(error=>{console.error(error);fallback();});return ()=>{unwatch?.();live?.dispose();device?.stop();};});
 </script>
 <svelte:window onkeydown={e=>{if(e.key==='Escape'){expanded=false;document.body.classList.remove('focus');}}}/>
 <header>
@@ -285,7 +296,7 @@
     {/if}
     <footer><a href="assets/models/omnipotent/assembly.glb" download>Assembly GLB ↓</a> · <a href="docs/cad/assembly/Workbench.FCStd" download>FreeCAD ↓</a><p>Reference hardware, not for fabrication. Fasteners, antenna, screen and cells are provisional.</p></footer>
   </aside>
-  {#if mode==='device'}<DevicePanel {device} {displayOnly} {power} {reason} retry={boot} card={mounted} {cardError} bind:target bind:expanded />{/if}
+  {#if mode==='device'}<DevicePanel {device} {displayOnly} {assembly} {power} {reason} retry={boot} card={mounted} {cardError} bind:target bind:expanded />{/if}
 </main>
 <dialog class="interest" bind:this={interest} aria-labelledby="interest-title" onclose={()=>interest.querySelector('form').reset()}>
   <h2 id="interest-title">Register interest</h2>

@@ -2,7 +2,7 @@ import { registry } from './registry.mjs';
 
 // Each mounted medium owns a file, reader and installer. The internal device
 // stays alive across card swaps, including when the card has a pending read.
-let root, host, response;
+let root, host, response, online=true;
 const media = [];
 const files = new Map();
 const decode = new TextDecoder();
@@ -105,14 +105,15 @@ async function openFlash(name,capacity){
 }
 async function mount(slot,name,capacity) {
   const flash=await openFlash(name,capacity);
-  media[slot]={flash,registry:registry(files),dirty:false,scheduled:false};
+  media[slot]={flash,registry:registry(files,online),dirty:false,scheduled:false};
   if (!host.mount(slot,capacity)) {
     eject(slot);
     throw Error('Could not mount storage. Existing data was preserved.');
   }
 }
-async function boot(images) {
+async function boot(images,connected) {
   snapshots=images;
+  online=connected;
   if(!snapshots){
     if (!navigator.storage?.getDirectory) throw Error('Persistent device storage requires HTTPS or localhost.');
     root=await navigator.storage.getDirectory();
@@ -123,7 +124,12 @@ async function boot(images) {
   await mount(0,'omnipotent.flash',3*1024**3);
   postMessage({ready:true,central:decode.decode(response)});
 }
-async function dispatch({id,wire,registry,card,slot}) {
+async function dispatch({id,wire,registry,card,slot,online:connected}) {
+  if(connected!==undefined){
+    online=connected;
+    for(const volume of media)volume?.registry.setInternet(online);
+    return;
+  }
   if(card!==undefined) {
     try {
       eject(1);
@@ -142,4 +148,4 @@ async function dispatch({id,wire,registry,card,slot}) {
   postMessage({id,response},[response.buffer]);
 }
 let commands=Promise.resolve();
-onmessage=({data})=>{commands=commands.then(()=>data.boot?boot(data.snapshots):dispatch(data)).catch(fail);};
+onmessage=({data})=>{commands=commands.then(()=>data.boot?boot(data.snapshots,data.online):dispatch(data)).catch(fail);};

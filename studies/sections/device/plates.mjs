@@ -28,7 +28,7 @@ export const face = `<svg viewBox="0 0 240 420" aria-hidden="true" fill="none" s
     <rect x="50" y="135" width="161" height="86" rx="4" fill="#292624"/>
     <path stroke="#fff" d="M53 217v-76q0-3 3-3h151" opacity=".72"/>
     <rect x="56" y="146" width="149" height="64" fill="#f5f3e9"/>
-    <text x="130" y="188" text-anchor="middle" class="screen-size" font-family="monospace" font-size="26" fill="currentColor" stroke="none"/>
+    <foreignObject class="screen-size" width="296" height="128" transform="translate(56 146) scale(.5)"/>
   </g>
 </svg>`;
 

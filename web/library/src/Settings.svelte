@@ -225,7 +225,14 @@
   $effect(() => {
     const id = active;
     void tick().then(() => {
-      if (!closed) document.querySelector(`nav[aria-label="Settings sections"] [href="#${id}"]`)?.scrollIntoView({ block:'nearest', inline:'nearest' });
+      // A power change can mount Settings in an offscreen iframe. Move only
+      // the horizontal tab strip, never the page containing the device.
+      if (closed) return;
+      const link = document.querySelector(`nav[aria-label="Settings sections"] [href="#${id}"]`);
+      const nav = link?.parentElement;
+      if (!link || !nav || nav.scrollWidth <= nav.clientWidth) return;
+      const tab = link.getBoundingClientRect(), strip = nav.getBoundingClientRect();
+      nav.scrollLeft += Math.min(0, tab.left - strip.left) + Math.max(0, tab.right - strip.right);
     });
   });
   let initialJump = true;

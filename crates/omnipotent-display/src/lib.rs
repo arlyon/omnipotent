@@ -4,7 +4,7 @@
 
 mod screen;
 pub mod waveshare;
-pub use screen::{Edition, Icon, Screen};
+pub use screen::{Activity, Edition, Icon, Screen};
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 

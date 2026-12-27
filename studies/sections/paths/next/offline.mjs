@@ -1,3 +1,4 @@
+import {paintPreview} from '../../../../js/preview-ink.mjs';
 import {cover} from './editions.mjs';
 import {publications} from '../../search/next/samples.mjs';
 import {preview} from '../../search/next/index.mjs';
@@ -23,7 +24,7 @@ export function offline(root,lab){
     <button type="button" class="station laptop">${laptop}<span>Browse locally</span></button>
     <button type="button" class="station reader">${reader}<span>Saved copy</span></button>
     ${network.nodes.map(node=>`<button type="button" class="station device" hidden data-node="${node.id}">
-      ${machine('2 copies')}<span class="identity"></span><small></small></button>`).join('')}
+      ${machine(null)}<span class="identity"></span><small></small></button>`).join('')}
   </div>
   <nav class="trail-nav" aria-label="Visited devices"></nav>
   <div class="collection">
@@ -65,9 +66,10 @@ export function offline(root,lab){
     button.style.setProperty('--device-trim',trim);
     const identity=name(node);
     button.querySelector('.identity').textContent=identity;
-    button.querySelector('.legend').textContent=node.awake?`${node.files.size} copies`:'Sleep';
-    button.querySelector('small').textContent=active?(node.awake?'Sleep':'Wake'):titles(node);
-    button.setAttribute('aria-label',active?`${node.awake?'Sleep':'Wake'} ${identity}`:`Visit ${identity}: ${titles(node)}`);
+    paintPreview(button.querySelector('.cad-device canvas'),node.finish,node.awake?'library':'sleep',node.awake?node.files.size:undefined);
+    const action=node.id===0 && lab.machine ? (node.awake?'Take apart':'Assemble') : (node.awake?'Sleep':'Wake');
+    button.querySelector('small').textContent=active?action:titles(node);
+    button.setAttribute('aria-label',active?`${action} ${identity}`:`Visit ${identity}: ${titles(node)}`);
     button.setAttribute('aria-current',String(active));
     button.classList.toggle('sleeping',!node.awake);
   }
@@ -87,7 +89,8 @@ export function offline(root,lab){
       button.onclick=()=>visit(id);return button;
     }));
     shelf();
-    status.textContent=message||(!active.awake?'Wake this machine to browse. Your reader still has its saved copy.':
+    const wake=active.id===0 && lab.machine?'Assemble':'Wake';
+    status.textContent=message||(!active.awake?`${wake} this machine to browse. Your reader still has its saved copy.`:
       `${active.finish} holds ${active.files.size} of ${publications.length} titles. ${network.online&&active.id===0?'The publisher lists them in an open index.':'A saved index lists them even offline.'}`);
   }
   function visit(id){
@@ -100,9 +103,14 @@ export function offline(root,lab){
   }
   buttons.forEach((button,id)=>button.onclick=()=>{
     if(id!==network.current.id)return visit(id);
+    if(id===0 && lab.machine)return lab.machine.assemble(!network.current.awake);
     network.current.awake=!network.current.awake;refresh();traffic();
   });
-  get('.plug').onclick=()=>{network.online=!network.online;refresh(network.online?'Publisher connection restored at the first machine.':'The publisher is offline. The saved index and nearby copies are still here.');};
+  get('.plug').onclick=()=>{
+    network.online=!network.online;
+    lab.machine?.setInternet(network.online);
+    refresh(network.online?'Publisher connection restored at the first machine.':'The publisher is offline. The saved index and nearby copies are still here.');
+  };
   get('.cable').onclick=()=>get('.plug').click();
   function open(i){
     dialog.setAttribute('aria-label',publications[i].title);
@@ -126,6 +134,11 @@ export function offline(root,lab){
       get(`[data-file="${i}"]`).focus({preventScroll:true});
     }
   };
+  lab.machine?.watch(({powered})=>{
+    if(network.nodes[0].awake===powered)return;
+    network.nodes[0].awake=powered;
+    refresh();traffic();
+  });
   lab.watch(({finish})=>{
     if(finish!==network.current.finish){network.current.finish=finish;refresh();}
   });

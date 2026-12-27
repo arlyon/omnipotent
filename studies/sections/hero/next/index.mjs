@@ -1,3 +1,4 @@
+import { paintPreview } from '../../../../js/preview-ink.mjs';
 import { enclosureDefs, enclosure } from '../../hardware/next/enclosure.mjs';
 import { cover } from '../../paths/next/editions.mjs';
 import { publications } from '../../search/next/samples.mjs';
@@ -89,6 +90,8 @@ export function mount(root, _v, lab) {
   root.replaceChildren(document.createRange().createContextualFragment(markup));
   flow(root.querySelector('.stream'),lab.reduced);
   const machine=root.querySelector('.machine');
+  const ink=machine.querySelector('.cad-device canvas');
+  lab.watch(({finish})=>paintPreview(ink,finish,'daylight'));
   // Both projections share the same screen. Move a single diagonal edge across
   // their transparent silhouettes only once, after the first rendered frame.
   function reveal(){

@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { head, battery, loadAssembly, loadBoards } from '../../../../js/assembly.mjs';
 import { assemblyPaint } from '../../../../js/paint.mjs';
 import { lightStudio } from '../../../../js/studio.mjs';
-import { createEpaperSurface, displayAvailable } from '../../../../js/epaper.mjs';
 import { epaperMaterial } from '../../../../js/epaper-material.mjs';
 
 // The mating axis fixes the camera. Project each CAD layer once at that angle
@@ -19,9 +18,8 @@ export async function project(stage, lab) {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .01, 2);
   camera.position.z = 1;
   const paint = assemblyPaint(model, () => {});
-  const display = displayAvailable && createEpaperSurface();
   const screen = model.getObjectByName('epaper_surface');
-  if (display) screen.material = epaperMaterial(display.canvas, renderer);
+  screen.material = epaperMaterial(stage.querySelector('.screen-size canvas'), renderer);
   const shell = new THREE.Group(), board = new THREE.Group(), sled = new THREE.Group();
   for (const mesh of [...model.children]) {
     const { part } = mesh.userData;
@@ -67,7 +65,7 @@ export async function project(stage, lab) {
       }
       context.deleteSync(fence);
       for (const layer of stage.querySelectorAll(`[data-cad="${name}"]`)) {
-        const target = layer.querySelector('canvas');
+        const target = layer.querySelector(':scope > canvas');
         target.width = canvas.width;
         target.height = canvas.height;
         target.getContext('2d').drawImage(canvas, 0, 0);
@@ -91,10 +89,7 @@ export async function project(stage, lab) {
     if (finish !== state.finish || storage !== state.storage) {
       finish = state.finish;
       storage = state.storage;
-      if (display) {
-        display.setContent({ header: 'OMNIPOTENT', title: finish.toUpperCase(), detail: `${storage} GB`, footer: 'PROTOTYPE', icon: 'sun' });
-        screen.material.map.needsUpdate = true;
-      }
+      screen.material.map.needsUpdate = true;
       expose('shell', shell, 100, 76, 76, 62);
     }
     if (state.usb && !loading) {

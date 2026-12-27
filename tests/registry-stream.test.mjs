@@ -6,6 +6,23 @@ const url='https://example.org/objects/test';
 const total=700001;
 const bytes=Uint8Array.from({length:total},(_,i)=>i%251);
 
+test('unplugging interrupts remote reads but leaves local signed files available',async t=>{
+  const local='https://local.invalid/test';
+  const source=registry(new Map([[local,new Blob([bytes])]]),false);
+  const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(bytes));
+  await assert.rejects(source.read(url,0,total),/Internet disconnected/);
+  assert.equal(fetch.mock.callCount(),0);
+  assert.deepEqual(await source.read(local,0,total),bytes.subarray(0,262144));
+  source.setInternet(true);
+  await source.read(url,0,total);
+  source.setInternet(false);
+  assert.ok(fetch.mock.calls[0].arguments[1].signal.aborted);
+  await assert.rejects(source.read(url,262144,total),/Internet disconnected/);
+  source.setInternet(true);
+  assert.deepEqual(await source.read(url,0,total),bytes.subarray(0,262144));
+  source.close();
+});
+
 test('one fetch spans arbitrary network boundaries and several WASM reads', async t=>{
   const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(new ReadableStream({
     start(c){

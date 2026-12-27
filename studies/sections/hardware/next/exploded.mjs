@@ -1,5 +1,5 @@
 import {host,sled,shell,cap,bolts} from './rail.mjs';
-import {fastenedCap,housing} from './enclosure.mjs';
+import {fastenedCap,housing,panel} from './enclosure.mjs';
 import {contacts,stops,projection,withdrawal,floatingPoses} from './mechanics.mjs';
 import {definitions,motion,part} from './drawing.mjs';
 
@@ -67,7 +67,7 @@ export function exploded(root,lab,source) {
         <g class="axis" transform="rotate(${angle})">
           <g class="assembly">
             <path class="guide"/>
-            ${fastenedCap}${part('sled',sled)}<path class="guide pin-lines" pointer-events="none"/>${part('host',host)}${housing}
+            ${fastenedCap}${part('sled',sled)}<path class="guide pin-lines" pointer-events="none"/>${part('host',host)}${housing}${panel}
           </g>
         </g>
       </svg>
@@ -80,7 +80,7 @@ export function exploded(root,lab,source) {
     <div class="pull">
       <button type="button">Separate</button>
       <input type="range" aria-label="Assembly separation" min="0" max="${stops.at(-1)}" step="1" dir="rtl" value="${stops.at(-1)}">
-      <button type="button">Close</button>
+      <button type="button">Assemble</button>
     </div>
     <p id="gesture" class="sr-only">Drag along the rails or use the arrow keys to separate the parts.</p>
   </div>`;
@@ -110,6 +110,9 @@ export function exploded(root,lab,source) {
     const {sled,host}=travel;
     drawing.setAttribute('viewBox',assemblyViewBox(travel).join(' '));
     positionParts();
+    // Commit the whole pose before subscribers measure layout or redraw ink.
+    // The board meets the battery before it slides into the display shell.
+    lab.machine?.setContacts(sled===host,host===0);
     input.value=distance;
     const index=distance===0?0:!sled?1:sled===host?2:3;
     const [title,note]=stages[index];
@@ -126,6 +129,8 @@ export function exploded(root,lab,source) {
     keys:(key,value)=>({ArrowLeft:value+5,ArrowDown:value+5,ArrowRight:value-5,ArrowUp:value-5,Home:0,End:stops.at(-1)})[key],
     tap:(part,value)=>({shell:value===0?stops.at(-1):0,cap:stops[1],bolts:stops[1],sled:stops[2],host:stops[3]})[part],
   });
+  lab.machine?.addScreen(drawing.querySelector('canvas'));
+  lab.machine?.bindAssembly(closed=>move(closed?0:stops.at(-1)));
   buttons.forEach((button,i)=>button.onclick=()=>move(stops[i]));
   get('.pull button:first-child').onclick=()=>move(stops.at(-1));
   get('.pull button:last-child').onclick=()=>move(0);
