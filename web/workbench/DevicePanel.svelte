@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { embed, observeRoute, panelRoute, traverse } from '../shared/device.ts';
-  let {device, power, reason, retry, card, cardError, displayOnly, target=$bindable(), expanded=$bindable()}=$props();
+  let {device, power, reason, retry, cardError, displayOnly, destination, target, expanded=$bindable()}=$props();
   const storage=$derived(power==='online'?device.storage(target):null);
   let route=$state(panelRoute());
   let note=$state('');
@@ -37,7 +37,7 @@
     finally {picker.value='';}
   }
 </script>
-<section class="device-panel" aria-label="Virtual device">
+<section class="device-panel" aria-label="Virtual device" data-vaul-no-drag>
   <div class="device-tools" role="group" aria-label="Device browser">
     <button aria-label="Back" disabled={!route.back||power!=='online'} onclick={()=>reload(-1)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
     <button aria-label="Forward" disabled={!route.forward||power!=='online'} onclick={()=>reload(1)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
@@ -59,7 +59,7 @@
           <path stroke="var(--red)" stroke-width="3" d="M61 9V2m8 10 5-5m-21 5-5-5"/>
         </svg>
         <h2>Device unreachable</h2>
-        <p><strong>omnipotent.local</strong> has no power. Refit the mainboard on the battery sled in Inspect, or connect the computer to USB in Build.</p>
+        <p><strong>omnipotent.local</strong> has no power. Refit the mainboard under Inspect the hardware, or add a USB-C base to the computer.</p>
         <p role="status">{attempts?'Still offline. ':''}The library will reconnect when power returns.</p>
         <code>ERR_DEVICE_UNPOWERED</code>
         <button class="primary" onclick={()=>reload()}>Retry</button>
@@ -69,19 +69,8 @@
     <p role="alert">{reason} <button onclick={retry}>Retry</button></p>
   {:else if !Library}<p>{note || 'Opening device storage…'}</p>
   {:else}
-    {#if displayOnly && cardError}
-      <p role="alert">{cardError}</p>
-    {:else if !displayOnly && route.path.startsWith('/settings')}
-      <div class="media-choice">
-        <label>Storage &amp; downloads
-          <select aria-label="Storage and downloads" bind:value={target} onchange={()=>note=''}>
-            <option value={0}>Internal · 3 GiB</option>
-            <option value={1} disabled={!card}>{card?`microSD · ${card}`:'microSD · empty'}</option>
-          </select>
-        </label>
-        <small>{cardError || (card?'Search and maps use both volumes.':'Insert a card in Inspect to use removable storage.')}</small>
-      </div>
-    {/if}
+    {#if cardError}<p role="alert">{cardError}</p>{/if}
+    {#if route.path.startsWith('/settings')}{@render destination?.()}{/if}
     {#if note}<p role="status">{note}</p>{/if}
     <div id="device-scroll">
       {#key revision}<div id="app"><Library /></div>{/key}

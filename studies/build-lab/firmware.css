@@ -1,0 +1,45 @@
+html[data-embed] {
+  --surface: color-mix(in oklab, var(--ink) 6%, var(--paper));
+  --rule: color-mix(in oklab, var(--ink) 20%, var(--paper));
+  --muted: color-mix(in oklab, var(--ink) 76%, var(--paper));
+  --red: var(--accent);
+  --font: var(--body);
+  --heading: var(--display);
+  color-scheme: light dark;
+}
+html[data-embed] #workbench #device-scroll {
+  --ink: inherit;
+  --paper: inherit;
+  --muted: inherit;
+  --accent: inherit;
+  --line: var(--rule);
+  font-family: var(--body);
+  background: var(--paper);
+  color: var(--ink);
+}
+html[data-embed] #workbench .device-tools {
+  background: var(--surface);
+}
+html[data-embed] #workbench .address {
+  background: var(--paper);
+  border-color: var(--rule);
+}
+#device-scroll #app :is(a, button, select, input, textarea) {
+  font-family: var(--body);
+}
+#device-scroll #app :is(h1, h2, h3, .brand) {
+  font-family: var(--display);
+  font-weight: var(--weight);
+  letter-spacing: var(--tracking);
+  line-height: var(--leading);
+  font-style: var(--type-style);
+  font-stretch: var(--type-width);
+  font-variation-settings: var(--variation);
+  word-spacing: var(--word-gap);
+  font-feature-settings: var(--features);
+  font-optical-sizing: var(--optical);
+}
+#device-scroll #app nav a[aria-current="page"] {
+  color: var(--accent);
+  background: var(--surface);
+}

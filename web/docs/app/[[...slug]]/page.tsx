@@ -14,7 +14,7 @@ export default async function Page({ params }: { params: Promise<{ slug?: string
     return <DocsPage full>
       <DocsTitle>Documentation</DocsTitle>
       <DocsDescription>Guides aren’t published yet. In the meantime, you can try the device in your browser.</DocsDescription>
-      <a className="text-fd-primary underline underline-offset-4" href="/workbench.html">Open Workbench ↗</a>
+      <a className="text-fd-primary underline underline-offset-4" href="/build/">Build yours ↗</a>
     </DocsPage>;
   }
   const { body: Body, toc } = await page.data.load();

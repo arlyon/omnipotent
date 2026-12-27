@@ -78,7 +78,7 @@ function choose(i) {
   selected = i;
   mark(i);
   for (const link of document.querySelectorAll('[data-mode]')) {
-    link.href = `/workbench.html#mode=${link.dataset.mode}&colour=${finishes[i]}&case=1`;
+    link.href = `/build/#mode=${link.dataset.mode}&colour=${finishes[i]}&case=1`;
   }
   blend(palettes[i], 450, target => {
     visible = target;

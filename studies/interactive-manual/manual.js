@@ -28,7 +28,7 @@ paint(finishes[finish]);
 function bindFinishes() {
   const fan = $('.fan');
   const label = $('.finish-label strong');
-  const links = document.querySelectorAll('a[href^="/workbench.html"]');
+  const links = document.querySelectorAll('a[href^="/build/"]');
   const samples = $('.samples');
   const spread = 25;
   const tabs = names.map((name, i) => {

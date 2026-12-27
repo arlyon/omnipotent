@@ -1,6 +1,6 @@
 import {sections, keys, order, originals, finishes, items, sizes, variant, choice, bounded, stateFrom, stateTo, workbench, isRevision, recipeFrom, curated} from './catalogue.mjs';
 import {estimate} from './energy/power.mjs';
-import {fonts,readType,fontSettings} from './type.mjs';
+import {applyType} from './type.mjs';
 import {colourEngine} from './colour.mjs';
 import {preferredFinish} from '../../js/finish.mjs';
 
@@ -13,25 +13,7 @@ const names=Object.keys(finishes);
 const listeners=new Set();
 const hosts=new Map();
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-function type(p){
-  const css=document.documentElement.style;
-  const t=readType(p),face=fonts[t.font];
-  css.setProperty('--display',face.family);
-  css.setProperty('--body',face.headingOnly?'system-ui,sans-serif':face.family);
-  css.setProperty('--scale',t.scale/100);
-  css.setProperty('--weight',t.weight);
-  css.setProperty('--tracking',`${t.tracking}em`);
-  css.setProperty('--type-width',`${t.wdth??100}%`);
-  css.setProperty('--type-style',t.style??'normal');
-  const {variation,optical,features}=fontSettings(t);
-  css.setProperty('--variation',variation);
-  css.setProperty('--optical',optical);
-  css.setProperty('--features',features);
-  css.setProperty('--leading',t.leading);
-  css.setProperty('--word-gap',`${t.words}em`);
-  document.documentElement.dataset.font=t.font;
-}
-type(home?new URLSearchParams():q);
+applyType(home?new URLSearchParams():q);
 function change(patch,external=false){
   const next={...state,...patch};
   if(!names.includes(next.finish)||!Array.isArray(next.items)||!next.items.every(x=>items.includes(x))||!sizes.includes(next.storage)||![0,1,2].includes(next.batteries)||typeof next.usb!=='boolean')throw new TypeError('Invalid configuration');
@@ -55,7 +37,7 @@ function links(root){
 }
 window.addEventListener('message',e=>{
   if(parent===window||e.source!==parent||e.origin!==location.origin||e.data?.type!=='settings')return;
-  const p=new URLSearchParams(e.data.query);type(p);change(stateFrom(p),true);
+  const p=new URLSearchParams(e.data.query);applyType(p);change(stateFrom(p),true);
 });
 function watch(fn){listeners.add(fn);fn(state);return ()=>listeners.delete(fn);}
 function swatches(node){
@@ -161,7 +143,7 @@ function legacy(host,name){
         const slider=control||doc.querySelector('[role=radio]');
         if(slider){for(const key of ['Home',...Array(names.indexOf(s.finish)).fill('ArrowRight')])slider.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));}
       }
-      for(const a of doc.querySelectorAll('a[href*="workbench.html"]'))a.href=workbench(s,a.hash.includes('mode=device')?'device':'build');
+      for(const a of doc.querySelectorAll('a[href^="/build/"]'))a.href=workbench(s,a.hash.includes('mode=device')?'device':'build');
     });
   };
   host.append(frame);

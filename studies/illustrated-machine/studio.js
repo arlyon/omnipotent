@@ -54,7 +54,7 @@ document.addEventListener('DOMContentLoaded', () => {
     dial.setAttribute('aria-valuenow',i+1);
     dial.setAttribute('aria-valuetext',name);
     buttons.forEach((button,j) => button.setAttribute('aria-pressed',i===j));
-    links.forEach(link => link.href = `/workbench.html#mode=${link.dataset.mode}&colour=${name}&case=1`);
+    links.forEach(link => link.href = `/build/#mode=${link.dataset.mode}&colour=${name}&case=1`);
   }
   function settle(i) {
     paint(finishes[i].slice(1));
