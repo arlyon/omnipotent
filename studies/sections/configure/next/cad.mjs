@@ -71,8 +71,6 @@ export async function project(stage, lab) {
         target.getContext('2d').drawImage(canvas, 0, 0);
         layer.classList.add('rendered');
       }
-      if (name === 'shell') stage.classList.add('has-cad');
-      if (name === 'usb') stage.classList.add('has-base');
       busy = false;
       render();
     }
@@ -107,7 +105,6 @@ export async function project(stage, lab) {
     unwatch();
     environment.dispose();
     renderer.dispose();
-    stage.classList.remove('has-cad', 'has-base');
     for (const layer of stage.querySelectorAll('.rendered')) layer.classList.remove('rendered');
   });
 }

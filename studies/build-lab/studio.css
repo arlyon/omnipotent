@@ -256,7 +256,7 @@
 .charges dd{font-family:var(--receipt);font-weight:500}
 .included{padding-bottom:12px;border-bottom:1px dashed var(--soft)}
 .included dd{color:var(--accent);font-weight:600}
-.drawer-track{position:absolute;inset:auto 0 0;height:min(71%,445px);pointer-events:none;z-index:2}
+.drawer-track{position:absolute;inset:auto 0 0;height:min(84%,560px);pointer-events:none;z-index:2}
 .additions{position:absolute;inset:0;pointer-events:auto;display:grid;grid-template-rows:48px minmax(0,1fr);padding-inline:14px;border:0;border-radius:16px 16px 0 0;background:var(--paper);box-shadow:0 -8px 26px #2318071e;overflow:clip;user-select:none}
 .drawer-head{display:flex;align-items:center;gap:6px;position:relative}
 .drawer-head [data-dialog-title]{flex:1;font:500 .79rem var(--body);letter-spacing:.07em;text-transform:uppercase;pointer-events:none}
@@ -266,13 +266,15 @@
 .drawer-head [data-vaul-handle]::after{content:'';position:absolute;top:9px;left:calc(50% + 40px);transform:translateX(-50%);width:42px;height:4px;border-radius:4px;background:var(--line)}
 .stock {display:grid;grid-template:repeat(3,minmax(0,1fr))/repeat(2,minmax(0,1fr));min-height:0;gap:6px;overflow:clip;padding-bottom:6px}
 .stock .module {
+  container-type: size;
   display: grid;
   align-items: center;
   justify-items: center;
   grid-template-rows: minmax(0, 1fr) auto;
-  padding: 5px;
-  border-radius: 8px;
-  background: var(--panel);
+  min-height: 0;
+  min-width: 0;
+  padding: 4px 2px;
+  background: transparent;
   touch-action: none;
   text-align: center;
   gap: 4px;
@@ -280,23 +282,24 @@
   white-space: normal;
   font-size: 0.8rem;
 }
-.stock .module img {
-  width: 90%;
+/* The sled is 2760 × 3980 drawing units. Use its projected width for
+   the mating boards rather than stretching each to fill a landscape tile. */
+.stock .illustration {
+  --sled-width: calc((100cqh - 1.15em - 4px) * 2760 / 3980);
+  width: min(100%, var(--sled-width));
   height: 100%;
   min-height: 0;
-  object-fit: contain;
-  touch-action: none;
-  filter: var(--draft-filter, none);
+  pointer-events: none;
 }
-.stock .module img.long {
-  scale: 0.84 1.14;
+.stock [data-offer=shell] .illustration { height: 89% }
+.stock [data-offer^=sd] .illustration { width: max(32px, calc(var(--sled-width) * .43)) }
+:root[data-finish="Carbon"] :is(.stock .illustration, svg.flying) {
+  --trim: #72787d;
+  --shell: #424951;
+  --ink: #aeb7b9;
 }
-.stock .module small {
-  display: inline;
-  margin-left: 7px;
-  font: 400 0.7rem var(--receipt);
-  color: var(--soft);
-}
+.stock .module span { font-weight: 500 }
+svg.flying { height: 100px }
 .total {
   margin-top: 10px;
   padding: 11px 0 14px;
@@ -312,9 +315,6 @@
   font-weight: 600;
   font-size: 1.22rem;
   letter-spacing: -0.03em;
-}
-:root[data-finish="Carbon"] {
-  --draft-filter: invert(1);
 }
 .drawing {
   container-type: inline-size;
@@ -859,24 +859,16 @@
     font-size: 0.75rem;
     padding: 0 0 0 10px;
   }
-  .drawer-track{height:min(81%,243px)}
+  .drawer-track{height:min(94%,332px)}
   .additions{padding-inline:10px}
   .stock{gap:4px;padding-bottom:4px}
+  .stock .illustration { --sled-width: calc(100cqh * 2760 / 3980) }
   .stock .module {
     grid-area: auto;
-    grid-template: 1fr / 42% 1fr;
+    grid-template: minmax(0,1fr) / 54% 1fr;
     gap: 3px;
     padding: 3px;
     font-size: 0.74rem;
-  }
-  .stock .module small {
-    display: block;
-    margin: 2px 0 0;
-    font-size: 0.66rem;
-  }
-  .stock .module img {
-    width: 100%;
-    height: 100%;
   }
   .purchase-group {
     padding: 5px 0;

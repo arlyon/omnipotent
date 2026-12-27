@@ -86,6 +86,12 @@ const base = process.env.SITE_URL || "http://127.0.0.1:8000";
       }
       await snap(2);
       assert.ok((await drawer.boundingBox()).y < initialDrawer.y);
+      const tiles = drawer.locator('.stock .module');
+      assert.equal(await tiles.count(), 6);
+      assert.ok(await tiles.evaluateAll(nodes => nodes.every(node =>
+        getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        node.getBoundingClientRect().bottom <= innerHeight + 1 &&
+        node.querySelector('use').getBBox().width > 0)));
       assert.equal(await page.locator(".bom").evaluate((el) => el.scrollTop), 0);
       await click('[aria-label="Lower component drawer"]');
       await snap(1);
@@ -208,6 +214,7 @@ const base = process.env.SITE_URL || "http://127.0.0.1:8000";
       await page.selectOption('[aria-label="New card size"]', "sd512");
       await click('[aria-label="Raise component drawer"]');
       await snap(2);
+      await page.waitForFunction(() => document.querySelector('[data-offer=sd512]').getBoundingClientRect().bottom <= innerHeight + 1);
       await click("[data-offer=sd512]");
       await click('[aria-label="Lower component drawer"]');
       await snap(1);

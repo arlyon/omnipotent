@@ -119,7 +119,9 @@ const base=(process.env.SITE_URL||'http://127.0.0.1:8000')+'/studies/sections/';
     await view.locator('.configure').click();
     await page.waitForURL(/section=configure/);
     await ready(view,1);
-    assert.ok((await view.locator('[data-workbench]').first().getAttribute('href')).includes('colour=Marine'));
+    const studio=new URL(await view.locator('[data-workbench=build]').first().getAttribute('href'),page.url());
+    assert.equal(studio.searchParams.get('finish'),'Marine');
+    assert.equal(studio.searchParams.get('items'),'Games,Books');
     console.log('PASS: five local typefaces, finish, comparison, selection and Configure handoff');
     for(const v of 'abc'){
       await page.goto(`${base}preview.html?mode=page&p=${v.repeat(10)}&colour=Camo`);
@@ -142,7 +144,7 @@ const base=(process.env.SITE_URL||'http://127.0.0.1:8000')+'/studies/sections/';
     await ready(page,10);
     const section=key=>page.locator(`section[data-key=${key}]`);
     assert.deepEqual(await page.locator('body > section').evaluateAll(nodes=>nodes.map(n=>n.dataset.key)),
-      ['hero','content','search','energy','paths','indexes','format','device','hardware','configure']);
+      ['hero','content','search','energy','paths','indexes','format','hardware','device','configure']);
     const estimate=section('energy').locator('.estimate');
     const life=section('configure').locator('.life');
     assert.equal(await estimate.textContent(),'219 days');
@@ -162,7 +164,11 @@ const base=(process.env.SITE_URL||'http://127.0.0.1:8000')+'/studies/sections/';
     await section('configure').locator('.part').first().press('Enter');
     await page.waitForURL(/cells=2/);
     assert.equal(await life.textContent(),await estimate.textContent());
-    assert.match(await section('configure').locator('.bench').getAttribute('href'),/colour=Camo.*stack=head,battery,battery/);
+    const selection=new URL(await section('configure').locator('.bench').getAttribute('href'),page.url()).searchParams;
+    assert.equal(selection.get('finish'),'Camo');
+    assert.equal(selection.get('battery'),'2');
+    assert.equal(selection.get('large'),'1');
+    assert.ok(selection.get('items').split(',').includes('Games'));
     for(const width of [1440,390,320]){
       await page.setViewportSize({width,height:860});
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));

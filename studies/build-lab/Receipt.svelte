@@ -22,9 +22,11 @@
     lastWheel=e.timeStamp;lastDirection=direction;
   }
   function arrow(e,direction){
-    // A touch swipe can suppress the next compatibility click. Use the
-    // pointer event for activation, leaving native keyboard clicks intact.
-    if(e.type==='click' ? e.detail===0 : e.isPrimary&&e.button===0)step(direction);
+    // Vaul ignores programmatic snaps during pointer release. Wait until
+    // that release has settled, including after a touch swipe suppresses click.
+    if(e.type==='click'){
+      if(e.detail===0)step(direction);
+    }else if(e.isPrimary&&e.button===0)requestAnimationFrame(()=>step(direction));
   }
   function key(e){
     const direction={ArrowUp:1,ArrowDown:-1,Home:-2,End:2,Escape:-2}[e.key];
@@ -111,8 +113,8 @@
             <div class="stock" role="group" aria-label="Drag or tap to add components">
               {#each offers as offer,i (offer.id)}
                 <button class="module" data-offer={offer.id} inert={level===0||level===1&&i>=4} aria-label={`Add ${offer.name}${offer.size?' '+offer.size:''}`} {@attach button=>actions.dragPart(button,offer.id)}>
-                  <img class={{long:offer.id==='large'}} src={`/studies/build-lab/${offer.image}.svg`} alt="" draggable="false">
-                  <span>{offer.label}<small>+${offer.unit}</small></span>
+                  <svg class="illustration" aria-hidden="true"><use href={`/studies/build-lab/${offer.image}.svg#part`}/></svg>
+                  <span>{offer.label}</span>
                 </button>
               {/each}
             </div>

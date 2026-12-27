@@ -323,7 +323,7 @@ header {
   width: 95px;
   pointer-events: none;
   z-index: 80;
-  transform: translate(-50%, -50%) rotate(-8deg);
+  transform: translate(-50%, -50%);
   filter: drop-shadow(4px 10px 8px #221e1b50);
   transition: scale 0.15s;
 }
@@ -355,11 +355,7 @@ header {
   width: clamp(54px, 6.2vw, 120px);
   height: 76px;
   object-fit: contain;
-  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
   filter: drop-shadow(0 5px 3px #2419071a);
-}
-.module:hover:not(:disabled) img {
-  transform: translateY(-7px) rotate(-4deg);
 }
 .module small {
   display: block;

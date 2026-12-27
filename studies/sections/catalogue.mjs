@@ -16,7 +16,7 @@ export const sections = {
 };
 // Preserve the position of each section in existing shared recipe URLs.
 export const keys = Object.keys(sections);
-export const order = ['hero','content','search','energy','paths','indexes','format','device','hardware','configure'];
+export const order = ['hero','content','search','energy','paths','indexes','format','hardware','device','configure'];
 export const revisions = {
   hero:['Scale in motion'], energy:['Your schedule'], paths:['Offline','Object journey','Two machines'],
   content:['Digital collection','What fits?','Many things'], search:['Everything','Narrow the field','Related tools'],
@@ -60,7 +60,15 @@ export function stateTo(q,s) {
     if(value==='') q.delete(key); else q.set(key,value);
   }
 }
+export function studioQuery({finish,batteries,usb,storage=128,items=[]}) {
+  const query=new URLSearchParams({finish,battery:String(batteries),usb:String(Number(usb))});
+  if(batteries===2){query.set('shell','0');query.set('large','1');}
+  if(storage!==128){query.set('sd128','0');query.set(`sd${storage}`,'1');}
+  if(items.length)query.set('items',items.join(','));
+  return query;
+}
 export function workbench(state,mode='build') {
+  if(mode==='build')return `/build/?${studioQuery(state)}`;
   const stack=['head',...Array(state.batteries).fill('battery')];
   if(state.usb) stack.push('usb');
   return `/build/${mode==='device'?'device/':''}#mode=${mode}&colour=${state.finish}&case=${Number(state.batteries===1&&!state.usb)}&stack=${stack.join(',')}`;

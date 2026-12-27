@@ -2,21 +2,22 @@ import { paintPreview } from '../../../../js/preview-ink.mjs';
 import { drawing, icon } from '../drawings.mjs';
 import { face as shell } from '../../device/plates.mjs';
 import { exchange, fitted } from './stack.mjs';
+import { studioQuery } from '../../catalogue.mjs';
+import { estimate, initialCart } from '../../../build-lab/order.mjs';
 import { layerOffsets } from '../../hardware/mechanics.mjs';
 
 import { bindModule, powerModules } from '../../../../js/module-tray.mjs';
-const illustration = src => `<img alt="" draggable="false" src="${src}">`;
+const illustration = src => `<svg class="illustration" aria-hidden="true"><use href="${src}#part"/></svg>`;
 
 
 function markup(sizes) {
   return `<header><h2>Build your stack<span>.</span></h2>
-    <p>Take a battery sled on the road or plug in at your desk with the USB-C base. Drag or tap a module to add it to your stack. Pull it back to remove it.</p></header>
+    <p>Take a battery sled on the road or plug in at your desk with the USB-C base. Tap or drag a module to fit it. Pull it back to the tray to remove it.</p></header>
   <div class="builder">
     <div class="tray" role="group" aria-label="Power module tray">
       ${powerModules.map(part => `<button class="part" type="button">${illustration(part.image)}<span>${part.name} <i></i></span><small>${part.detail}</small></button>`).join('')}
     </div>
     <div class="stage">
-      <div class="plate"><span>Your stack</span><span class="schematic">Schematic</span></div>
       <div class="scene">
         <div class="housing" data-cad="shell" aria-hidden="true">${shell}<canvas></canvas></div>
         <div class="stack" role="group" aria-label="Mainboard and fitted power modules">
@@ -42,10 +43,8 @@ function markup(sizes) {
         <div><dt class="estimate"></dt><dd class="life"></dd></div>
       </dl>
       <button class="assumptions" type="button">See energy assumptions ${icon('arrow')}</button>
-      <a class="bench" data-workbench="build">Open in Workbench ${icon('out')}</a>
-      <p class="transfer">Only the finish and modules carry over.</p>
-      <details><summary>Register interest <span>(preview)</span></summary>
-        <p>Registration isn’t open. This preview doesn’t collect any personal information.</p></details>
+      <div class="price"><span>Estimated total <small>USD · includes assembly</small></span><output aria-label="Estimated total in US dollars"></output></div>
+      <a class="bench" data-workbench="build">Configure in Studio ${icon('out')}</a>
     </div>
   </div>`;
 }
@@ -53,7 +52,7 @@ function markup(sizes) {
 const notes = [
   'USB-C supplies power. Add a sled above it.',
   'Add another sled or fit the USB-C adapter below.',
-  'Two sleds need a longer case. Pull either one out to keep the case shown.',
+  'Two sleds use the large shell, included in your estimate.',
 ];
 
 function installAssembly(root, lab) {
@@ -115,7 +114,7 @@ function installAssembly(root, lab) {
       layer.title = label;
       layer.setAttribute('aria-label', label);
     });
-    hint.textContent = usb && count ? 'USB-C fitted underneath. Battery estimate excludes external power.' : notes[count];
+    hint.textContent = usb && count===1 ? 'USB-C fitted underneath. Battery life excludes external power.' : notes[count];
   }
 
   function commit(next) {
@@ -207,7 +206,9 @@ export function mount(root, _v, lab) {
   ink.width = 296;
   ink.height = 128;
   root.querySelector('.screen-size').append(ink);
-  lab.watch(({ finish, storage, items, batteries, usb }) => {
+  lab.watch(state => {
+    const { finish, storage, items, batteries, usb } = state;
+    root.querySelector('.price output').textContent = `$${estimate(initialCart(studioQuery(state)))}`;
     sizes.forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.size) === storage));
     paintPreview(ink, finish, 'storage', storage);
     root.querySelector('.items span').textContent = items.join(', ') || 'Choose content';

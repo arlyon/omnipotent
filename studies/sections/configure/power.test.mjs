@@ -9,7 +9,7 @@ test('the five choices describe the exact Workbench stacks, including the USB-on
     '1 battery cartridge + USB-C base', '2 battery cartridges + USB-C base',
   ]);
   for (const option of stacks) {
-    const url = workbench({ finish: 'Camo', ...option });
+    const url = workbench({ finish: 'Camo', ...option }, 'device');
     const params = new URLSearchParams(url.split('#')[1]);
     const parts = fittedParts(option, 0);
     const labels = ['battery', 'battery', 'usb'];
