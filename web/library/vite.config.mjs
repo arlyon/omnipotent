@@ -22,7 +22,7 @@ function deviceProxy(target) {
     configure(proxy) {
       proxy.on('proxyReq', (request) => {
         // Forward only API metadata. Nanofish has a bounded header table.
-        const forwarded = new Set(['host', 'connection', 'content-type', 'content-length']);
+        const forwarded = new Set(['host', 'connection', 'content-type', 'content-length', 'range']);
         for (const name of request.getHeaderNames()) {
           if (!forwarded.has(name)) request.removeHeader(name);
         }
@@ -77,6 +77,10 @@ function localModel(server) {
     return { hosted, configurable: Boolean(directory), bytes };
   }
   server.middlewares.use(async (req, res, next) => {
+    // Shared WASM memory requires isolation. Credentialless keeps public article
+    // images usable without sending third-party cookies.
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
     const path = req.url?.split('?')[0];
     if (req.method !== 'GET' || !/^\/(?:index\.html|map|settings|sources|collections(?:\/[^/]+\/\d+\/articles\/\d+)?)?$/.test(path)) return next();
     try {
@@ -157,7 +161,7 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     proxy: {
-      '^/(bootstrap|library|status|preview|resources|search|maps|tiles|bundles|indexes|subscriptions|jobs|storage)(/|$)': deviceProxy(target),
+      '^/(bootstrap|library|status|preview|resources|search|mcp|models|maps|tiles|bundles|indexes|subscriptions|jobs|storage)(/|$)': deviceProxy(target),
     },
   },
   build: { target: 'es2022', sourcemap: false, modulePreload: false, manifest: true },

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { libraryState, readUsage, type Bootstrap, type LibraryAction, type readPreview, type readStatus } from './api.ts';
-  import { modelCache, modelPath, modelBytes } from './model-assets.ts';
+  import { modelPath } from './model-assets.ts';
   import { preferences, change } from './preferences.svelte.ts';
   import { clearArticles } from './offline.svelte.ts';
   let articlesCleared = $state(false);
@@ -9,18 +9,19 @@
   import Input from './ui/Input.svelte';
   import Switch from './ui/Switch.svelte';
 
-  let { preview, status, stopLoading, catalog = $bindable(), hosting = $bindable() }: {
+  let { preview, status, stopLoading, searchBackend, catalog = $bindable(), hosting = $bindable() }: {
     catalog: Bootstrap['catalog'] | undefined;
     hosting: Bootstrap['hosting'] | undefined;
     preview: NonNullable<Awaited<ReturnType<typeof readPreview>>>;
     status: Awaited<ReturnType<typeof readStatus>> | undefined;
-    stopLoading: () => void;
+    stopLoading: (reset?: boolean) => void;
+    searchBackend: string;
   } = $props();
   const sections = [
     ['storage','Storage','M3 13h18l-3-9H6l-3 9v6a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-6M6 16.5h1m3 0h1'],
     ['collections','Collections','M4 4h4v16H4zM11 4v16m3-15 4-1 4 15-4 1z'],
     ['sources','Sources','M9 15l6-6M7 11l-2 2a4.3 4.3 0 0 0 6 6l2-2M11 7l2-2a4.3 4.3 0 0 1 6 6l-2 2'],
-    ['model','Search model','M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0'],
+    ['model','Models','M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0'],
     ['power','Power','M3 6h15q2 0 2 2v8q0 2-2 2H3q-2 0-2-2V8q0-2 2-2Zm20 5v2M5 10v4m3-4v4m3-4v4m3-4v4'],
     ['network','Network','M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 4h.01'],
     ['preferences','Preferences','M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0'],
@@ -30,7 +31,6 @@
   const links = $derived(sections.filter(([id]) => id === 'power' ? battery : id === 'network' ? wifi : true));
   let active = $state('storage');
   let saving = $state(false);
-  let cached = $state(false);
   let loading = $state(false);
   let requestId = 0;
   let refreshing = $state('');
@@ -40,6 +40,7 @@
   type Offer = Bootstrap['catalog']['available'][number];
   let url = $state('');
   let error = $state('');
+  let Models = $state<typeof import('./Models.svelte').default>();
   let modelError = $state('');
   let editor = $state('');
   let timer: ReturnType<typeof setTimeout>;
@@ -230,8 +231,8 @@
   });
   onMount(() => {
     if (location.pathname !== '/settings') history.replaceState({}, '', `/settings#${location.pathname.slice(1)}`);
+    void import('./Models.svelte').then(module => Models = module.default).catch(() => modelError = 'Model settings are unavailable. Reload to retry.');
     if (!hosting) void model();
-    if ('caches' in window) void caches.has(modelCache).then(value => cached = value).catch(() => {});
     // A seeded page can paint and accept input before any revalidation.
     if (!catalog) void run();
     else timer = setTimeout(() => void run(), catalog.busy || catalog.error ? 700 : 3000);
@@ -438,16 +439,14 @@
         {:else}<p>No sources yet. Add a signed index to browse downloads.</p>{/each}
       </section>
     {/if}
-    <section id="model" data-shift="model">
-      <h2>Search model</h2>
+    <section id="model">
+      <h2>Models</h2>
+      {#if Models}<Models {snapshot} resetSearch={() => stopLoading(true)} {searchBackend} {size} title={collectionName} />{/if}
       {#if hosting?.configurable}
-        <div class="row"><div>Host model on Omnipotent<small>{hosting.hosted ? 'Browsers can load the model from this device.' : 'Browsers without a cached copy download from Hugging Face.'}</small></div>
-          <Switch label="Host model on Omnipotent" disabled={saving || preferences.offline} checked={hosting.hosted} onCheckedChange={value => void model(value)} />
+        <div class="row"><div>Host search model on Omnipotent<small>{hosting.hosted ? 'Browsers can load the model from this device.' : 'Browsers without a cached copy download from Hugging Face.'}</small></div>
+          <Switch label="Host search model on Omnipotent" disabled={saving || preferences.offline} checked={hosting.hosted} onCheckedChange={value => void model(value)} />
         </div>
       {/if}
-      <div class="row"><div>EmbeddingGemma 2<small>Q4 · {size(modelBytes)} · Runs in this browser</small></div>
-        {#if saving}<small>Updating…</small>{:else if cached}<Button onclick={async () => { try { await caches.delete(modelCache); cached = false; } catch { modelError = 'Could not clear the browser cache.'; } }}>Clear cache</Button>{/if}
-      </div>
       {#if modelError}<p role="alert">{modelError}</p>{/if}
     </section>
     {#if battery}

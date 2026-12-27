@@ -8,10 +8,14 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "build": "npm run kernel && vite build && node pwa.mjs && node budget.mjs",
     "test:embedding": "npm run kernel && node --experimental-strip-types --test inference/parity.test.mjs",
-    "test": "node --experimental-strip-types --test src/search.test.ts service-worker.test.mjs"
+    "test": "node --experimental-strip-types --test src/search.test.ts src/model-loader.test.ts src/agent-loop.test.ts src/research.test.ts src/inference-watch.test.ts service-worker.test.mjs"
   },
   "dependencies": {
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-schema": "1.10.0",
     "@huggingface/tokenizers": "0.3.0",
+    "@wllama/wllama": "4.1.0",
     "fets": "0.8.15",
     "maplibre-gl": "6.23.1",
     "svelte": "5.63.0"

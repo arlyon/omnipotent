@@ -4,7 +4,8 @@
   import { preferences } from './preferences.svelte.ts';
   import { connection } from './offline.svelte.ts';
   const showImages = $derived(preferences.images && !preferences.offline && !connection.unavailable);
-  let { article, navigate }: { article: ArticleView; navigate: (event: MouseEvent) => void } = $props();
+  import Button from './ui/Button.svelte';
+  let { article, navigate, summarize }: { article: ArticleView; navigate: (event: MouseEvent) => void; summarize?: () => void } = $props();
   import Contents from './Contents.svelte';
   import Gallery from './Gallery.svelte';
 </script>
@@ -74,6 +75,7 @@
   <article class="reading" aria-labelledby="article-title">
     <header class="article-head">
       <h1 id="article-title" tabindex="-1">{article.title}</h1>
+      {#if summarize}<Button onclick={summarize} title="Summarize the opening excerpt"><span aria-hidden="true">✦</span> Summarize</Button>{/if}
       {#if article.source}<a href={article.source} rel="noreferrer" class="origin">Original article</a>{/if}
       {#if article.facts.length}<a class="jump" href="#facts">Quick facts</a>{/if}
     </header>
@@ -128,6 +130,7 @@
   li ul, li ol { margin-block: .3em; }
   li:target { background: oklch(94% .048 70); }
   section[aria-labelledby=reference-heading] { font-size: .94rem; }
+  .article-head :global(button) { margin: .75rem 1rem 0 0; color: var(--accent); }
   .article-head { padding-bottom: 1.4rem; border-bottom: 1px solid var(--line); margin-bottom: 1.75rem; }
   h1, h2, h3, h4, h5 { line-height: 1.13; letter-spacing: -.025em; text-wrap: balance; }
   h1 { margin: 0; font-size: 2.65rem; font-weight: 600; letter-spacing: -.045em; view-transition-name: article-title; }

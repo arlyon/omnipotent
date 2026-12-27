@@ -1,6 +1,9 @@
 // The local Q4 export uses the identical tokenizer and query prompt as the bundle.
 export const modelPath = '/model/embeddinggemma2-q4-daa72c51';
-const upstream = 'https://huggingface.co/onnx-community/embeddinggemma-2-ONNX/resolve/daa72c51243991dfcaf9f9137d2c573d8f7790c0';
+export const modelRevision = 'daa72c51243991dfcaf9f9137d2c573d8f7790c0';
+const repository = 'https://huggingface.co/onnx-community/embeddinggemma-2-ONNX';
+export const modelOrigin = `${repository}/tree/${modelRevision}`;
+const upstream = `${repository}/resolve/${modelRevision}`;
 export function modelDownload(name: ModelFile) {
   return `${upstream}${name.startsWith('model_') ? '/onnx' : ''}/${name}`;
 }
@@ -15,7 +18,7 @@ export const modelBytes = 206_200_909;
 export type ModelFile = keyof typeof modelFiles;
 
 export const modelCache = 'omnipotent-embeddinggemma2-q4-daa72c51';
-export type Request = { kind: 'load'; offline: boolean } | { kind: 'embed'; text: string };
+export type Request = { kind: 'load'; offline: boolean; source: string } | { kind: 'embed'; text: string };
 export type Reply =
   | { kind: 'progress'; loaded: number; total: number }
   | { kind: 'ready'; backend: 'WebGPU' | 'WebAssembly' }

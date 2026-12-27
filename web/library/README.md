@@ -20,13 +20,39 @@ Run `library_preview --registry PORT STORE` with a private store for desktop man
 
 `inference/layout.json` is generated from the exact pinned graph. To reproduce it, run `node inference/layout.mjs "$OMNIPOTENT_BROWSER_MODEL/model_q4.onnx"`. The graph and ONNX Runtime are development-only. For `npm run test:embedding`, provide that graph alongside the three pinned model files in `OMNIPOTENT_BROWSER_MODEL`. This compares embeddings and 256-coordinate quantization against the original runtime, including tile boundaries and the query limit.
 
-Opening Search starts the embedding worker automatically. With `OMNIPOTENT_BROWSER_MODEL` set to a local cache directory, the preview can host the pinned model. Settings can disable hosting without deleting the files. When hosting is off, uncached files come directly from Hugging Face unless Offline only is enabled. The browser verifies and caches the files and uses a dedicated worker for inference. Only query vectors go to Omnipotent. Visiting an article does not start inference or fetch model weights.
+Opening Search starts the embedding worker automatically. On a cache miss it checks `GET /models` for a mounted OMNIBIN matching the pinned repository and revision (see the packer README). Each installed file streams in one GET from `/models/{collection}/{generation}/{id}`. An interrupted transfer can resume with `Range: bytes=offset-`. The browser checks revision, path and length, trusting the device’s signed installation and HTTPS transport. Direct third-party downloads are checked against the pinned SHA-256 before caching. Offline only permits these local reads. If no matching collection is available, the preview can also host files from `OMNIPOTENT_BROWSER_MODEL`; Settings can disable this hosting without deleting the files. With neither local source, uncached files come directly from Hugging Face unless Offline only is enabled. The browser caches the files and uses a dedicated worker for inference. Only query vectors go to Omnipotent. Visiting an article does not start inference or fetch model weights.
+
+### Model selection
+
+Settings → Models selects search embeddings and summaries/chat independently for this browser. Automatic uses the default search export and Q4_K_M chat weights. An explicit choice identifies a collection generation; on a cache miss, removing that generation will prompt you to choose another rather than silently changing sources. Identical exports share a browser cache. Download saves the selected files in this browser; Clear cache does not uninstall the collection or stop a running model.
+
+Search uses the pinned EmbeddingGemma 2 Q4 export because the projection kernel and stored vectors are model-specific. Other embedding families require a matching encoder and rebuilt index. Chat accepts single-file GGUF variants from the supported LFM2.5 snapshot; larger variants need more memory. Other installed models remain available for storage.
+
+### Local chat
+
+Search displays regular results immediately. When results include excerpts, **AI Overview** automatically generates a short answer from up to five distinct sources. **Ask a follow-up** starts a chat thread with the original question, answer, numbered sources and evidence. Each source opens in the reader. A new sidebar conversation retrieves evidence for its first question; additional search and reading use MCP. **Summarize** below an article title uses its opening text (up to 3,600 characters), not the full document.
+
+The header’s **Chat** button toggles the sidebar (a full-screen drawer on phones). Resize by dragging the divider or using its arrow keys. Escape collapses the panel without interrupting inference. Navigation preserves the thread; **New thread** clears conversation state but keeps the model loaded. Follow-ups include up to two recent exchanges. Reloading clears the conversation. Overview, summary and chat share one inference slot. Model startup overlaps search. Hardware WebGPU is preferred; unavailable or software adapters fall back to WebAssembly using up to four CPU threads. Serve the app and workers with `Cross-Origin-Embedder-Policy: credentialless` and the HTML with `Cross-Origin-Opener-Policy: same-origin` for shared WASM memory. Without isolation the CPU runtime uses one thread. After 90 seconds without worker progress, Retry starts a new runtime; a stalled GPU falls back to CPU. Allow for a 731 MB first transfer plus working memory. When available, the origin private file system (OPFS) stores the chat model by immutable revision and filename. The browser checks the stored length before contacting the device on reload. Search assets use Cache Storage. Same-size cache corruption is not detected. No cloud provider or inference on the appliance is required.
+
+Package the pinned model with the host packer, then stage and install it like any signed OMNIBIN collection:
+
+```sh
+omnipotent-pack huggingface --id lfm-chat --repo LiquidAI/LFM2.5-1.2B-Instruct-GGUF \
+  --revision 8ed288026e23958ad9dfa92d53ed773a8eee7125 \
+  --include LFM2.5-1.2B-Instruct-Q4_K_M.gguf --output chat.bin
+```
+
+The chat runtime checks the selected GGUF revision, filename and length. Other model collections remain valid storage but aren't automatically runnable. For offline research, install the pinned EmbeddingGemma collection as well as searchable articles. The browser sends quantized search vectors and selected article locators, not the conversation, to the local HTTP API. `POST /mcp` implements stateless JSON-RPC (`2025-06-18`, 2 KiB request limit): `initialize`, `notifications/initialized`, `tools/list` and `tools/call`. Only `search_library` and `read_article` are exposed. The model receives numbered results, not authority to fetch arbitrary URLs or manage the device. Open results yourself to verify generated claims. The Linux preview budgets 16 MiB for title-based link resolution; if a complete title directory cannot fit, it leaves those links unresolved rather than guessing. Search results still link directly by document ID.
+
+To run the real Chromium test, start the production preview as described above with both models and an English Wikipedia collection covering London and the Thames. From the repository root run `LIBRARY_URL=http://127.0.0.1:4173 node tests/chat.browser.cjs` (set `PLAYWRIGHT_PATH` and `CHROMIUM_PATH` when not using the default Playwright installation). The test blocks off-origin requests and reports the selected backend, milliseconds from search submission to first generated token, and native generation tokens per second. The same measurements are available from `performance.getEntriesByName('local-generation')` without recording queries. No weights ship in the app.
+
+### Offline application
 
 On trusted HTTPS or loopback, the production service worker caches the unseeded shell, static assets and inference code. The browser's install command is available on supported platforms. The app prefers current HTML and never caches live Settings data. A replacement worker activates after existing tabs close. Without the library, the home page lists up to 20 recently opened articles saved in this browser, scoped to collection, generation and document. Settings → Preferences → Clear articles removes them separately from the model. External images, search and management require connectivity. Browser storage may be evicted.
 
 Article links are scoped to collection, installed generation, and document ID. Reloading the route reads that specific article without first having to connect, search, or load general collection metadata.
 
-`npm run build` fails above 48 KiB gzip for the initial UI, including feTS, or 56 KiB gzip with the article reader. Fonts, model and inference worker are separate. The on-demand MapLibre renderer, styles and worker have a separate 512 KiB gzip budget.
+`npm run build` fails above 48 KiB gzip for the initial UI, including feTS, or 56 KiB gzip with the article reader. Fonts, model and inference worker are separate. The on-demand MapLibre renderer, styles and worker have a separate 512 KiB gzip budget. Model settings, chat and shared inference code load on demand and are together capped at 64 KiB gzip plus 3 MiB gzip for llama.cpp WASM.
 
 ## Maps
 

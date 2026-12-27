@@ -31,6 +31,7 @@ async function navigate(request) {
     return new Response(config.shell, { headers: {
       'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
       'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+      'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless',
     } });
   }
 }

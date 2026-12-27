@@ -34,7 +34,10 @@ function worker(fetch, lazy = []) {
 test('offline shell handles application routes, never API, model, foreign or mutation requests', async () => {
   const { get } = worker(async () => { throw new TypeError('offline'); });
   for (const path of ['/', '/settings', '/map?at=43,11', '/collections/wiki/7/articles/12']) {
-    assert.equal(await (await get(path)).text(), '<html data-offline>');
+    const response = await get(path);
+    assert.equal(response.headers.get('Cross-Origin-Opener-Policy'), 'same-origin');
+    assert.equal(response.headers.get('Cross-Origin-Embedder-Policy'), 'credentialless');
+    assert.equal(await response.text(), '<html data-offline>');
   }
   for (const path of ['/bootstrap', '/status', '/library', '/maps', '/tiles/wiki/7/0/0/0', '/resources/wiki/7/12', '/model/weights', 'https://foreign.test/settings']) {
     assert.equal(get(path), undefined);

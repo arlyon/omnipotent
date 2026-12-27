@@ -42,7 +42,34 @@
     await tick();
     document.querySelector<HTMLFormElement>('.search-form')?.requestSubmit();
   }
+  import type { Overview } from './research.ts';
+  let Chat = $state.raw<typeof import('./Chat.svelte')>();
+  let sidebar = $state<ReturnType<typeof import('./Chat.svelte').default>>();
+  let open = $state(false);
+  let summary = $state<Overview>();
+  let submitted = $state('');
+  let chatError = $state('');
+  async function loadChat() {
+    chatError = '';
+    try { Chat ??= await import('./Chat.svelte'); }
+    catch (cause) { chatError = message(cause); }
+    await tick();
+  }
+  async function toggleChat() { await loadChat(); if (Chat) open = !open; }
+  async function summarize() { await loadChat(); sidebar?.summarize(); }
   let worker: Worker | undefined;
+  let research: { resolve: (values: number[]) => void; reject: (error: Error) => void } | undefined;
+  async function embed(text: string) {
+    if (searching || research) throw new Error('Search is busy. Try again shortly.');
+    enableBrowserSearch();
+    if (!worker) throw new Error('Local search is unavailable.');
+    const instance = worker;
+    return new Promise<number[]>((resolve, reject) => {
+      research = { resolve, reject };
+      if (model === 'loading') pending = text;
+      else instance.postMessage({ kind: 'embed', text } satisfies Request);
+    });
+  }
   let model = $state<'off' | 'loading' | 'ready'>('off');
   let backend = $state('');
   let progress = $state(0);
@@ -90,8 +117,10 @@
   const secure = isSecureContext && location.protocol !== 'file:';
   const message = (cause: unknown) => cause instanceof Error ? cause.message : 'Could not reach the device.';
 
-  function stopLoading() {
-    if (model !== 'loading') return;
+  function stopLoading(reset = false) {
+    if (!reset && model !== 'loading') return;
+    research?.reject(new Error('Search model changed. Retry the search.'));
+    research = undefined;
     worker?.terminate(); worker = undefined; model = 'off'; pending = ''; searching = false;
   }
   function enableBrowserSearch() {
@@ -104,7 +133,8 @@
     const fail = (reason: string) => {
       searching = false;
       pending = '';
-      searchError = reason;
+      if (research) { research.reject(new Error(reason)); research = undefined; }
+      else searchError = reason;
       if (model !== 'ready') { model = 'off'; instance.terminate(); worker = undefined; }
     };
     instance.onmessage = ({ data }: MessageEvent<Reply>) => {
@@ -114,17 +144,25 @@
         if (pending) instance.postMessage({ kind: 'embed', text: pending } satisfies Request);
         pending = '';
       }
-      else if (data.kind === 'vector') void fetchResults(data.values);
+      else if (data.kind === 'vector') {
+        if (research) { research.resolve(data.values); research = undefined; }
+        else void fetchResults(data.values);
+      }
       else fail(data.message);
     };
     instance.onerror = () => { model = 'off'; fail('The browser could not load the inference runtime.'); };
-    instance.postMessage({ kind: 'load', offline: preferences.offline } satisfies Request);
+    instance.postMessage({ kind: 'load', offline: preferences.offline, source: preferences.embedding } satisfies Request);
   }
   async function fetchResults(embedding: number[]) {
-    try { hits = (await search(embedding)).hits; }
-    catch (cause) { searchError = message(cause); }
+    try {
+      hits = (await search(embedding)).hits;
+      if (!hits.length) warmup?.abort();
+    }
+    catch (cause) { warmup?.abort(); searchError = message(cause); }
     finally { searching = false; }
   }
+  let warmup: AbortController | undefined;
+  let started = $state(0);
   function submitSearch(event: SubmitEvent) {
     event.preventDefault();
     if (destination) {
@@ -132,12 +170,17 @@
       void showRoute();
       return;
     }
-    if (searching || !worker || !query.trim()) return;
+    if (searching || research || !worker || !query.trim()) return;
     if (preferences.history) change({ recent: [query.trim(), ...preferences.recent.filter(s => s !== query.trim())].slice(0, 8) });
     searching = true;
     searchError = '';
     hits = undefined;
-    if (model === 'loading') pending = query.trim();
+    summary = undefined;
+    submitted = query.trim();
+    started = performance.now();
+    const controller = warmup = new AbortController();
+    void loadChat().then(() => Chat?.preload(controller.signal));
+    if (model === 'loading') pending = submitted;
     else worker.postMessage({ kind: 'embed', text: query.trim() } satisfies Request);
   }
   let currentPath = '';
@@ -147,6 +190,7 @@
     articleError = '';
     const path = currentPath = location.pathname;
     const route = parseArticlePath(path);
+    if (path !== '/') warmup?.abort();
     if (!from) page = pageFor(path);
     if (page === 'map' && !route && !connection.unavailable) {
       archives = undefined; mapError = '';
@@ -217,9 +261,12 @@
     {:else}
       <a href="/collections" onclick={navigate} aria-current={page === 'library' ? 'page' : undefined}>Collections</a>
     {/if}
+    {#if secure && !connection.unavailable}<Button id="chat-toggle" aria-expanded={open} aria-controls={Chat ? 'chat-panel' : undefined} onclick={toggleChat}><span aria-hidden="true">✦</span> Chat</Button>{/if}
   </nav>
 </header>
 
+{#if Chat}<Chat.default bind:this={sidebar} bind:open {article} {embed} {navigate} />{/if}
+{#if chatError}<p role="alert">{chatError}</p>{/if}
 {#if connection.unavailable}
   <p class="offline" role="status">Omnipotent is out of reach. You can still read articles saved in this browser.</p>
 {/if}
@@ -237,7 +284,8 @@
   {:else}<section><p role="status">Opening maps…</p></section>{/if}
 {:else if page === 'article'}
   <section class="article-page" aria-label="Article">
-    {#if article && Reader}<Reader {article} {navigate} />
+    {#if article && Reader}
+      <Reader {article} {navigate} summarize={secure && !connection.unavailable ? summarize : undefined} />
     {:else if articleError}<p role="alert">{articleError}</p><Button onclick={() => showRoute()}>Retry</Button>
     {:else}<p role="status">Opening article…</p>{/if}
   </section>
@@ -263,6 +311,7 @@
     {#if !destination && !secure}<p>Browser search needs HTTPS or localhost.</p>{/if}
     {#if !destination && searchError}<p role="alert">{searchError}</p>{/if}
     {#if hits}
+      {#if Chat && hits.length}<Chat.Overview {hits} {started} question={submitted} bind:summary follow={value => sidebar?.follow(value)} {navigate} />{/if}
       <h2 aria-live="polite">{hits.length ? `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}` : 'No matches in this library'}</h2>
       {#if !hits.length}<p>Try a broader topic or a different name.</p>{/if}
       {#if hits.length}
@@ -284,7 +333,7 @@
 {:else if !checked || hostFailed}
   <p role="status">{error || 'Opening library…'}</p>
 {:else if directory && preview}
-  <Settings {preview} {status} {stopLoading} bind:catalog bind:hosting />
+  <Settings {preview} {status} {stopLoading} searchBackend={model === 'ready' ? backend : ''} bind:catalog bind:hosting />
 {:else if preview}
   <section aria-labelledby="library-heading">
     <h1 id="library-heading">Collections</h1>
