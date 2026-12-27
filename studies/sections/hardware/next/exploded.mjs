@@ -57,9 +57,9 @@ function lines(axes,from,to,start=0,end=0){
 
 export function exploded(root,lab,source) {
   const markup=`<div class="exploded">
-    <header><p class="kicker">Open hardware &nbsp; / &nbsp; Prototype</p>
+    <header><p class="kicker">Open hardware</p>
       <h2>Take it apart.</h2>
-      <p class="intro">Two screws open the case. Inside, a replaceable power cartridge carries the computer on a frame you can redesign.</p>
+      <p class="intro">Two screws hold the case together. The computer lifts off the power cartridge, and the frame is yours to redesign. Explore the parts and download the open hardware files.</p>
     </header>
     <div class="plate levitate">
       <svg class="drawing" role="slider" aria-label="Pull the assembly apart" aria-valuemin="0" aria-valuemax="${stops.at(-1)}" aria-describedby="gesture" tabindex="0" viewBox="-1950 -810 3190 2010">

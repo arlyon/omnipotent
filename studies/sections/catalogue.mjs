@@ -16,7 +16,7 @@ export const sections = {
 };
 // Preserve the position of each section in existing shared recipe URLs.
 export const keys = Object.keys(sections);
-export const order = ['hero','paths','energy','content','search','format','indexes','hardware','device','configure'];
+export const order = ['hero','content','search','energy','paths','indexes','format','device','hardware','configure'];
 export const revisions = {
   hero:['Scale in motion'], energy:['Your schedule'], paths:['Offline','Object journey','Two machines'],
   content:['Digital collection','What fits?','Many things'], search:['Everything','Narrow the field','Related tools'],

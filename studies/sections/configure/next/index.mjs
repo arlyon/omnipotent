@@ -10,13 +10,13 @@ const illustration = src => `<img alt="" draggable="false" src="${src}">`;
 
 function markup(sizes) {
   return `<header><h2>Build your stack<span>.</span></h2>
-    <p>Drag or tap to fit a module. Pull it back to the tray to remove it.</p></header>
+    <p>Take a battery sled on the road or plug in at your desk with the USB-C base. Drag or tap a module to add it to your stack. Pull it back to remove it.</p></header>
   <div class="builder">
     <div class="tray" role="group" aria-label="Power module tray">
       ${powerModules.map(part => `<button class="part" type="button">${illustration(part.image)}<span>${part.name} <i></i></span><small>${part.detail}</small></button>`).join('')}
     </div>
     <div class="stage">
-      <div class="plate"><span>Prototype</span><span class="schematic">Schematic</span></div>
+      <div class="plate"><span>Your stack</span><span class="schematic">Schematic</span></div>
       <div class="scene">
         <div class="housing" data-cad="shell" aria-hidden="true">${shell}<canvas></canvas></div>
         <div class="stack" role="group" aria-label="Mainboard and fitted power modules">

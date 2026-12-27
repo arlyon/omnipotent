@@ -12,8 +12,8 @@ export async function mount(root, _v, lab) {
   const markup = document.createRange();
   spread.querySelector('header').replaceChildren(markup.createContextualFragment(`
     <h2>Inside <br>OMNIBIN<span>.</span></h2>
-    <p class="lede">OMNIBIN keeps files, provenance and any search index together in one open format. The publisher does the indexing before transfer, so your device doesn’t have to.</p>
-    <p class="lede">Read the directory once, then jump to the bytes you need without scanning the collection.</p>`));
+    <p class="lede">The trick to searching a big collection on a tiny computer is to do the expensive work up front. The publisher builds the search index before you download the collection.</p>
+    <p class="lede">OMNIBIN is our open format for keeping files, their sources and the index together. The device can jump straight to the bytes it needs.</p>`));
   diagram.querySelector('figcaption').remove();
   parts.prepend(markup.createContextualFragment('<p class="instruction">Select a layer to inspect its bytes</p>'));
 

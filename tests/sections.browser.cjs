@@ -142,7 +142,7 @@ const base=(process.env.SITE_URL||'http://127.0.0.1:8000')+'/studies/sections/';
     await ready(page,10);
     const section=key=>page.locator(`section[data-key=${key}]`);
     assert.deepEqual(await page.locator('body > section').evaluateAll(nodes=>nodes.map(n=>n.dataset.key)),
-      ['hero','paths','energy','content','search','format','indexes','hardware','device','configure']);
+      ['hero','content','search','energy','paths','indexes','format','device','hardware','configure']);
     const estimate=section('energy').locator('.estimate');
     const life=section('configure').locator('.life');
     assert.equal(await estimate.textContent(),'219 days');

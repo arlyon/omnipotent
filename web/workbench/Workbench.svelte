@@ -262,7 +262,7 @@
 </header>
 <main>
   <section class="stage" aria-label="3D assembly">
-    <div class="stamp"><span class="kicker">Omnipotent / Prototype</span>
+    <div class="stamp"><span class="kicker">Omnipotent / Workbench</span>
       <h1 id="title">{selected?label(selected):mode==='build'?colour:mode==='scenarios'?'E-paper':'Omnipotent'}</h1>
       <span id="power-state" role="status" data-state={power}>{({online:'Online',offline:'Offline · No power',starting:'Starting…',error:'Device unavailable'})[power]}</span>
     </div>
@@ -288,7 +288,7 @@
       <div class="row" id="lights">{#each Object.entries({studio:'Studio',day:'Daylight',night:'Dark'}) as [key,name]}<button data-light={key} aria-pressed={light===key} onclick={()=>lighting(key)}>{name}</button>{/each}</div>
     </div>
     <div id="build" hidden={failed}><BuildPanel /></div>
-    {#if stack.includes('usb')}<p class="notice">The USB-C prototype supplies power only. It does not charge batteries. Do not connect it to cells.</p>{/if}
+    {#if stack.includes('usb')}<p class="notice">The USB-C base supplies power only. It does not charge batteries. Do not connect it to cells.</p>{/if}
     <div class="row explore" hidden={failed}>
       <button id="inspect-hardware" onclick={()=>explore(inspection)}>Inspect hardware ↗</button>
       <button id="edit-display" hidden={!displayAvailable} onclick={()=>explore(scenarioPanel)}>Try screen layouts ↗</button>

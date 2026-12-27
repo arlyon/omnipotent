@@ -1,4 +1,5 @@
 import {samples, search, refinements, related} from './samples.mjs';
+import {mountRace, raceMarkup} from './race.mjs';
 import {lights} from '../../content/samples.mjs';
 import {illustration, updateDrawing, clock} from './illustrations.mjs';
 
@@ -17,12 +18,12 @@ const stepper = label => `<div class="stepper"><button aria-label="Previous ${la
 const headings = {
   d:'One search.<br>Everything<br>you brought.',
   e:'From millions<br>to <em>one.</em>',
-  f:'You don’t need to know where you put it.'
+  f:'Search everything. <span>All at once.</span>'
 };
 const intros = {
   d:`Try a word across ${samples.length} sample articles, tools and guides. No internet needed.`,
   e:`Start with a word. Add another to narrow these ${samples.length} offline samples.`,
-  f:`Search ${samples.length} local examples. Try a topic and follow it into an article, a working tool, a lesson or a game.`
+  f:'One search looks across your whole library. Try “solar” to find an article about solar cells, a working power calculator and a guide to navigating by the sun.'
 };
 
 // The only markup sources are local sample objects and illustrations, never search input.
@@ -184,13 +185,25 @@ async function constellation(node, open) {
   };
 }
 
+const performanceSection = `<section class="performance" aria-labelledby="performance-title">
+  <div class="race-intro">
+    <h2 id="performance-title">Ruthlessly <span>efficient.</span></h2>
+    <div>
+      <p>A large USB power bank stores about a quarter of a million joules. One Omnipotent cartridge holds about half that. How long can each keep a library running?</p>
+      <p>We built our search engine for a microcontroller. An index lets it skip most of the reading, finish the search and get back to sleep. An always-on Raspberry Pi keeps spending energy even when nobody’s looking anything up.</p>
+    </div>
+  </div>
+  ${raceMarkup}
+  <p class="sleep">We don’t make it fast just because waiting is annoying. <strong>We make it fast so it can go back to sleep.</strong></p>
+</section>`;
+
 export async function mount(root,v,lab) {
   const find = selector => root.querySelector(selector);
   const isList = v === 'd', isFan = v === 'e', isSpatial = v === 'f';
   render(root, `<div class="lookup layout-${v}">
     <header><h2>${headings[v]}</h2><p>${intros[v]}</p></header>
     <div class="query" role="search">
-      <div class="field">${icon('lens')}<input type="search" aria-label="Search local samples" autocomplete="off" spellcheck="false" maxlength="90" placeholder="Search samples" value="${isFan ? 'water' : isSpatial ? 'solar system' : 'solar'}">
+      <div class="field">${icon('lens')}<input type="search" aria-label="Search local samples" autocomplete="off" spellcheck="false" maxlength="90" placeholder="Search samples" value="${isFan ? 'water' : 'solar'}">
       <button aria-label="Clear search">${icon('close')}</button></div>
       <div class="suggestions"><span role="status"></span><div>Try ${(isSpatial?['electricity','solar','radio','games']:['solar','water','radio','maps']).map(term => `<button>${term}</button>`).join('')}</div></div>
       ${isFan ? '<div class="refine"></div>' : ''}
@@ -199,7 +212,8 @@ export async function mount(root,v,lab) {
     <article id="sample"></article>
     <div class="empty" hidden><h3>No matching samples.</h3><p>Try a shorter word or browse the full set.</p><button>Show all ${samples.length} samples ${icon('forward')}</button></div>
     <span class="sr-only" aria-live="polite"></span>
-  </div>`);
+  </div>${isSpatial ? performanceSection : ''}`);
+  if (isSpatial) mountRace(root,lab);
   const input = find('input'), clear = find('.field button'), choices = find('.choices');
   const pager = find('.browse .stepper'), [back,next] = pager.querySelectorAll('button');
   const show = preview(find('article'));
@@ -257,7 +271,7 @@ export async function mount(root,v,lab) {
     const query = input.value.trim();
     hits = search(query);
     clear.hidden = !input.value;
-    find('[role=status]').textContent = !query ? `All ${hits.length} samples` : `${hits.length} ${hits.length===1?'match':'matches'}`;
+    find('[role=status]').textContent = !query ? `All ${hits.length} samples` : `${hits.length} ${hits.length===1?'match':'matches'}${isSpatial ? ` in ${samples.length} samples` : ''}`;
     for (const b of root.querySelectorAll('.suggestions button')) b.hidden = b.textContent === query.toLowerCase();
     if (isFan) refine();
     find('.empty').hidden = !!hits.length;

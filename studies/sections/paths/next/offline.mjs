@@ -15,7 +15,7 @@ export function offline(root,lab){
   const network=createNetwork(Object.keys(lab.finishes),lab.state.finish);
   render(root,`<header>
     <h2>What if the internet <span>went away?</span></h2>
-    <p>Unplug the internet. Then jump to a nearby machine to see what’s on it. In this example, neighbours can share files directly.</p>
+    <p>Once someone has a copy, their neighbours can get it directly from them. Try unplugging the internet in this demo, then visit a nearby machine to see what you can still open and share.</p>
   </header>
   <div class="network" role="group" aria-label="Nearby devices">
     <svg class="wires" aria-hidden="true"></svg><div class="traffic" aria-hidden="true"></div><div class="signal" aria-hidden="true"></div>

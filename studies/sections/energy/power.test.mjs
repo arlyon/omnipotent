@@ -1,6 +1,21 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {calendarAt, targetDays, cartridgeWh, dailyPower} from './power.mjs';
+import {calendarAt, targetDays, cartridgeWh, dailyPower, endurance, estimate} from './power.mjs';
+import {scheduleDefaults} from '../catalogue.mjs';
+
+test('endurance compares usable joules and follows the battery schedule', () => {
+  const {total,days} = estimate({...scheduleDefaults,batteries:1});
+  const {pi,device} = endurance(1,total);
+  assert.equal(pi.stored,266400);
+  assert.equal(pi.usable,213120);
+  assert.equal(Math.round(pi.seconds/60),1161);
+  assert.equal(device.stored,136080);
+  assert.equal(device.usable,108864);
+  assert.equal(Math.floor(device.seconds/86400),days);
+  assert.equal(endurance(2,total).device.seconds,2*device.seconds);
+  assert.equal(endurance(1,total*2).device.seconds,device.seconds/2);
+  assert.equal(endurance(0,total).device,null);
+});
 
 function near(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≠ ${expected}`);

@@ -18,7 +18,7 @@ export const parts = {
   ],
   cover: ["Side panel", "The side panel holds the cells inside the removable sled."],
   contacts: ["Sled contacts", "These spring contacts link the sled to the computer above it."],
-  power: ["USB-C base", "Powers the computer over USB-C. This prototype does not charge cells."],
+  power: ["USB-C base", "Powers the computer over USB-C. The base does not charge cells."],
   extra: [
     "Second sled",
     "Three additional cells in a second removable sled. The standard case fits one sled.",

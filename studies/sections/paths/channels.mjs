@@ -1,6 +1,6 @@
 const channels = [
   {
-    name: 'Wi-Fi', use: 'Local browsing', stage: 'HTTP prototype',
+    name: 'Wi-Fi', use: 'Local browsing', stage: 'HTTP demo',
     description: 'Read a manual in a browser or save a file to a reader. The plan is to serve both over local Wi-Fi, even without internet access.',
     icon: '<path d="M3 14Q20 -1 37 14M8 20Q20 9 32 20M13 26Q20 19 27 26"/><circle cx="20" cy="32" r="1.5"/>'
   },

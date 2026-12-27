@@ -21,7 +21,7 @@
   <main id="main">
     <div class="field-story" id="story">
       <aside class="product-stage" aria-label="Omnipotent concept assembly">
-        <div class="stage-top"><span class="small-text">Design prototype</span><span class="stage-index">Scroll to explore</span></div>
+        <div class="stage-top"><span class="small-text">Hardware design</span><span class="stage-index">Scroll to explore</span></div>
         <div class="product-viewport" id="product-viewport">
           <div class="red-field" aria-hidden="true"></div>
           <picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/images/model-ready.webp"><img class="model-fallback" id="model-fallback" src="assets/images/model-poster.webp" width="1000" height="1200" alt="Red and porcelain Omnipotent concept with a black LoRa antenna and a removable three-cell power base." fetchpriority="high"></picture>
@@ -182,22 +182,22 @@
         </div>
       </section>
       <section class="protocol-block" id="sources" aria-labelledby="sources-title">
-        <header class="protocol-heading"><p class="eyebrow">02 / Sources</p><h3 id="sources-title">Know where<br>it came from.</h3><p>Wikipedia preparation is in the host prototype. Maps, research, books, and personal archives make up the wider source plan.</p></header>
+        <header class="protocol-heading"><p class="eyebrow">02 / Sources</p><h3 id="sources-title">Know where<br>it came from.</h3><p>The host software can prepare Wikipedia articles. Maps, research, books, and personal archives make up the wider source plan.</p></header>
         <dl class="compatibility-list source-list">
-          <div><dt><a href="https://www.wikipedia.org/" target="_blank" rel="noopener noreferrer">Wikipedia <span aria-hidden="true">↗</span></a><span class="support-state">Host prototype</span></dt><dd>Wikimedia reference articles, with source identity, revisions, citations, and attribution.</dd></div>
+          <div><dt><a href="https://www.wikipedia.org/" target="_blank" rel="noopener noreferrer">Wikipedia <span aria-hidden="true">↗</span></a><span class="support-state">Host software</span></dt><dd>Wikimedia reference articles, with source identity, revisions, citations, and attribution.</dd></div>
           <div><dt><a href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">OpenStreetMap <span aria-hidden="true">↗</span></a><span class="support-state">Planned</span></dt><dd>Selected regions, geographic data, and map attribution.</dd></div>
           <div><dt><a href="https://pmc.ncbi.nlm.nih.gov/" target="_blank" rel="noopener noreferrer">PubMed Central <span aria-hidden="true">↗</span></a><span class="support-state">Planned</span></dt><dd>Open-access medical papers, retaining the licence, authors, citations, and publication dates.</dd></div>
           <div><dt><a href="https://arxiv.org/" target="_blank" rel="noopener noreferrer">arXiv <span aria-hidden="true">↗</span></a><span class="support-state">Planned</span></dt><dd>Scientific and technical papers, including their versions and source records.</dd></div>
           <div><dt><a href="https://www.gutenberg.org/" target="_blank" rel="noopener noreferrer">Project Gutenberg <span aria-hidden="true">↗</span></a><span class="support-state">Planned</span></dt><dd>Books and reference works selected with their territorial copyright terms.</dd></div>
           <div><dt><a href="https://standardebooks.org/" target="_blank" rel="noopener noreferrer">Standard Ebooks <span aria-hidden="true">↗</span></a><span class="support-state">Planned</span></dt><dd>Carefully edited ebooks with their publication metadata and credits.</dd></div>
-          <div><dt>Your own files<span class="support-state">Native-file prototype</span></dt><dd>Manuals, datasheets, repair notes, field guides, and personal archives. Original bytes remain intact.</dd></div>
+          <div><dt>Your own files<span class="support-state">Native files</span></dt><dd>Manuals, datasheets, repair notes, field guides, and personal archives. Original bytes remain intact.</dd></div>
         </dl>
       </section>
       <section class="protocol-block" id="transmissions" aria-labelledby="transmissions-title">
         <header class="protocol-heading"><p class="eyebrow">03 / Transmissions</p><h3 id="transmissions-title">A connection<br>for the job.</h3><p>Browser access, reader catalogues, folder access, discovery, and radio control each have a different role.</p></header>
         <div class="protocol-content">
           <dl class="compatibility-list transmission-list">
-            <div><dt>Browse &amp; download<span class="support-state">Host prototype</span></dt><dd>HTTP/1.1 over TCP/IP. Native file responses, GET, HEAD, and conditional requests.</dd></div>
+            <div><dt>Browse &amp; download<span class="support-state">Host software</span></dt><dd>HTTP/1.1 over TCP/IP. Native file responses, GET, HEAD, and conditional requests.</dd></div>
             <div><dt>Reader catalogues<span class="support-state">Linux sample</span></dt><dd>OPDS 2.0 JSON acquisition feeds over HTTP.</dd></div>
             <div><dt>Folder access<span class="support-state">Planned</span></dt><dd>Read-only WebDAV for compatible file managers and reading apps.</dd></div>
             <div><dt>Resume &amp; seek<span class="support-state">Planned</span></dt><dd>HTTP byte-range requests for interrupted downloads and media seeking.</dd></div>
@@ -212,8 +212,8 @@
             <summary>Protocol details</summary>
             <div class="transport-notes">
               <h3>Wi-Fi is the link. HTTP serves the files.</h3><p>The device can provide a local hotspot or join an existing network. The S31’s TWT requester support depends on a compatible access point and the chosen network role.</p>
-              <h3>Reader access</h3><p>OPDS is a catalogue and acquisition protocol. Version 2.0 uses JSON over HTTP. The Linux prototype serves a hardcoded OPDS 2.0 feed and EPUB for connection testing. Full collection catalogues and read-only WebDAV folder access are planned. Reader support varies by app and model.</p>
-              <h3>Downloads and media</h3><p>The host prototype serves native bytes over HTTP. Byte-range support is planned for resuming copies and seeking within media. Playback depends on the receiving app and its codecs.</p>
+              <h3>Reader access</h3><p>OPDS is a catalogue and acquisition protocol. Version 2.0 uses JSON over HTTP. The Linux demo serves a hardcoded OPDS 2.0 feed and EPUB for connection testing. Full collection catalogues and read-only WebDAV folder access are planned. Reader support varies by app and model.</p>
+              <h3>Downloads and media</h3><p>The host software serves native bytes over HTTP. Byte-range support is planned for resuming copies and seeking within media. Playback depends on the receiving app and its codecs.</p>
               <h3>Discovery and refresh</h3><p>mDNS and DNS-SD help clients discover the library on a local network. DHCP and DNS serve a different purpose on its own hotspot. Collection preparation downloads over HTTP/HTTPS; automatic device refresh and source-feed harvesting are planned.</p>
               <h3>Control and small payloads</h3><p>BLE GATT is intended for setup and status while the MCU is awake. The reed sensor provides the power-off wake path. LoRa is a low-bandwidth packet link; its application protocol remains a separate design choice.</p>
               <h3>Offline loading</h3><p>A microSD card carries the prepared collection and original files. It is a physical transfer path, separate from network protocols.</p>

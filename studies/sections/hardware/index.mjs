@@ -9,7 +9,7 @@ const parts = [
 
 function manual(root) {
   const markup = `<div class="manual">
-    <header><p class="spec">Repair manual &nbsp; / &nbsp; Prototype</p><h2>Inside the sled.</h2></header>
+    <header><p class="spec">Repair manual</p><h2>Inside the sled.</h2></header>
     <figure>
       <div class="plate" tabindex="0" role="group" aria-label="Exploded drawing of the mainboard, three-cell frame and side panel" aria-describedby="inspect">
         <div class="print"></div>
@@ -109,7 +109,7 @@ function lazyViewer(root,lab,{stack=false,pull}={}) {
 function assembly(root,lab) {
   const markup=`<div class="exploded">
     <div class="stage">
-      <header><p class="spec">Hardware prototype</p><h2>Made to <br>come apart.</h2>${bench}</header>
+      <header><p class="spec">Open hardware</p><h2>Made to <br>come apart.</h2>${bench}</header>
       ${view}
       <div class="caption" aria-live="polite" aria-atomic="true"><h3></h3><p></p></div>
     </div>
@@ -127,7 +127,7 @@ function assembly(root,lab) {
     rail.value=value;
     const index=Math.round(value);
     const [label,title,detail]=steps[index];
-    render(value,`assembly-${index}`,`Prototype · ${title}`);
+    render(value,`assembly-${index}`,title);
     if(selected===index)return;
     selected=index;
     root.querySelector('h3').textContent=title;
@@ -166,7 +166,7 @@ const modules = [
 
 function modular(root,lab) {
   const markup=`<div class="power"><div class="module-layout">
-    <header><p class="spec">Modular power &nbsp; / &nbsp; Prototype</p>
+    <header><p class="spec">Modular power</p>
       <h2>One board. <br>Three bases.</h2>
       <p>Keep the mainboard. Change what sits beneath it, from a USB-C supply to a pair of battery cartridges.</p>
       ${bench}
@@ -190,9 +190,9 @@ function modular(root,lab) {
     buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(modules[i][0]===batteries)));
     join.querySelector('span').textContent=fitted?'Separate modules':'Fit modules';
     join.classList.toggle('fitted',fitted);
-    const note=combined?'Your planned USB-C dock is not shown. The A0 prototype must not connect to cells.':
-      batteries===0?'The A0 prototype powers the board directly. Do not connect it to cells.':
-      batteries===1?'The single cartridge fits the prototype shell. Side panel hidden to show the cells.':
+    const note=combined?'Your planned USB-C dock is not shown. Do not connect the A0 board to cells.':
+      batteries===0?'The A0 base powers the board directly. Do not connect it to cells.':
+      batteries===1?'The single cartridge fits the shell. Side panel hidden to show the cells.':
       'A two-cartridge fit study, shown without side panels. It needs a longer enclosure.';
     const output=root.querySelector('.choices p');
     if(output.textContent!==note)output.textContent=note;

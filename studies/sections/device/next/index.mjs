@@ -3,8 +3,8 @@ import {connect, nextFit} from '../runtime.mjs';
 import {attach, loadGuides} from './guides.mjs';
 
 const markup = `<div class="intro">
-  <h2>Try the <span>firmware.</span></h2>
-  <p>This is the device’s web interface, running against the prototype firmware in your browser. Anything you install stays on a temporary drive until you reload this page.</p>
+  <h2>Try the real <span>firmware.</span></h2>
+  <p>We compiled the device’s Rust firmware to WebAssembly so you can have a poke around in your browser. Install a collection, search it or try an app. Reload the page to clear the temporary drive.</p>
 </div>
 <div class="controls">
   ${enclosureDefs}

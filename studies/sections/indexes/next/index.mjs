@@ -28,7 +28,7 @@ export function mount(root, v, lab) {
   root.replaceChildren(template`<div class="layout">
     <div class="intro">
       <h2>No single store.<br>No single <span>gatekeeper.</span></h2>
-      <p>An index is a signed list of collections. Anyone can make one or publish a collection of their own. You choose which indexes to follow.</p>
+      <p>A school could publish its curriculum. A repair group could share a catalog of manuals. Anyone can publish an index, a signed list of collections. You choose which ones to follow.</p>
     </div>
     ${constellation()}
     <div class="detail" role="status" aria-atomic="true"></div>

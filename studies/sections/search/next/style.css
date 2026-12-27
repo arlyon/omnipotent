@@ -27,6 +27,56 @@ article .puzzle button:is(:hover,:focus-visible){box-shadow:inset 0 0 0 3px #eb4
   overflow-wrap:anywhere;
 }
 .lookup > * {min-width:0}
+.performance {
+  max-width:1540px; margin:auto; padding:clamp(48px,7cqw,120px) var(--gutter);
+  --strong:var(--line);
+}
+.race-intro {display:grid; grid-template-columns:1fr 1fr; gap:6cqw; align-items:center}
+.race-intro p:first-child {margin:0}
+.performance h2 {font-size:calc(clamp(2.2rem,4.5cqw,4.8rem)*var(--scale));text-wrap:balance}
+.performance p {font-size:clamp(1rem,1.35cqw,1.25rem);max-width:47ch;margin-top:1.15em}
+.performance .sleep {
+  margin:clamp(3rem,7cqw,7rem) auto 0; max-width:42ch; text-align:center; text-wrap:balance;
+  font-size:clamp(1.25rem,2.25cqw,2.25rem); line-height:1.3; letter-spacing:-.025em;
+}
+.sleep strong {display:block;color:var(--accent);font-weight:inherit}
+.race-track {max-width:1060px; margin:auto}
+.race-track {margin-top:clamp(3rem,6cqw,6rem)}
+.race {font-variant-numeric:tabular-nums; padding-block:1rem}
+@media (prefers-reduced-motion:no-preference) and (min-height:690px) {
+  .race-track::after {content:''; display:block; height:90svh}
+  .race {position:sticky; top:calc(var(--nav-height,60px) + 1rem)}
+}
+.race-title,.timeline {display:flex; gap:1rem; align-items:center; justify-content:space-between}
+.race-title {border-bottom:1px solid var(--line); padding-bottom:.85rem; font-size:clamp(1rem,1.6cqw,1.35rem)}
+.race-title span {text-align:right}
+.race-title b {font-weight:500; color:var(--accent); white-space:nowrap}
+.lanes {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6cqw; text-align:center; margin-block:1.4rem .7rem}
+.machine-art {height:clamp(100px,min(21cqw,24svh),230px);margin-bottom:1rem}
+.machine-art svg:not([width]) {width:100%;height:100%}
+.machine-art .cad-device {--stroke:1.4px}
+.empty-pack .machine-art {opacity:.32; filter:grayscale(1)}
+.lane h3 {font-size:clamp(1.05rem,2.2cqw,2rem);letter-spacing:-.035em}
+.supply,.stored,.left,.assumption {color:var(--muted); font-size:clamp(.875rem,1.25cqw,1.0625rem)}
+.supply {margin-top:.35rem}
+.charge {background:var(--line); height:clamp(10px,1.2cqw,16px); border-radius:3px; overflow:hidden; margin:.85rem auto .4rem}
+.charge div {background:var(--accent); height:100%; transform-origin:left}
+.runtime {font-size:clamp(1.05rem,2.3cqw,2rem);letter-spacing:-.035em; margin-top:.65rem}
+.timeline button {min-width:4rem; text-decoration:underline; text-underline-offset:.2em}
+.timeline button[hidden] {display:none}
+.assumption {max-width:68ch;margin:.5rem auto;text-align:center;text-wrap:balance}
+.performance .method {max-width:68ch; margin:0 auto; font-size:1rem; color:var(--muted); text-align:center}
+.method a {color:var(--accent)}
+@container (max-width: 780px) {
+  .performance {max-width:580px}
+  .race-intro {grid-template-columns:1fr;gap:1.4rem}
+  .lanes {gap:3cqw}
+}
+@container (max-width: 440px) {
+  .lane h3,.runtime {min-height:2.5em; display:grid; align-content:center; text-wrap:balance}
+  .supply {min-height:2em}
+  .race-title span {min-width:8em}
+}
 header {grid-area:heading}
 h2 {font-size:calc(clamp(2.3rem,4.8cqw,4.8rem) * var(--scale))}
 h2 em {font-style:normal;color:var(--accent)}

@@ -56,7 +56,7 @@ const options=[
 
 export function mating(root,lab,source) {
   const markup=`<div class="mating">
-    <header><p class="kicker">Open hardware &nbsp; / &nbsp; Prototype</p>
+    <header><p class="kicker">Open hardware</p>
       <h2>Keep the board.<br>Swap the power.</h2>
       <p class="intro">Keyed rails guide the cartridge into the case. Two pairs of spring pins line up with contact points planned under the mainboard.</p>
     </header>

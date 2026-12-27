@@ -1,6 +1,7 @@
 import { paintPreview } from '../../../../js/preview-ink.mjs';
 import { enclosureDefs, enclosure } from '../../hardware/next/enclosure.mjs';
 import { cover } from '../../paths/next/editions.mjs';
+import { globe } from './globe.mjs';
 import { publications } from '../../search/next/samples.mjs';
 
 const arrow = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2 9H16M10 3l6 6-6 6"/></svg>';
@@ -89,6 +90,11 @@ export function mount(root, _v, lab) {
   </div>`;
   root.replaceChildren(document.createRange().createContextualFragment(markup));
   flow(root.querySelector('.stream'),lab.reduced);
+  const knowledge = document.querySelector('.static-intro .knowledge')?.cloneNode(true);
+  if (knowledge) {
+    root.append(knowledge);
+    globe(knowledge, lab);
+  }
   const machine=root.querySelector('.machine');
   const ink=machine.querySelector('.cad-device canvas');
   lab.watch(({finish})=>paintPreview(ink,finish,'daylight'));

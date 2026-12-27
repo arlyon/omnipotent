@@ -35,7 +35,7 @@ async function spread(root) {
   const {materials, object} = await import('../objects.mjs');
   render(root, `<div class="spread">
     <header><h2>What would you put on <span>yours?</span></h2>
-      <p>Choose what you’d like to use offline.</p></header>
+      <p>A workshop full of service manuals? A lifetime of books? A few good games? Choose what you’d take offline.</p></header>
     ${materials}
     ${Object.keys(ideas).map(item => pick(item, object(item))).join('')}
     ${action}

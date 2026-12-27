@@ -83,7 +83,7 @@ const drawing=`<svg class="plans" viewBox="-477 -260 970 1340" role="img" aria-l
 
 export function draft(root,source) {
   const markup=`<div class="draft">
-    <header><p class="kicker">Open hardware &nbsp; / &nbsp; Prototype</p>
+    <header><p class="kicker">Open hardware</p>
       <h2>Design a module.</h2>
       <p class="intro">Start with the open cell frame. Give it a profile that fits the case and contacts that line up with the computer.</p>
     </header>

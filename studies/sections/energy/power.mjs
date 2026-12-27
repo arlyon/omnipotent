@@ -1,5 +1,21 @@
 export const targetDays = 182.5;
-export const cartridgeWh = 3 * 3.5 * 3.6 * .8;
+const usableFraction = .8;
+const nominalWh = 3 * 3.5 * 3.6;
+export const cartridgeWh = nominalWh * usableFraction;
+
+// The Pi reference is continuous idle. Average the scheduled load over a day,
+// rather than pretending to know the time of each individual search.
+export function endurance(batteries, dailyMWh) {
+  function supply(wh, watts) {
+    const stored = Math.round(wh * 3600);
+    const usable = stored * usableFraction;
+    return {stored, usable, watts, seconds:usable / watts};
+  }
+  return {
+    pi: supply(20 * 3.7, 5.1 * .6),
+    device: batteries ? supply(batteries * nominalWh, dailyMWh / 24000) : null
+  };
+}
 export const months = [['April', 30], ['May', 31], ['June', 30], ['July', 31], ['August', 31], ['September', 30]];
 
 export function calendarAt(hours) {

@@ -32,7 +32,7 @@ export function colourEngine(initial){
     }
     if(Math.abs(values[0][0]-values[5][0])<.41)colors[5]=values[0][0]>.57?'#141312':'#fffdf9';
     tokens.forEach((key,i)=>document.documentElement.style.setProperty('--'+key,colors[i]));
-    for(const model of models)model.palette(colors[0],colors[1]);
+    for(const model of models)model.palette(...colors);
   }
   function finish(name){
     cancelAnimationFrame(frame);
@@ -48,7 +48,7 @@ export function colourEngine(initial){
     frame=requestAnimationFrame(tick);
   }
   finish(initial);
-  return {finish,remove(model){models.delete(model);},add(model){models.add(model);model.palette(rgb(current[0]),rgb(current[1]));},scrub(index){
+  return {finish,remove(model){models.delete(model);},add(model){models.add(model);model.palette(...current.map(rgb));},scrub(index){
     cancelAnimationFrame(frame);const x=Math.min(names.length-1,Math.max(0,index)),i=Math.floor(x);
     paint(mix(palettes[i],palettes[Math.ceil(x)],x-i));
   }};

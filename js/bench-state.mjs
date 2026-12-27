@@ -22,7 +22,7 @@ export const components = {
 };
 export const boards = {
   host: ['Mainboard A2','Original KiCad outline before the rail study reliefs. The inverted S31 still intersects the host.'],
-  power: ['USB-C base A0','The charging dock is designed to power the host and charge sleds. This A0 board is a direct-power prototype only. Do not connect A0 to cells.'],
+  power: ['USB-C base A0','The charging dock is designed to power the host and charge sleds. The A0 board supplies direct power only. Do not connect A0 to cells.'],
   radio: ['LoRa carrier A2','23.5 × 23.65 mm. The Core126X is rotated 90°; the inverter and bypass capacitors are underneath. Unrouted. S31 placement and spring selection remain provisional.'],
   driver: ['Display carrier A1','Unrouted. The current mounting pose overhangs the host by 9 mm.'],
   processor: ['S31 Zero','Simplified module envelope, not a verified vendor model. USB and underside clearance are unresolved.'],

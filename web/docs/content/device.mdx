@@ -5,7 +5,7 @@ description: Read the S31 flash layout, check usable space and distinguish persi
 
 ## Where a collection lives
 
-The writable S31 library stores collections in onboard NOR flash. The prototype mainboard includes a [four-bit microSD interface](/docs/mainboard/#j4-pin-mapping), but the current flash library does not mount an SD card. Inserting a card will not increase the storage shown in Settings.
+The writable S31 library stores collections in onboard NOR flash. The mainboard design includes a [four-bit microSD interface](/docs/mainboard/#j4-pin-mapping), but the current flash library does not mount an SD card. Inserting a card will not increase the storage shown in Settings.
 
 The board’s flash also holds the bootloader, partition table, firmware and device configuration. The library can allocate space only within its own partition.
 
