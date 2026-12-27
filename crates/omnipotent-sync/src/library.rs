@@ -1,5 +1,7 @@
 //! One library protocol for filesystem and flash adapters. A snapshot only
 //! borrows installed extents during synchronous reads, never across network I/O.
+#[path = "models.rs"]
+pub(crate) mod models;
 use crate::{
     Error, Result,
     api::{
@@ -22,6 +24,11 @@ use serde_json::json;
 
 pub trait ReadAt {
     fn read_at(&self, at: u64, bytes: &mut [u8]) -> Result<()>;
+    /// Unlike synchronous decoding, a stream may yield between reads. Reusable
+    /// storage must confirm that its extent still belongs to this snapshot.
+    fn read_stream(&self, at: u64, bytes: &mut [u8]) -> Result<()> {
+        self.read_at(at, bytes)
+    }
 }
 
 pub struct Mount<R> {
@@ -181,8 +188,15 @@ impl Titles {
             return Ok(());
         }
         *self = Self::default();
+        // Partial title directories are unsafe. If even the fixed entry cost
+        // cannot fit, avoid decoding an entire collection for the first read.
+        const ENTRY_BYTES: usize = 128;
         let mut remaining = limit;
-        for id in 0..decoder.articles() {
+        let count = decoder.articles();
+        if count as u64 > (limit / ENTRY_BYTES) as u64 {
+            return Ok(());
+        }
+        for id in 0..count {
             let bytes = match decoder.article(DocumentId(id), |at, b| m.decode_read(at, b)) {
                 Ok(bytes) => bytes,
                 Err(DecodeError::TooLarge) => {
@@ -195,7 +209,7 @@ impl Titles {
             let (source, _) = record.resource_id().map_err(|_| Error::Invalid)?;
             let title = record.title().map_err(|_| Error::Invalid)?;
             // Do not link against a partial directory: a later duplicate could invalidate a match.
-            let Some(left) = remaining.checked_sub(128 + source.len() + title.len()) else {
+            let Some(left) = remaining.checked_sub(ENTRY_BYTES + source.len() + title.len()) else {
                 self.by_source.clear();
                 break;
             };

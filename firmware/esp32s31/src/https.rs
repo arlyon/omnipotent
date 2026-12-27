@@ -20,7 +20,7 @@ use omnipotent_sync::{
 include!(env!("OMNIPOTENT_UI_ASSETS"));
 
 struct Site<'a, A>(&'a Mutex<NoopRawMutex, A>);
-impl<B: Backend> StreamingHandler for Site<'_, App<'_, B>> {
+impl<B: Backend + Copy> StreamingHandler for Site<'_, App<'_, B>> {
     async fn handle<S: Read + Write, const N: usize>(
         &mut self,
         req: &HttpRequest<'_>,
@@ -56,6 +56,8 @@ impl<B: Backend> StreamingHandler for Site<'_, App<'_, B>> {
                         HttpHeader::new("X-Content-Type-Options", "nosniff"),
                         HttpHeader::new("Referrer-Policy", "no-referrer"),
                         HttpHeader::new("X-Frame-Options", "DENY"),
+                        HttpHeader::new("Cross-Origin-Opener-Policy", "same-origin"),
+                        HttpHeader::new("Cross-Origin-Embedder-Policy", "credentialless"),
                     ],
                     BodyLength::Known(parts.iter().map(|s| s.len()).sum()),
                 )
@@ -89,6 +91,7 @@ impl<B: Backend> StreamingHandler for Site<'_, App<'_, B>> {
                     &[
                         HttpHeader::content_type(mime),
                         HttpHeader::new("Content-Encoding", "br"),
+                        HttpHeader::new("Cross-Origin-Embedder-Policy", "credentialless"),
                         HttpHeader::new("Cache-Control", cache),
                         HttpHeader::new("X-Content-Type-Options", "nosniff"),
                         HttpHeader::new("Referrer-Policy", "no-referrer"),
@@ -103,7 +106,11 @@ impl<B: Backend> StreamingHandler for Site<'_, App<'_, B>> {
                 return Ok(());
             }
         }
-        self.0.lock().await.handle(req, body, out).await
+        let (reply, backend) = {
+            let mut app = self.0.lock().await;
+            (app.prepare(req, body, out).await?, app.backend)
+        };
+        reply.send(&backend, out).await
     }
 }
 
@@ -113,7 +120,7 @@ pub fn init() -> Tls<'static> {
     Tls::new(Box::leak(Box::new(rng))).expect("TLS initialization")
 }
 
-pub async fn serve(stack: Stack<'static>, app: App<'_, impl Backend>, tls: &Tls<'_>) {
+pub async fn serve(stack: Stack<'static>, app: App<'_, impl Backend + Copy>, tls: &Tls<'_>) {
     let cfg = SessionConfig::Server(ServerSessionConfig::new(Credentials {
         certificate: Certificate::new_no_copy(include_bytes!(env!("OMNIPOTENT_CERT_DER")))
             .expect("device certificate"),
@@ -143,7 +150,10 @@ pub async fn serve(stack: Stack<'static>, app: App<'_, impl Backend>, tls: &Tls<
                 let serve = async {
                     let mut session =
                         Session::new(tls.reference(), &mut socket, cfg).map_err(|_| ())?;
-                    session.connect().await.map_err(|_| ())?;
+                    with_timeout(Duration::from_secs(20), session.connect())
+                        .await
+                        .map_err(|_| ())?
+                        .map_err(|_| ())?;
                     nanofish::handle_http_stream_connection_with_sizes::<_, _, 4096, 1024>(
                         &mut session,
                         &mut site,
@@ -152,7 +162,8 @@ pub async fn serve(stack: Stack<'static>, app: App<'_, impl Backend>, tls: &Tls<
                     .map_err(|_| ())?;
                     session.close().await.map_err(|_| ())
                 };
-                if let Ok(Ok(())) = with_timeout(Duration::from_secs(90), serve).await {
+                // TCP's inactivity timeout bounds stalled transfers, not total file size.
+                if let Ok(()) = serve.await {
                     socket.close();
                     let _ = with_timeout(Duration::from_secs(2), socket.flush()).await;
                 }

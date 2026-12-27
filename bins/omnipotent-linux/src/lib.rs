@@ -246,7 +246,7 @@ async fn serve_files<F: FileStore>(
 
 // Borrow the same descriptor as the error watcher. Never peek at or drain
 // application bytes: Nanofish exclusively owns the read side of the stream.
-struct Socket<'a>(&'a TcpStream);
+struct Socket<'a>(&'a TcpStream, &'a std::cell::Cell<tokio::time::Instant>);
 impl ErrorType for Socket<'_> {
     type Error = io::Error;
 }
@@ -273,6 +273,10 @@ impl Write for Socket<'_> {
             self.0.writable().await?;
             match self.0.try_write(src) {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                Ok(n) if n != 0 => {
+                    self.1.set(tokio::time::Instant::now());
+                    return Ok(n);
+                }
                 result => return result,
             }
         }
@@ -285,16 +289,25 @@ impl Write for Socket<'_> {
 /// Serve one Nanofish request. Timeout, socket failure or dropping this
 /// future drops the in-flight handler future, including any job owner it holds.
 /// A TCP FIN alone is a legal request half-close, not proof of abandonment.
-/// A silent peer is bounded by the total connection deadline.
+/// Bound request handling and stalled writes, not the duration of a flowing response.
 pub async fn serve_handler(
     socket: TcpStream,
     handler: &mut impl nanofish::StreamingHandler,
     deadline: Duration,
 ) -> io::Result<()> {
-    let mut stream = Socket(&socket);
+    let last = std::cell::Cell::new(tokio::time::Instant::now());
+    let mut stream = Socket(&socket, &last);
+    let idle = async {
+        loop {
+            tokio::time::sleep_until(last.get() + deadline).await;
+            if last.get().elapsed() >= deadline {
+                break;
+            }
+        }
+    };
     tokio::select! {
         biased;
-        _ = tokio::time::sleep(deadline) => Err(io::Error::new(io::ErrorKind::TimedOut, "connection deadline exceeded")),
+        _ = idle => Err(io::Error::new(io::ErrorKind::TimedOut, "connection deadline exceeded")),
         // Linux reports TCP resets via EPOLLERR even when the handler is
         // awaiting computation and is not reading or writing the socket.
         error = socket.async_io(Interest::ERROR, || {

@@ -7,6 +7,22 @@ use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
+pub struct ModelArchive {
+    pub collection: String,
+    pub generation: u64,
+    pub origin_uri: Option<String>,
+    pub revision: Option<String>,
+    pub files: Vec<ModelFile>,
+}
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct ModelFile {
+    pub id: u32,
+    pub path: String,
+    pub bytes: u64,
+}
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
 pub struct MapArchive {
     pub terrarium: bool,
     pub id: String,

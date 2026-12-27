@@ -305,7 +305,8 @@ async fn main() -> Result<()> {
                 block_bytes: 4096,
             },
         },
-        usize::MAX,
+        // Bound optional title-based link resolution on large libraries.
+        16 * 1024 * 1024,
     );
     let listener = TcpListener::bind((
         std::net::Ipv4Addr::LOCALHOST,

@@ -5,8 +5,8 @@ use nanofish::{
     BodyLength, BodyReader, Error, HttpRequest, ResponseWriter, StatusCode, StreamingHandler,
 };
 use omnipotent_core::jobs::{Completion, Jobs, Ticket};
-use omnipotent_format::bundle::{Code, Header, Lut, inverse_norm};
-use omnipotent_index::{Batch, Budget, Candidates, Cursor, Index, Kernel, Work};
+use omnipotent_format::bundle::{Header, Lut, inverse_norm};
+use omnipotent_index::{Batch, Budget, Candidates, Codes, Cursor, Index, Kernel, Work};
 use omnipotent_linux::serve_handler;
 use omnipotent_nanofish::{Outcome, Route, sample, try_handle};
 use std::{io::ErrorKind, sync::mpsc, thread, time::Duration};
@@ -84,6 +84,42 @@ impl StreamingHandler for Host<'_> {
     }
 }
 
+#[tokio::test]
+async fn active_response_can_outlive_the_idle_timeout() {
+    struct Streaming;
+    impl StreamingHandler for Streaming {
+        async fn handle<S: Read + Write, const N: usize>(
+            &mut self,
+            _: &HttpRequest<'_>,
+            _: &mut BodyReader<'_>,
+            out: &mut ResponseWriter<'_, S, N>,
+        ) -> Result<(), Error> {
+            out.send_head(StatusCode::Ok, &[], BodyLength::Known(8))
+                .await?;
+            for byte in b"streamed" {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                out.write(core::slice::from_ref(byte)).await?;
+            }
+            Ok(())
+        }
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap())
+        .await
+        .unwrap();
+    let (socket, _) = listener.accept().await.unwrap();
+    client
+        .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .await
+        .unwrap();
+    serve_handler(socket, &mut Streaming, Duration::from_millis(250))
+        .await
+        .unwrap();
+    let mut bytes = Vec::new();
+    client.read_to_end(&mut bytes).await.unwrap();
+    assert!(bytes.ends_with(b"streamed"));
+}
+
 // Stop inside the first real scoring page, without sleeps or a timing race.
 struct Gate {
     started: Option<oneshot::Sender<()>>,
@@ -92,9 +128,16 @@ struct Gate {
     joined: bool,
 }
 impl Kernel for Gate {
-    fn scan(&mut self, top: &mut Candidates, batch: Batch, lut: &Lut, codes: &[Code]) {
-        top.score(batch, lut, codes);
-        self.rows += codes.len();
+    fn scan(
+        &mut self,
+        top: &mut Candidates,
+        batch: Batch,
+        lut: &Lut,
+        _: &[[i32; 256]; 32],
+        codes: Codes<'_>,
+    ) {
+        top.score(batch, lut, codes.rows());
+        self.rows += codes.rows().len();
         if let Some(tx) = self.started.take() {
             tx.send(()).unwrap();
             self.resume.recv_timeout(LIMIT).unwrap();

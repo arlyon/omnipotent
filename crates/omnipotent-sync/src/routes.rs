@@ -8,7 +8,7 @@ use crate::{
     Error, Result,
     api::*,
     catalog::{Action, LibraryState},
-    library::{App, Backend},
+    library::{App, Backend, models::ModelRequest},
 };
 use alloc::{format, string::String, vec::Vec};
 use core::num::NonZeroU64;
@@ -19,14 +19,18 @@ use nanofish::{
 };
 use omnipotent_format::DocumentId;
 
-struct Response {
-    mime: &'static str,
-    gzip: bool,
-    status: Status,
-    bytes: Vec<u8>,
+pub struct Prepared(Response);
+enum Response {
+    Buffered {
+        mime: &'static str,
+        gzip: bool,
+        status: Status,
+        bytes: Vec<u8>,
+    },
+    Model(ModelRequest),
 }
 fn response<T: serde::Serialize>(code: u16, data: T) -> Result<Response> {
-    Ok(Response {
+    Ok(Response::Buffered {
         mime: "application/json",
         gzip: false,
         status: code.into(),
@@ -75,7 +79,7 @@ fn captures<'a>(pattern: &str, path: &'a str) -> Option<[&'a str; 5]> {
 macro_rules! routes {
     ($($(#[$attr:meta])* $name:ident $verb:ident $path:literal
         $( [$($param:ident:$ty:ty),+] )? $(($data:ident:$input:ty))?
-        => $code:literal $output:ty $([$binary:ident])? $(, $alt_code:literal $alt:ty)? |$app:ident| $run:expr; )*) => {
+        => $code:literal $output:ty $([$binary:ident])? $(, $alt_code:literal $alt:ty)? |$app:ident $(,$range:ident)?| $run:expr; )*) => {
         #[derive(Clone,Copy)]
         enum Route { $($(#[$attr])* $name,)* }
         impl Route {
@@ -88,19 +92,22 @@ macro_rules! routes {
             fn payload(self) -> bool {
                 match self { $($(#[$attr])* Self::$name => routes!(@body $($input)?),)* }
             }
-            fn dispatch<B:Backend>(self, app:&mut App<'_,B>, args:[&str;5], body:&[u8]) -> Result<Response> {
+            fn dispatch<B:Backend>(self, app:&mut App<'_,B>, args:[&str;5], body:&[u8], range:Option<&str>) -> Result<Response> {
                 match self { $($(#[$attr])* Self::$name => {
                     let $app = app;
+                    $(let $range = range;)?
                     $(let mut values = args.into_iter();
                     $(let $param = values.next().ok_or(Error::NotFound)?.parse::<$ty>().map_err(|_|Error::NotFound)?;)+)?
-                    $(let $data:$input = serde_json::from_slice(body).map_err(|_|Error::Invalid)?;)?
+                    routes!(@decode body, [$($data:$input)?] $([$binary])?);
                     routes!(@reply $run, $code, $output $([$binary])? $(, $alt_code, $alt)?)
                 },)* }
             }
             #[cfg(feature="contract-tests")]
             fn validate(self, response:&Response) {
                 let (verb,path) = match self { $($(#[$attr])* Self::$name => (stringify!($verb),$path),)* };
-                crate::schema::validate(verb,path,response.status.as_u16(),response.mime,&response.bytes);
+                if let Response::Buffered { status, mime, bytes, .. } = response {
+                    crate::schema::validate(verb,path,status.as_u16(),mime,bytes);
+                }
             }
         }
         #[cfg(feature="schema")]
@@ -111,14 +118,28 @@ macro_rules! routes {
                 let params = crate::schema::parameters($path,alloc::vec![$($(doc.inputs.subschema_for::<$ty>()),+)?]);
                 $(let $data = doc.inputs.subschema_for::<$input>();)?
                 let op = doc.operation(stringify!($verb), $path, stringify!($name), &success);
-                $(routes!(@media op, $code, $binary);)?
                 if params != serde_json::json!([]) { op["parameters"] = params; }
+                $(routes!(@media op, $code, $binary);)?
                 $(op["requestBody"] = serde_json::json!({"required":true,"content":{"application/json":{"schema":$data}}});)?
             })*
             doc.finish()
         }
     };
+    (@decode $body:ident, [$data:ident:$input:ty] [mcp]) => {let $data = $body;};
+    (@decode $body:ident, [$data:ident:$input:ty]) => {let $data:$input = serde_json::from_slice($body).map_err(|_|Error::Invalid)?;};
+    (@decode $body:ident, [] $([$binary:ident])?) => {};
     (@schema $doc:ident, $out:ty) => {$doc.outputs.subschema_for::<$out>()};
+    (@schema $doc:ident, $out:ty [mcp]) => {schemars::json_schema!({"type":"object"})};
+    (@media $op:ident, $code:literal, mcp) => {{
+        $op["responses"]["202"] = serde_json::json!({"description":"Notification accepted; empty body"});
+    }};
+    (@reply $run:expr,$code:literal,$output:ty [mcp]) => {{
+        match $run {
+            Some(value) => response($code, value),
+            None => Ok(Response::Buffered { status:202.into(), bytes:Vec::new(), mime:"application/json", gzip:false }),
+        }
+    }};
+    (@schema $doc:ident, $out:ty [model]) => {schemars::json_schema!({"type":"string","format":"binary"})};
     (@schema $doc:ident, $out:ty [tile]) => {schemars::json_schema!({"type":"string","format":"binary"})};
     (@media $op:ident, $code:literal, tile) => {{
         let content=&mut $op["responses"][stringify!($code)]["content"];
@@ -126,11 +147,26 @@ macro_rules! routes {
         content[crate::maps::WEBP]=schema.clone();
         content[crate::maps::MIME]=schema;
     }};
+    (@media $op:ident, $code:literal, model) => {{
+        let content=&mut $op["responses"][stringify!($code)]["content"];
+        let schema=content.as_object_mut().unwrap().remove("application/json").unwrap();
+        content["application/octet-stream"]=schema;
+        $op["parameters"].as_array_mut().unwrap().push(serde_json::json!({"in":"header","name":"Range","required":false,"schema":{"type":"string"},"description":"Optional single byte range, including open-ended and suffix ranges."}));
+        $op["responses"]["206"]=$op["responses"]["200"].clone();
+        $op["responses"]["404"]=$op["responses"]["default"].clone();
+        $op["responses"]["416"]=serde_json::json!({"description":"Unsatisfiable byte range; empty body"});
+        for code in ["206", "416"] {
+            $op["responses"][code]["headers"]["Content-Range"] = serde_json::json!({"required":true,"schema":{"type":"string"}});
+        }
+    }};
+    (@reply $run:expr,$code:literal,$output:ty [model]) => {{
+        Ok(Response::Model($run))
+    }};
     (@body) => {false};
     (@body $t:ty) => {true};
     (@reply $run:expr,$code:literal,$output:ty [tile]) => {{
         let tile:$output = $run?;
-        Ok(Response {status:$code.into(), bytes:tile.bytes,mime:tile.mime,gzip:tile.gzip})
+        Ok(Response::Buffered {status:$code.into(), bytes:tile.bytes,mime:tile.mime,gzip:tile.gzip})
     }};
     (@reply $run:expr,$code:literal,$output:ty) => {response::<$output>($code, $run?)};
     (@reply $run:expr,$code:literal,$output:ty,$alt_code:literal,$alt:ty) => {match $run? {
@@ -139,6 +175,9 @@ macro_rules! routes {
 }
 
 routes! {
+    Models GET "/models" => 200 Vec<ModelArchive> |a| a.models();
+    Model GET "/models/{collection}/{generation}/{id}" [collection:String,generation:NonZeroU64,id:u32]
+        => 200 ModelRequest [model] |_a,range| ModelRequest { collection, generation:generation.get(), id, range:range.map(String::from) };
     Maps GET "/maps" => 200 Vec<MapArchive> |a| a.maps();
     Tile GET "/tiles/{collection}/{generation}/{z}/{x}/{y}" [collection:String,generation:NonZeroU64,z:u8,x:u32,y:u32]
         => 200 crate::maps::Tile [tile] |a| a.tile(&collection,generation.get(),z,x,y);
@@ -177,6 +216,21 @@ impl<B: Backend> StreamingHandler for App<'_, B> {
         body: &mut BodyReader<'_>,
         out: &mut ResponseWriter<'_, S, N>,
     ) -> core::result::Result<(), nanofish::Error> {
+        self.prepare(req, body, out)
+            .await?
+            .send(&self.backend, out)
+            .await
+    }
+}
+
+impl<B: Backend> App<'_, B> {
+    /// Resolve the request under the workspace lock, then release it before network writes.
+    pub async fn prepare<S: Read + Write, const N: usize>(
+        &mut self,
+        req: &HttpRequest<'_>,
+        body: &mut BodyReader<'_>,
+        out: &mut ResponseWriter<'_, S, N>,
+    ) -> core::result::Result<Prepared, nanofish::Error> {
         self.backend.poll();
         let matched = Route::find(req.method, req.route_path());
         let result = if let Some((route, args)) = matched {
@@ -202,7 +256,17 @@ impl<B: Backend> StreamingHandler for App<'_, B> {
                 Err(Error::Invalid)
             } else {
                 let bytes = if payload { body.all(out).await? } else { &[] };
-                route.dispatch(self, args, bytes)
+                let mut ranges = req
+                    .headers
+                    .iter()
+                    .filter(|h| h.name.eq_ignore_ascii_case("Range"));
+                let range = ranges.next().map(|h| h.value);
+                let range = if ranges.next().is_some() {
+                    Some("")
+                } else {
+                    range
+                };
+                route.dispatch(self, args, bytes, range)
             }
         } else {
             Err(Error::NotFound)
@@ -214,18 +278,45 @@ impl<B: Backend> StreamingHandler for App<'_, B> {
         if let Some((route, _)) = matched {
             route.validate(&response);
         }
+        Ok(Prepared(response))
+    }
+}
+
+impl Prepared {
+    pub async fn send<B: Backend, S: Read + Write, const N: usize>(
+        self,
+        backend: &B,
+        out: &mut ResponseWriter<'_, S, N>,
+    ) -> core::result::Result<(), nanofish::Error> {
+        let response = match self.0 {
+            Response::Model(request) => match request.open(backend) {
+                Ok(stream) => return stream.send(out).await,
+                Err(error) => failure(error)
+                    .map_err(|_| nanofish::Error::InvalidRequest("JSON encoding failed"))?,
+            },
+            response => response,
+        };
+        let Response::Buffered {
+            mime,
+            gzip,
+            status,
+            bytes,
+        } = response
+        else {
+            unreachable!()
+        };
         let headers = [
-            HttpHeader::content_type(response.mime),
+            HttpHeader::content_type(mime),
             HttpHeader::new("Cache-Control", "no-store"),
             HttpHeader::new("Content-Encoding", "gzip"),
         ];
         out.send_head(
-            response.status,
-            &headers[..if response.gzip { 3 } else { 2 }],
-            BodyLength::Known(response.bytes.len()),
+            status,
+            &headers[..2 + usize::from(gzip)],
+            BodyLength::Known(bytes.len()),
         )
         .await?;
-        for chunk in response.bytes.chunks(8192) {
+        for chunk in bytes.chunks(8192) {
             out.write(chunk).await?;
         }
         Ok(())

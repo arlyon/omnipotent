@@ -64,7 +64,7 @@ impl Document {
         } else {
             // feTS treats a default response as a possible success without a 200 entry.
             for code in [
-                "400", "403", "404", "409", "413", "415", "500", "503", "507",
+                "400", "403", "404", "409", "413", "415", "416", "500", "503", "507",
             ] {
                 responses[code] = failure.clone();
             }
@@ -160,6 +160,10 @@ pub(crate) fn validate(method: &str, template: &str, status: u16, mime: &str, by
         );
         &responses["default"]
     });
+    if response.get("content").is_none() {
+        assert!(bytes.is_empty(), "unexpected response body");
+        return;
+    }
     if mime != "application/json" {
         assert_eq!(response["content"][mime]["schema"]["format"], "binary");
         assert!(!bytes.is_empty());

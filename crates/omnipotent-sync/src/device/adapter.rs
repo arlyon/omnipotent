@@ -27,6 +27,22 @@ impl<F: Flash> ReadAt for Extent<'_, F> {
             .ok_or(Error::Invalid)?;
         self.device.volume.borrow_mut().flash.read(offset, buf)
     }
+    fn read_stream(&self, at: u64, buf: &mut [u8]) -> Result<()> {
+        if !self
+            .device
+            .volume
+            .borrow()
+            .installed()
+            .iter()
+            .any(|active| {
+                active.offset == self.item.offset
+                    && active.release.sha256 == self.item.release.sha256
+            })
+        {
+            return Err(Error::Conflict);
+        }
+        self.read_at(at, buf)
+    }
 }
 impl<F: Flash> Device<F> {
     fn apply(&self, action: Action) -> Result<()> {
