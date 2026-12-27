@@ -38,9 +38,17 @@ class Page(HTMLParser):
 class SiteFiles(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.html = (ROOT / "index.html").read_text()
+        cls.html = (ROOT / "reference.html").read_text()
         cls.page = Page()
         cls.page.feed(cls.html)
+
+    def test_home_has_a_static_product_intro_and_local_entry_points(self):
+        home = (ROOT / 'index.html').read_text()
+        self.assertIn('A small machine for enormous things.', home)
+        self.assertIn('id="main"', home)
+        self.assertIn('studies/sections/preview.mjs', home)
+        for path in re.findall(r'(?:href|src)="([^"#]+)"', home):
+            self.assertTrue((ROOT / path).exists(), path)
 
     def test_unique_ids_and_single_primary_heading(self):
         self.assertEqual(len(self.page.ids), len(set(self.page.ids)))

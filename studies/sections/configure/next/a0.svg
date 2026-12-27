@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 104" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="mask" x2=".25" y2="1"><stop stop-color="#22736b"/><stop offset="1" stop-color="#085451"/></linearGradient>
+    <linearGradient id="gold"><stop stop-color="#996924"/><stop offset=".46" stop-color="#ffe69b"/><stop offset=".83" stop-color="#bc7a23"/><stop offset="1" stop-color="#efcb67"/></linearGradient>
+    <linearGradient id="steel"><stop stop-color="#737779"/><stop offset=".18" stop-color="#eff2ee"/><stop offset=".33" stop-color="#dad9d3"/><stop offset=".72" stop-color="#909397"/><stop offset=".93" stop-color="#eaeae4"/><stop offset="1" stop-color="#606462"/></linearGradient>
+    <g id="spring" stroke="#393733" stroke-width=".7">
+      <ellipse rx="4" ry="2.5" fill="#071d1d"/><rect x="-3" y="-11" width="6" height="11" rx="1" fill="url(#gold)"/><ellipse cy="-11" rx="3" ry="1.7" fill="#f7d480"/>
+      <path d="M-1.5-11v-5q1.5-2 3 0v5Q0-10-1.5-11Z" fill="url(#gold)"/>
+    </g>
+    <g id="pad"><rect width="6" height="4" rx="1" fill="url(#gold)" stroke="#6c4b29" stroke-width=".7"/></g>
+    <g id="bank"><use href="#pad"/><use href="#pad" x="9"/><use href="#pad" x="18"/><use href="#pad" x="27"/><use href="#pad" x="36"/></g>
+    <g id="hole"><circle r="5" fill="#ddbb76"/><circle r="3" fill="#122325"/></g>
+  </defs>
+  <g transform="matrix(1 .25 -.61 .55 44 9)">
+    <rect y="7" width="160" height="62" rx="8" fill="#7d653b" stroke="#262a25" stroke-width="2"/>
+    <rect width="160" height="62" rx="8" fill="url(#mask)" stroke="#122d27" stroke-width="2"/>
+    <rect x="3" y="3" width="154" height="56" rx="5" fill="none" stroke="#b0d8b2"/>
+    <g stroke="#49988b" stroke-width="1.2" fill="none">
+      <path d="M42 58V44L62 24h28l15 15h47M39 58V42L60 21h33l15 15h44M36 58V40L58 18h37l15 15h42M72 58V43l7-7h9l11 11h48M78 58V44l4-4h5l11 11h40"/>
+      <path d="M8 30h8l7-7h16L55 7h44l15 15h35M8 34h9l8-8h17l16-16h39l15 15h37M8 38h12l9-9h15l16-16h36l15 15h38"/>
+    </g>
+    <use href="#hole" x="10" y="10"/><use href="#hole" x="150" y="52"/>
+    <g fill="none" stroke="#e1e6c8" stroke-width="1.1"><rect x="16" y="38" width="13" height="16"/><rect x="106" y="7" width="45" height="11"/><path d="M27 5h18v7H27zm26 38h14v12H53zM10 44v10M80 47h12m-12 3h12"/></g>
+    <g fill="#202621"><use href="#bank" x="107" y="11"/><use href="#bank" x="97" y="54"/>
+      <use href="#pad" x="20" y="40"/><use href="#pad" x="20" y="48"/><use href="#pad" x="57" y="48"/>
+      <path d="M20 42h6v7h-6zm37 1h6v8h-6z"/>
+    </g>
+    <g fill="#c4e1c4"><text x="118" y="42" font-family="monospace" font-size="18" font-weight="bold">A0</text><path d="M72 5h10v2H72zm4-4h2v10h-2zM86 5h10v2H86z"/></g>
+  </g>
+  <use href="#spring" x="95" y="30"/><use href="#spring" x="104" y="32.25"/><use href="#spring" x="143" y="42"/><use href="#spring" x="152" y="44.25"/>
+  <g transform="matrix(1 .25 0 1 27 49)" stroke="#222626" stroke-width="1.3">
+    <path d="M4 0l12-12h30L36 17H3Z" fill="url(#steel)"/>
+    <path d="M33 2l13-14v17L35 16" fill="#767677"/>
+    <rect width="37" height="17" rx="8.5" fill="url(#steel)"/><rect x="3" y="3" width="31" height="11" rx="5.5" fill="#191b1c"/>
+    <rect x="8" y="7" width="21" height="3" rx="1" fill="#acada7" stroke="none"/>
+    <path d="M11 8h15" stroke-dasharray="1.4 1" stroke="#f1c681"/>
+  </g>
+</svg>

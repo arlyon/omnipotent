@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Section catalogue · Omnipotent</title><link rel="icon" href="/assets/mark.svg"><link rel="stylesheet" href="lab.css"><script type="module" src="lab.mjs"></script></head>
+<body>
+<header><button id="menu" aria-controls="rail" aria-expanded="true" aria-label="Toggle catalogue">☰</button><strong>Omnipotent<span> / Sections</span></strong><nav aria-label="Preview mode"><button data-mode="single">Section</button><button data-mode="compare">Compare</button><button data-mode="page">Compose</button></nav><div class="tools"><button id="show-type" aria-controls="type">Type</button><select aria-label="Preview width" id="width"><option value="auto">Fluid</option><option value="1440">Desktop · 1440</option><option value="820">Tablet · 820</option><option value="390">Phone · 390</option></select><button id="reset" title="Reload the preview, retaining your configuration">Replay</button><button id="share">Copy link</button><a id="clean" target="_blank" rel="noopener">Preview ↗</a></div></header>
+<aside id="rail"><div class="group"><button id="curated">Curated homepage ↗</button><h2>Sections <small id="total"></small></h2><div id="list"></div></div>
+<div class="group"><h2>Finish <output id="colour"></output></h2><div id="finishes"></div></div>
+<div class="group" id="type"><h2>Type <button id="reset-type" type="button">Reset type</button></h2>
+<label>Family<select id="font"></select></label>
+<div id="axes"></div><h2>Heading layout</h2><div id="spacing"></div>
+</div>
+<div class="group"><button id="clear">Reset configuration</button></div></aside>
+<main id="previews" aria-label="Section previews"></main><div id="notice" role="status"></div>
+</body></html>

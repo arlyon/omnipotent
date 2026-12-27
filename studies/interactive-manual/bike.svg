@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 460 600" width="460" height="600">
+ <title>Bicycle workshop: a cup and cone front hub</title>
+ <defs>
+  <pattern id="threads" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="skewX(10)"><path d="M0 0V5" stroke="#252735" stroke-width="2"/></pattern>
+  <pattern id="hatching" width="2.5" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(29)"><path d="M0 0V3" stroke="#2e2c35"/></pattern>
+  <g id="hub">
+   <ellipse rx="33" ry="73" fill="#f9ecd1"/><ellipse cx="7" rx="33" ry="73" fill="#eac795"/>
+   <ellipse cx="9" rx="32" ry="72" fill="url(#hatching)"/><ellipse cx="8" rx="28" ry="61" stroke-width="6" stroke-dasharray="1 16.7" stroke-linecap="round" fill="none"/>
+   <ellipse cx="10" rx="23" ry="51" fill="#faf2db"/><path d="M8-49Q34-41 34 0T8 49H30Q53 41 53 0T30-49Z" fill="#fbefd6"/>
+   <path fill="url(#hatching)" d="M33-12H52Q50 43 30 49H9Q31 40 33-12Z"/>
+   <ellipse cx="30" rx="23" ry="49" fill="#fff5de"/><ellipse cx="32" rx="18" ry="40" fill="#292732"/><ellipse cx="36" rx="14" ry="33" fill="url(#hatching)" stroke="#fff5de"/>
+  </g>
+  <g id="nut" fill="#fff3d7">
+   <path d="M-12-18 1-23H14L24-6 20 16 7 21H-6L-16 4Z"/>
+   <path fill="url(#hatching)" d="M-16 4H-3L7 21H-6Z"/><path fill="none" d="M14-23 1-18-3 4 7 21M-12-18H1"/>
+   <ellipse cx="10" cy="-1" rx="7" ry="13" fill="#282635"/>
+  </g>
+  <g id="ball"><circle r="7" fill="#fff4da"/><path d="M-4 2Q0 8 5 0Q5 8-4 2"/></g>
+ </defs>
+ <rect width="460" height="600" fill="#ea4c25"/>
+ <path fill="#252735" d="M26 0H34V600H26ZM39 0H41V600H39Z"/>
+ <g fill="#fff4dc" font-family="sans-serif">
+  <text x="62" y="48" font-size="17" letter-spacing="6">WORKSHOP NOTES</text>
+  <text x="57" y="116" font-size="79" font-weight="bold" letter-spacing="-5">Bicycle</text>
+  <text x="61" y="165" font-size="48" letter-spacing="-2">mechanics</text>
+  <path fill="#fff2d7" d="M42 278 460 152V447L42 521Z"/>
+  <g transform="translate(236 350) rotate(-25) scale(.87 1)" stroke="#252735" stroke-width="2" stroke-linejoin="round">
+   <path d="M-240 0H250" stroke-dasharray="16 4 4 4"/>
+   <use xlink:href="#nut" x="-188"/>
+   <path d="M-147-12H-42V12H-147Q-158 0-147-12Z" fill="url(#threads)"/>
+   <use xlink:href="#hub" x="-86"/>
+   <path d="M-63-45Q-34-21 35-30V30Q-34 21-63 45Q-44 0-63-45Z" fill="#fff0d6"/>
+   <path d="M-54 19Q-30 8 35 16V30Q-34 21-63 45Z" fill="url(#hatching)"/>
+   <path d="M-53-27Q-9-14 26-22M-45 1H25M-51 27Q-17 20 18 22" stroke-width="1.4" fill="none"/>
+   <use xlink:href="#hub" x="15"/>
+   <use xlink:href="#ball" x="98" y="-31"/><use xlink:href="#ball" x="110" y="-20"/><use xlink:href="#ball" x="114" y="-5"/><use xlink:href="#ball" x="112" y="11"/><use xlink:href="#ball" x="105" y="25"/><use xlink:href="#ball" x="91" y="31"/><use xlink:href="#ball" x="81" y="20"/><use xlink:href="#ball" x="78" y="5"/><use xlink:href="#ball" x="80" y="-11"/><use xlink:href="#ball" x="86" y="-23"/>
+   <path d="M145-14Q154-14 158-28H169V28H158Q154 14 145 14Q128 0 145-14Z" fill="#ffefd2"/>
+   <ellipse cx="169" rx="11" ry="28" fill="url(#hatching)"/><ellipse cx="169" rx="6" ry="14" fill="#242433"/>
+   <use xlink:href="#nut" x="213"/>
+  </g>
+  <g font-size="15" fill="#252735" font-family="monospace">
+   <text x="80" y="305">AXLE</text><text x="311" y="420">BEARINGS</text><text x="283" y="242">CONE</text><text x="370" y="369">LOCKNUT</text>
+   <path d="M99 312V352L131 385M343 403V370L332 347M330 238H347V270M397 350V284" fill="none" stroke="#252735" stroke-width="1.5"/>
+  </g>
+  <text x="63" y="548" font-size="25" font-weight="bold">Front hub</text>
+  <text x="63" y="577" font-size="18">Cup and cone assembly • Detail view</text>
+ </g>
+</svg>

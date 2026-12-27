@@ -1,0 +1,159 @@
+@import '../style.css';
+
+.day {
+  font-variant-numeric: normal;
+  grid-template-columns: minmax(0, 1fr) 48%;
+  column-gap: 5cqw;
+  padding-block: clamp(48px, 6.5cqw, 110px);
+}
+.day header { padding-top: .4cqw }
+h2 { font-size: calc(clamp(2rem, 4.4cqw, 4.6rem) * var(--scale)) }
+.day header p { margin-top: 1.15rem; max-width: 46ch }
+.day figure { top: calc(var(--nav-height) + 1rem) }
+.clock {
+  --knob: clamp(44px, 10.5cqw, 66px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Only the active arc opts into pointer events; the centre still scrolls. */
+.dial { pointer-events: none; touch-action: none }
+.dial text { font-size: 18px }
+[data-part] {
+  cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-part]:active { cursor: grabbing }
+[data-part=arc] {
+  stroke: transparent;
+  vector-effect: non-scaling-stroke;
+  stroke-width: max(44px, 8.4cqw);
+  pointer-events: stroke;
+}
+[data-part=arc]:focus-visible { outline: none }
+.arc-focus { visibility: hidden; filter: drop-shadow(0 0 1px var(--paper)) }
+.dial:has([data-part=arc]:focus-visible) .arc-focus { visibility: visible }
+.knob {
+  --offset: min(0px, var(--half-chord) - var(--knob) / 2 - 20px);
+  --direction: -1;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--knob);
+  height: var(--knob);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) rotate(var(--angle)) translate(-35.16667cqw, calc(var(--direction) * var(--offset))) rotate(calc(-1 * var(--angle)));
+}
+.long .knob { --offset: max(0px, var(--knob) / 2 + 2px - var(--half-chord)) }
+[data-part=sleep] { --direction: 1 }
+.knob svg {
+  width: clamp(34px, 10cqw, 62px);
+  padding: 16%;
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--paper);
+  border: clamp(1.5px, .42cqw, 3px) solid var(--ink);
+  box-shadow: 0 2px 0 var(--ink), 0 3px 7px #21180730;
+  pointer-events: none;
+}
+.knob:active svg, .knob:focus-visible svg { background: var(--ink); color: var(--paper) }
+@media (hover:hover) {
+  .knob:hover svg { background: var(--ink); color: var(--paper) }
+}
+.reading { pointer-events: none; gap: .7cqw }
+.reading h3 {
+  color: var(--accent);
+  margin: 0 auto 1cqw;
+  display: grid;
+  align-items: center;
+  min-height: 2lh;
+  font-size: calc(max(12px, 3.75cqw) * var(--scale));
+  max-width: 44cqw;
+  letter-spacing: -.015em;
+}
+.estimate-label { font-size: max(12px, 3.2cqw) }
+.estimate { font-size: 10.8cqw; line-height: 1.08 }
+.cost { margin-top: 2.6cqw; font-size: max(11px, 3.2cqw) }
+.day figcaption { max-width: 510px; width: 85%; min-height: 5rem; margin: 2rem auto 0 }
+.day figcaption:has(.scale[hidden]) { display: grid; place-items: center }
+.track {
+  height: 5px;
+  background: linear-gradient(to right, var(--paint) var(--progress), var(--line) var(--progress));
+  position: relative;
+}
+.track::before, .track i { content: ''; position: absolute; top: 50%; transform: translate(-50%, -50%) }
+.track::before { height: 19px; width: 2px; left: 50%; background: var(--ink) }
+.track i { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); left: var(--progress) }
+.marks { display: grid; grid-template-columns: 1fr auto 1fr; margin-top: .8rem; color: var(--muted); font-size: .88rem }
+.marks span:first-child { text-align: left }
+.marks span:nth-child(2) { color: var(--ink) }
+.marks span:last-child { text-align: right }
+.balance { margin-top: .6rem; font-size: clamp(1rem, 1.52cqw, 1.5rem) }
+.controls { padding-top: clamp(1.5rem, 2.3cqw, 2.4rem); max-width: 640px }
+.times, .switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5cqw }
+.times label { display: flex; align-items: center; gap: .6rem }
+.times svg { width: 22px; color: var(--accent) }
+.setting input:focus-visible { outline-offset: -3px }
+.times input, .switches select {
+  height: 45px;
+  background: transparent;
+  color: var(--ink);
+  padding: 0 .45rem;
+  margin: 0 0 0 auto;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  min-width: 0;
+  width: 9.4rem;
+}
+.times input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  background: var(--ink);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6'%3E%3Ccircle cx='10' cy='10' r='8'/%3E%3Cpath d='M10 5v5l4 2'/%3E%3C/svg%3E") center / 1em no-repeat;
+}
+.times input:is(:hover,:focus), .switches select:is(:hover,:focus) { border-color: var(--accent) }
+.switches select { width: 8.2rem; background: var(--paper) }
+.switches label { gap: .55rem }
+.switches label:has([value=off]:checked):first-child::before { background: none; outline: 1px solid var(--rule) }
+.switches label:has(:disabled) { color: var(--muted) }
+.switches label:has(:disabled)::before { visibility: hidden }
+.guidance { margin: .7rem 0 1.7rem }
+.warning:not(:empty) { margin: -1rem 0 1rem; color: var(--accent) }
+.budget { margin-top: .9rem }
+.controls summary { color: var(--ink) }
+.controls summary:hover { color: var(--accent) }
+.controls summary::-webkit-details-marker { display: none }
+.ledger { font-size: .94rem }
+.ledger dd { white-space: nowrap }
+@container (max-width: 1280px) {
+  .times label, .switches label { display: grid; grid-template-columns: auto 1fr; gap: .4rem .55rem }
+  .times input, .switches select { width: 100%; grid-column: 1/-1 }
+  .times svg { width: 19px }
+  .switches { margin-bottom: .6rem }
+}
+@container (max-width: 1000px) {
+  .day { column-gap: 3.5cqw }
+  .day figcaption { width: 95% }
+  .dial text { font-size: 21px }
+  .marks { font-size: .8rem }
+}
+@container (max-width: 760px) {
+  .day { max-width: 600px; padding-block: 42px }
+  h2 { font-size: calc(clamp(1.8rem, 8.9cqw, 3.2rem) * var(--scale)) }
+  .day figure { margin-top: 1.5rem }
+  .clock { max-width: 425px }
+  .day figcaption { margin-top: 1.4rem; max-width: 370px }
+  .times, .switches { gap: 1rem }
+  .controls { padding-top: 1.8rem }
+  .guidance { margin-bottom: 1.25rem }
+}
+@container (max-width: 400px) {
+  .dial text { font-size: 24px }
+  .times, .switches { gap: .65rem }
+  .times input, .switches select { padding: 0 .25rem }
+  .times input::-webkit-calendar-picker-indicator { margin: 0; padding: 0 }
+  .marks { font-size: .75rem }
+  .ledger, .ledger dd { font-size: .85rem }
+  .day figcaption { width: 100% }
+}

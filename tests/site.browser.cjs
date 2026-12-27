@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
-const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
+const base = new URL('/reference.html',process.env.SITE_URL || 'http://127.0.0.1:8000').href;
 const output = process.env.SCREENSHOT_DIR || '/tmp/omnipotent-browser-checks';
 fs.mkdirSync(output, { recursive: true });
 
@@ -243,6 +243,7 @@ async function checkCatalogue(page, name) {
         return rect.width < 44 || rect.height < 44 ? [{ label: element.textContent.trim(), width:rect.width, height:rect.height }] : [];
       }));
       assert.deepEqual(smallTargets, [], `${name}: controls smaller than 44px`);
+      if (!await page.locator('#protocols').evaluate(el=>el.open)) await page.locator('#protocols > summary').click();
       for (const source of detailCases) await checkDetailsModal(page, name, source);
       await checkCatalogue(page, name);
       for (const section of ['file-formats', 'sources', 'transmissions']) {
@@ -315,6 +316,7 @@ async function checkCatalogue(page, name) {
     assert.equal(await staticPage.locator('[data-screen="access"]').isDisabled(),true);
     assert.equal(await staticPage.locator('.collection-step').count(),6);
     assert.equal(await staticPage.locator('[data-dialog-source]').count(),0);
+    await staticPage.locator('#protocols > summary').click();
     for (const source of detailCases) {
       await staticPage.locator(`#${source.id} summary`).click();
       assert.equal(await staticPage.locator(`#${source.id}`).getAttribute('open'),'');
@@ -343,6 +345,7 @@ async function checkCatalogue(page, name) {
     const unavailableCatalogue = await browser.newPage({reducedMotion:'reduce',viewport:{width:390,height:844}});
     await unavailableCatalogue.route('**/assets/data/xberg-formats.json', route => route.abort());
     await unavailableCatalogue.goto(base);
+    await unavailableCatalogue.locator('#protocols > summary').click();
     await unavailableCatalogue.getByRole('button', {name:'Browse every file type',exact:true}).click();
     await unavailableCatalogue.getByText('The catalogue could not be loaded. Download the complete reference list below.',{exact:true}).waitFor();
     assert.equal(await unavailableCatalogue.locator('#format-catalogue fieldset').isVisible(),false);

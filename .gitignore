@@ -11,3 +11,11 @@
 __pycache__/
 *.pyc
 .vercel
+# Local static export mounted by web/docs/mount.mjs
+/docs/404
+/docs/404.html
+/docs/__next.*.txt
+/docs/_next
+/docs/_not-found
+/docs/index.html
+/docs/index.txt

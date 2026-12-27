@@ -319,6 +319,58 @@ epaper-display { display:block; width:100%; aspect-ratio:296/128; border-radius:
   .collection-step { min-height:0; padding:2rem 0; scroll-margin-top:2rem }
   .collection-chapter,.collection-end { scroll-margin-top:2rem }
 }
+/* Both presentations use the enclosure colour for large surfaces and a
+   darker companion for small text, including the pale Alpine finish. */
+:root { --shell:#e13927; --trim:#edece9; --field-ink:#201d1c; --accent:#b62c1d }
+:root[data-finish=Marine] { --accent:#194ca8; --field-ink:#f3f0e8 }
+:root[data-finish=Camo] { --accent:#515634; --field-ink:#faf6eb }
+:root[data-finish=Expedition] { --accent:#825300 }
+:root[data-finish=Carbon] { --accent:#37373f; --field-ink:#f7f5ed }
+:root[data-finish=Alpine] { --accent:#54534e }
+:root[data-finish=Original] { --field-ink:#231613 }
+:root[data-finish], .showcase { --red:var(--accent); --bright-red:var(--shell); --paper:color-mix(in oklab,var(--trim) 7%,#fcfbf8); --surface:color-mix(in oklab,var(--shell) 9%,#f1f0ed) }
+.showcase .site-header { min-height:76px; border:0 }
+.showcase .site-header nav { font-size:.95rem }
+.showcase .site-header nav a:last-child { color:var(--red); font-weight:600 }
+.showcase .red-field { inset:0; background:color-mix(in oklab,var(--shell) 12%,var(--paper)); border-radius:1.25rem }
+.showcase .red-field::after { content:none }
+.showcase .stage-bottom { border:0 }
+.showcase .intro { gap:1.7rem }
+.showcase .reference { padding-block:1.25rem }
+.reference>summary { font:500 clamp(1rem,2vw,1.5rem)/1.4 var(--heading) }
+.reference[open]>summary { margin-bottom:3rem }
+.showcase .collection-step { min-height:0; padding-block:1.5rem; gap:.65rem }
+.showcase .story-chapter:not(.intro) { min-height:0; padding-block:3rem }
+.showcase h1 { font-size:clamp(3rem,6.6vw,7.4rem); font-weight:500; letter-spacing:-.065em; line-height:1 }
+.showcase h1 em { color:var(--red); font-style:normal }
+.showcase .intro p.hero-lede { max-width:35ch; font-size:clamp(1rem,1.5vw,1.3rem); line-height:1.5 }
+.hero-actions,.finishes:not([hidden]) { display:flex; flex-wrap:wrap; gap:1.4rem; align-items:center }
+.hero-actions a { font-size:1rem; min-height:44px }
+.showcase .button { border-radius:.55rem; padding:.85rem 1.55rem }
+.finishes:not([hidden]) { gap:.62rem; font-size:.88rem }
+.finishes button { width:44px; height:44px; border-radius:50%; border:5px solid var(--paper); padding:0; box-shadow:inset 0 0 0 1px #26232030 }
+.finishes button[aria-pressed=true] { outline:2px solid var(--ink); outline-offset:-2px }
+.finishes button:focus-visible { box-shadow:0 0 0 7px var(--paper),0 0 0 9px var(--red) }
+.finishes span { margin-left:.35rem }
+[data-variant=field] .showcase .red-field { background:var(--shell); border-radius:0 }
+[data-variant=field] .showcase h1 em { font-style:italic }
+@media screen and (min-width:1000px) {
+  .showcase .field-story { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:5vw }
+  .showcase .story-copy { grid-area:1/1 }
+  .showcase .product-stage { grid-area:1/2; height:calc(100svh - 98px); max-height:850px; min-height:420px; top:1rem; padding:0 }
+  .showcase .intro { min-height:clamp(420px,100svh - 98px,850px); justify-content:center }
+  [data-variant=field] .showcase .field-story { grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) }
+  [data-variant=field] .showcase .story-copy { grid-column:2 }
+  [data-variant=field] .showcase .product-stage { grid-column:1 }
+}
+@media(max-width:599px) {
+  .showcase .site-header { gap:0; padding:.6rem 0 0 }
+  .showcase .site-header nav { font-size:.85rem }
+  .showcase .intro { gap:1.1rem; padding-top:1.3rem }
+  .hero-actions { gap:1rem }
+  .hero-actions a { font-size:.9rem }
+  .finishes:not([hidden]) { gap:0 }
+}
 @media print {
   .model-host,.inspection-reset,.assembly-controls,.screen-controls,.collection-orbit { display:none }
   .model-ready .model-fallback,.model-fallback { visibility:visible; opacity:1 }

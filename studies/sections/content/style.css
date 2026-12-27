@@ -1,0 +1,255 @@
+.wrap {
+  max-width: 1560px;
+  padding: clamp(36px,5cqw,86px) var(--gutter);
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+h2 {font-size: calc(clamp(2rem,4.55cqw,4.9rem)*var(--scale));}
+header p {color: var(--muted); font-size: clamp(1rem,1.4cqw,1.22rem); margin-top: 1.05em;}
+.configure {
+  display: flex; align-items: center; justify-content: center;
+  gap: 2.2em; min-height: 50px; padding: .8em 1.25em;
+  font-weight: 500; color: var(--paper); background: var(--ink); border-radius: 4px;
+  transition: background-color .2s;
+}
+.configure:hover {background: var(--accent);}
+.configure svg {transition: translate .2s;}
+.configure:hover svg {translate: 3px;}
+.selection {display: flex; align-items: center; flex-wrap: wrap; gap: .5em 1.5em;}
+.count {font-variant-numeric: tabular-nums; color: var(--muted); font-size: .94rem;}
+.all {min-height: 44px; text-decoration: underline; text-underline-offset: .24em;}
+.all:hover {color: var(--accent);}
+.label {display: flex; align-items: center; justify-content: center; gap: .52em;}
+.label i {
+  flex: none; width: 1.24em; height: 1.24em;
+  border-radius: 50%; border: 1px solid var(--muted);
+  position: relative; background: var(--paper); transition: background .2s;
+}
+.label i::before, .label i::after {
+  content: ''; position: absolute; width: 51%; height: 1.5px; top: 50%; left: 50%;
+  translate: -50% -50%; background: currentColor; transition: all .16s;
+}
+.label i::after {rotate: 90deg;}
+.choice[aria-pressed=true] {color: var(--accent);}
+.choice[aria-pressed=true] i {color: var(--paper); background: var(--accent); border-color: var(--accent);}
+.choice[aria-pressed=true] i::before {width: 28%; rotate: 45deg; left: 33%; top: 56%;}
+.choice[aria-pressed=true] i::after {width: 55%; rotate: -45deg; left: 61%;}
+@media (hover:hover) {
+  .choice:hover i {border-color: var(--accent); box-shadow: 0 0 0 3px var(--wash);}
+  .choice:hover {color: var(--accent);}
+}
+
+/* A drawer of objects, each with its own resting angle. */
+.collection {max-width: 1480px; padding-block: clamp(36px,4.2cqw,68px);}
+.collection header {text-align: center;}
+.collection header p {margin-inline: auto;}
+.objects {
+  display: grid; grid-template-columns: repeat(5,minmax(0,1fr));
+  gap: clamp(32px,3.35cqw,60px) 2.5%; margin-block: clamp(40px,3.7cqw,62px);
+}
+.objects .choice {font-size: clamp(.94rem,1.35cqw,1.24rem);}
+.objects svg {
+  width: 91%; margin: 0 auto clamp(14px,1.5cqw,23px); overflow: visible;
+  rotate: var(--turn); filter: drop-shadow(1px 2px 1px #261e162c) drop-shadow(2px 6px 4px #381a081f);
+  transition: rotate .35s, scale .35s, translate .35s, filter .35s;
+}
+.objects [aria-pressed=true] svg {rotate: 0deg;}
+.objects .choice:active svg {scale: .95;}
+@media (hover:hover) {
+  .objects .choice:is(:hover,:focus-visible) svg {
+    rotate: 0deg; scale: 1.05; translate: 0 -7px;
+    filter: drop-shadow(1px 3px 2px #261e1619) drop-shadow(4px 14px 7px #381a082b);
+  }
+}
+.collection .selection {border-top: 1px solid var(--line); padding-top: 1.25em;}
+.collection .selection .configure {margin-left: auto;}
+@container (max-width: 700px) {
+  .objects {grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 6%;}
+  .objects svg {max-width: 200px;}
+  .collection .selection {justify-content: space-between;}
+  .collection .configure {width: 100%;}
+}
+
+/* A capacity comparison. The card's foil strip and numeric reading use the
+   same linear scale; the copy control only repeats the measured samples. */
+.composer {
+  display: grid; grid-template: 'title bench' auto 'manifest bench' 1fr / minmax(0,1fr) minmax(0,1fr);
+  column-gap: clamp(32px,6cqw,110px); max-width: 1480px;
+}
+.composer header {grid-area: title;}
+.composer header p {max-width: 46ch;}
+.manifest {grid-area: manifest; margin-top: 2em;}
+.bench {
+  grid-area: bench; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: clamp(18px,2.6cqw,42px); background: var(--panel);
+  background-image: radial-gradient(var(--line) .65px,transparent .85px); background-size: 14px 14px;
+}
+.sizes {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  background: var(--paper); border: 1px solid var(--line); padding-inline-end: .65em;
+  font-size: clamp(.85rem,1.3cqw,1.05rem); font-variant-numeric: tabular-nums;
+}
+.sizes button {min-height: 44px; padding-inline: clamp(.48em,1.12cqw,1.25em);}
+.sizes button:hover {background: var(--wash);}
+.sizes [aria-pressed=true], .sizes [aria-pressed=true]:hover {background: var(--ink); color: var(--paper);}
+.sizes span {margin-inline-start: .2em; font-size: .86em;}
+.micro {
+  width: min(78%,355px); margin: 2em auto; rotate: -10deg;
+  filter: drop-shadow(1px 3px 1px #22190730) drop-shadow(3px 16px 11px #26180b33);
+}
+.fill {transform-box: fill-box; transform-origin: left;}
+.mix {width: min(100%,415px); font-variant-numeric: tabular-nums;}
+.reading, .copies {display: flex; justify-content: space-between; align-items: baseline; gap: .4em; flex-wrap: wrap;}
+.reading {font-size: clamp(1.1rem,1.8cqw,1.7rem);}
+.percent {font-size: .8em; color: var(--accent);}
+.copies {font-size: .96rem; margin-top: .65em; row-gap: 0;}
+.copies input {width: 100%; margin: 0; height: 36px; cursor: ew-resize;}
+.copies input:disabled {cursor: default;}
+.note, .sources, .unmeasured {color: var(--muted); font-size: .91rem;}
+.measured {border-top: 1px solid var(--line);}
+.measured .choice {
+  display: grid; align-items: center; grid-template-columns: 35% 1fr auto;
+  width: 100%; min-height: 57px; border-bottom: 1px solid var(--line); text-align: left;
+  font-size: clamp(.93rem,1.35cqw,1.28rem); padding: .45em 0; column-gap: .45em;
+}
+.measured .label {grid-area: 1/1; justify-content: flex-start;}
+.example {font-size: .83em; color: var(--muted);}
+.amount {grid-area: 1/3; font-size: .86em; font-variant-numeric: tabular-nums;}
+.local {position: relative;}
+.local label {
+  display: grid; align-items: center; position: absolute; top: 50%; left: calc(35% + .45rem); translate: 0 -50%;
+  min-height: 44px; font-size: .93rem; text-decoration: underline; text-underline-offset: .2em; cursor: pointer;
+}
+.local label:focus-within {outline: 2px solid var(--accent);}
+.local input {position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer;}
+.sources summary {cursor: pointer; width: fit-content; padding-block: .85em;}
+.sources dl {margin: .9em 0; color: var(--ink);}
+.sources dt {margin-block-start: .6em;}
+.sources dd {color: var(--muted);}
+.unmeasured {margin: 1.5em 0 .7em;}
+.more {display: flex; flex-wrap: wrap; column-gap: 1.3em;}
+.more .choice {min-height: 44px;}
+.manifest .selection {margin-top: 1.75em; padding-top: 1.25em; border-top: 1px solid var(--line); justify-content: space-between;}
+@container (max-width: 1000px) {
+  .measured .choice {grid-template-columns: 1fr auto; column-gap: 6px; padding-block: .6em;}
+  .example {grid-area: 2/1; padding-left: 2.1em;}
+  .amount {grid-area: 1/2/3;}
+  .local .choice {min-height: 76px; padding-bottom: 38px;}
+  .local label {left: 2em; top: auto; bottom: 0; font-size: .81rem; translate: none;}
+  .composer .more {column-gap: .5em; display: grid; grid-template-columns: 1fr 1fr;}
+  .composer .more .label {justify-content: flex-start;}
+}
+@container (max-width: 790px) {
+  .composer {grid-template: 'title' 'bench' 'manifest' / minmax(0,1fr); max-width: 600px;}
+  .bench {margin-top: 1.55em; padding: 18px 12px;}
+  .sizes {font-size: clamp(.78rem,3.6cqw,.94rem);}
+  .sizes button {padding-inline: clamp(.36em,1.6cqw,1.5em);}
+  .mix {width: min(96%,386px);}
+  .micro {width: min(58%,232px); margin-block: 1.4em;}
+  .composer .selection {gap: .75em;}
+}
+@container (max-width: 390px) {
+  .composer .configure {width: 100%;}
+  .sizes {padding-right: .3em;}
+}
+
+/* Three working examples share a reversely printed spread. */
+.samples {
+  background: var(--ink); color: var(--paper);
+  --subtle: color-mix(in oklab,var(--paper) 78%,var(--ink));
+  --rule: color-mix(in oklab,var(--paper) 26%,var(--ink));
+}
+.samples .wrap {
+  display: grid; grid-template: 'title stage' auto 'switches stage' 1fr 'footer footer' auto / 34% minmax(0,1fr);
+  column-gap: 7%; row-gap: clamp(32px,3cqw,54px); max-width: 1500px;
+}
+.samples :focus-visible {outline-color: var(--paper);}
+.samples header {grid-area: title;}
+.samples header p {color: var(--subtle); max-width: 34ch;}
+.samples .selection {grid-area: footer; border-top: 1px solid var(--rule); padding-top: 1.5em; align-items: baseline;}
+.samples details {flex: 1; min-width: 190px;}
+.samples summary {width: fit-content; padding-block: .75em; cursor: pointer;}
+.samples .choice {color: var(--paper);}
+.samples .choice i {background: none; border-color: currentColor;}
+.samples .choice[aria-pressed=true] i {background: var(--paper); color: var(--ink);}
+.samples .choice:hover .label {text-decoration: underline; text-underline-offset: .25em;}
+.samples .choice:hover i {box-shadow: none;}
+.samples .count {color: var(--subtle);}
+.samples .configure {background: var(--paper); color: var(--ink);}
+.switches {grid-area: switches; align-self: start;}
+.switches button {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start;
+  width: 100%; border-top: 1px solid var(--rule); padding: .6em 1.25em .65em 0;
+  text-align: left; font-size: clamp(1.3rem,2.25cqw,2.2rem); line-height: 1.3;
+  color: var(--subtle); transition: color .15s;
+}
+.switches button span {margin-bottom: .3em; font-size: clamp(.86rem,1.09cqw,1.05rem);}
+.switches [aria-pressed=true], .switches button:hover {color: var(--paper); border-color: currentColor;}
+.switches [aria-pressed=true]::after {
+  content: ''; width: .65em; height: .65em; position: absolute; right: .15em;
+  top: 50%; translate: 0 -50%; border-top: 2px solid; border-right: 2px solid; rotate: 45deg;
+}
+.stage {grid-area: stage;}
+.stage section {display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: center; gap: 1.5em;}
+.stage p {color: var(--subtle); max-width: 52ch; text-align: center; font-size: clamp(.98rem,1.25cqw,1.15rem);}
+.stage .choice {min-height: 48px; padding-inline: 1em; border: 1px solid var(--rule); border-radius: 3px;}
+.instrument {width: min(100%,700px); min-height: min(36cqw,540px); display: flex; flex-direction: column; justify-content: center;}
+.instrument output {font-variant-numeric: tabular-nums;}
+.instrument select {
+  color: var(--paper); background: var(--ink); border: 1px solid var(--rule); border-radius: 3px;
+  min-height: 44px; padding: .3em .6em; max-width: 100%;
+}
+.wheels {width: min(100%,600px); margin-inline: auto; cursor: grab; touch-action: pan-y; user-select: none;}
+.wheels:active {cursor: grabbing;}
+.gear-controls, .game-controls {
+  display: flex; align-items: center; justify-content: space-evenly; gap: 1em; flex-wrap: wrap; margin-top: 1em;
+}
+.gear-controls label {display: flex; align-items: center; gap: .8em;}
+.gear-controls label:nth-child(2) {flex: 1 0 175px; white-space: nowrap;}
+.gear-controls input {flex: 1; min-width: 66px; width: 100%; height: 38px; accent-color: var(--paper); margin: 0; cursor: ew-resize;}
+.gear-controls output {min-width: 7.3em; text-align: right;}
+.lamps {display: grid; grid-template-columns: repeat(5,1fr); width: min(90%,410px); margin: 0 auto; gap: clamp(6px,.75cqw,12px);}
+.lamps button {
+  aspect-ratio: 1; border: 1px solid var(--rule); border-radius: 9%; display: grid; place-items: center;
+  box-shadow: 0 3px 0 var(--rule),inset 1px 2px 0 #ffffff15;
+  background: color-mix(in oklab, var(--paper) 8%, var(--ink));
+}
+.lamps button::before {content: ''; width: 42%; aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--rule);}
+.lamps button[aria-pressed=true] {color: var(--on-shell); background: var(--shell); border-color: currentColor;}
+.lamps button[aria-pressed=true]::before {background: currentColor;}
+.lamps button:active {translate: 0 2px; box-shadow: none;}
+.game-controls {width: min(100%,410px); margin: 2em auto 0; gap: 1.25em;}
+.game-controls output {margin-right: auto;}
+.game-controls button {min-height: 44px; text-decoration: underline; text-underline-offset: .24em;}
+.ohms {text-align: center; font-size: clamp(2.2rem,5.4cqw,5rem);}
+.band-controls {display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .85em; text-align: center;}
+.band-controls select {display: block; margin: .6em auto 0; width: 100%;}
+@container (max-width: 1030px) {
+  .gear-controls label:nth-child(2) {order: 3; flex-basis: 100%;}
+  .gear-controls {justify-content: space-between;}
+  .band-controls {font-size: .89rem;}
+}
+@container (max-width: 850px) {
+  .samples .wrap {grid-template: 'title' 'switches' 'stage' 'footer' / minmax(0,1fr); max-width: 670px; row-gap: 1.6em;}
+  .samples header p {max-width: none;}
+  .switches {display: flex; gap: 1em;}
+  .switches button {font-size: clamp(.98rem,3.65cqw,1.3rem); padding-right: 0;}
+  .switches button span {font-size: .85rem;}
+  .switches [aria-pressed=true] {box-shadow: inset 0 2px 0 currentColor;}
+  .switches [aria-pressed=true]::after {display: none;}
+  .stage section {gap: 1em;}
+  .instrument {min-height: 0;}
+  .stage .choice {width: 100%;}
+  .samples .selection {row-gap: .8em; padding-top: .55em;}
+  .samples details {flex-basis: 100%;}
+  .samples .configure {margin-left: auto;}
+}
+@container (max-width: 480px) {
+  .switches {gap: .5em;}
+  .gear-controls, .game-controls {gap: .5em; font-size: .93rem;}
+  .band-controls {grid-template-columns: repeat(2,1fr);}
+  .band-controls select {margin-top: .2em;}
+  .instrument svg:not(.wheels) path:last-child {display: none;}
+  .samples .selection {column-gap: .5em;}
+  .samples .configure {gap: 1em; padding-inline: .85em;}
+}

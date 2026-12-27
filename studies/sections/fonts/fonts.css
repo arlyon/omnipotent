@@ -1,0 +1,13 @@
+/* Google Fonts Latin variable faces. Each adjacent OFL file identifies its authors. */
+@font-face{font-family:'Libre Baskerville';font-weight:400 700;font-display:swap;src:url(librebaskerville.woff2) format('woff2')}
+@font-face{font-family:'Schibsted Grotesk';font-weight:400 900;font-display:swap;src:url(schibstedgrotesk.woff2) format('woff2')}
+@font-face{font-family:'Work Sans';font-weight:100 900;font-display:swap;src:url(worksans.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-weight:100 700;font-stretch:75% 100%;font-display:swap;src:url(ibmplexsans.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-style:italic;font-weight:100 700;font-stretch:75% 100%;font-display:swap;src:url(ibmplexsans-italic.woff2) format('woff2')}
+@font-face{font-family:'Libre Baskerville';font-style:italic;font-weight:400 700;font-display:swap;src:url(librebaskerville-italic.woff2) format('woff2')}
+@font-face{font-family:'Schibsted Grotesk';font-style:italic;font-weight:400 900;font-display:swap;src:url(schibstedgrotesk-italic.woff2) format('woff2')}
+@font-face{font-family:'Work Sans';font-style:italic;font-weight:100 900;font-display:swap;src:url(worksans-italic.woff2) format('woff2')}
+/* Allo Variable 1.205 (Josh Puckett): wght, opsz and ROND. */
+@font-face{font-family:Allo;font-weight:100 900;font-display:swap;src:url(allo.woff2) format('woff2')}
+@font-face{font-family:RedHat;font-weight:500;font-display:swap;src:url('/assets/fonts/RedHatDisplay-Medium.otf') format('opentype')}
+@font-face{font-family:RedHat;font-weight:600;font-display:swap;src:url('/assets/fonts/RedHatDisplay-SemiBold.otf') format('opentype')}

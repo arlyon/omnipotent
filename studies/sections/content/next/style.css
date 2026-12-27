@@ -1,0 +1,172 @@
+.root {overflow-wrap: anywhere;}
+h2 {font-size: calc(clamp(2.25rem,5cqw,5rem)*var(--scale));}
+h2 span {color: var(--accent);}
+p {color: var(--muted); font-size: clamp(1rem,1.36cqw,1.25rem);}
+button, input, summary {scroll-margin-top: 1rem;}
+.actions, .configure, .label {display: flex; align-items: center; justify-content: center;}
+.actions {gap: clamp(1rem,1.5cqw,1.7rem); flex-wrap: wrap;}
+.count {font-variant-numeric: tabular-nums; color: var(--muted);}
+.configure {background: var(--ink); color: var(--paper); min-height: 48px; padding: .75em 1.18em; gap: 1.8em; border-radius: 4px;}
+.configure:hover {background: var(--accent);}
+.label {gap: .45em; min-height: 44px;}
+.label i {width: 1.18em; height: 1.18em; border: 1px solid var(--muted); border-radius: 50%; display: grid; place-items: center; flex: none;}
+.label svg {width: 90%; height: 90%; stroke-width: 2px;}
+.pick:not([aria-pressed=true]) .label svg + svg, .pick[aria-pressed=true] .label svg:first-child {display: none;}
+.pick[aria-pressed=true] .label {color: var(--accent);}
+.pick[aria-pressed=true] i {color: var(--paper); background: var(--accent); border-color: var(--accent);}
+@media (hover:hover) {
+  .pick:hover .label {color: var(--accent);}
+  .pick:hover i {box-shadow: 0 0 0 4px var(--wash); border-color: var(--accent);}
+}
+
+/* The two lighter drawings at each edge leave room for the centre lines. */
+.spread {
+  display: grid; grid-template-columns: repeat(24,minmax(0,1fr));
+  align-items: center; justify-items: center; max-width: 1540px;
+  margin-inline: auto; padding: clamp(32px,3cqw,50px) var(--gutter);
+}
+.spread header {grid-area: 2/6/3/20; text-align: center; align-self: start; padding-block: .8rem 5em;}
+.spread h2 {max-width: 15ch; margin-inline: auto; font-size: calc(clamp(2.1rem,5.3cqw,5.25rem)*var(--scale));}
+.spread p {margin: 1em auto 0; min-height: 2.4em;}
+.spread .actions {grid-area: 2/6/3/20; align-self: end; margin-bottom: 1em;}
+.spread .pick {width: var(--size); font-size: clamp(.94rem,1.24cqw,1.16rem);}
+.spread [data-item=Wikipedia] {grid-area: 1/2/2/8; --size: 85%; padding-top: 6%;}
+.spread [data-item=Education] {grid-area: 1/8/2/12; --size: 80%; align-self: start; padding-top: 6%;}
+.spread [data-item=Games] {grid-area: 1/13/2/19; --size: 85%; align-self: start;}
+.spread [data-item=Apps] {grid-area: 1/20/2/24; --size: 80%; padding-top: 16%;}
+.spread [data-item=Books] {grid-area: 2/1/3/5; --size: 98%;}
+.spread [data-item=Maps] {grid-area: 2/20/3/25; --size: 100%;}
+.spread [data-item=Reference] {grid-area: 3/3/4/7; --size: 96%; align-self: start;}
+.spread [data-item="AI models"] {grid-area: 3/8/4/13; --size: 87%; padding-top: 4%;}
+.spread [data-item=Research] {grid-area: 3/14/4/18; --size: 78%; align-self: end;}
+.spread [data-item="Your files"] {grid-area: 3/19/4/24; --size: 87%; align-self: start;}
+.spread .pick > svg {
+  width: 100%; overflow: visible; filter: drop-shadow(1px 2px 1px #30170930) drop-shadow(2px 7px 5px #3017091f);
+  transition: opacity .21s;
+}
+.spread:has(.pick:focus-visible) .pick:not(:focus-visible) > svg {opacity: .38;}
+@media (hover:hover) {
+  .spread:has(.pick:hover):not(:has(.pick:focus-visible)) .pick:not(:hover) > svg {opacity: .38;}
+}
+@container (max-width: 830px) {
+  .spread {grid-template-columns: repeat(12,minmax(0,1fr)); max-width: 590px; row-gap: .55em;}
+  .spread header, .spread .actions {grid-area: auto / 1 / auto / -1; padding: 0; margin: 0;}
+  .spread p {min-height: 3em;}
+  .spread .pick {grid-area: auto / span 6; align-self: center; padding: 0; min-width: min(100%,7.1rem);}
+  .spread .pick:is([data-item=Wikipedia],[data-item=Games],[data-item=Maps],[data-item="Your files"]) {grid-column: span 7;}
+  .spread .pick:is([data-item=Education],[data-item=Apps],[data-item=Books],[data-item=Research]) {grid-column: span 5;}
+  .spread .pick:nth-of-type(even) {margin-top: 2.4em;}
+  .spread [data-item=Maps] {width: 92%;}
+  .spread .actions {margin-top: .5em;}
+}
+
+.capacity {
+  max-width: 1540px; margin: auto; padding: clamp(34px,3.5cqw,54px) var(--gutter);
+  display: grid; grid-template: 'intro fan' auto 'result fan' 1fr 'files files' auto 'foot foot' auto / minmax(0,46fr) minmax(0,54fr);
+}
+.capacity header {grid-area: intro; padding-top: clamp(1rem,4cqw,4rem);}
+.capacity header p {margin-top: 1em; max-width: 36ch;}
+.capacity h2 {font-size: calc(clamp(2.5rem,5.5cqw,5.5rem)*var(--scale));}
+.result {grid-area: result; align-self: center; padding-block: 2.2rem;}
+.limit {font-size: min(7.25cqw,7rem,calc(68cqw / var(--digits)),calc(69rem / var(--digits))); line-height: 1.1; letter-spacing: -.055em; color: var(--accent);}
+.unit {font-size: clamp(1.1rem,1.8cqw,1.7rem); color: var(--ink); margin-block: .3em .6em;}
+.assumption, .excluded, .foot p, .density {font-size: clamp(.9rem,1.08cqw,1rem); color: var(--muted);}
+.capacity figure {grid-area: fan; align-self: center; max-width: 610px; width: 100%; justify-self: end;}
+.fan {width: 100%;}
+.capacity figcaption {width: 65%; margin: -6% auto 0; text-align: center;}
+.capacity input[type=range] {display: block; width: calc(100% * 5/6 + 16px); cursor: ew-resize; margin: auto; height: 44px; touch-action: pan-y;}
+.sizes {display: flex; align-items: center; font-variant-numeric: tabular-nums; margin-top: -8px;}
+.sizes button {flex: 1; min-height: 44px; font-size: clamp(.87rem,1.2cqw,1.05rem); color: var(--muted);}
+.sizes button[aria-pressed=true] {color: var(--accent); font-weight: 650;}
+.sizes button:is(:hover,[aria-pressed=true]) {text-decoration: underline; text-underline-offset: 5px;}
+.samples {grid-area: files; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); padding: 1.65em 0 1.45em; margin-top: 2.3em; border-block: 1px solid var(--line);}
+.samples > div {text-align: center; padding: 0 .45em;}
+.samples .pick {width: 100%; display: flex; flex-direction: column; align-items: center;}
+.samples .pick > svg {width: 2.35rem;}
+.samples .label {font-size: clamp(1rem,1.42cqw,1.35rem);}
+.samples .detail, .bytes {font-size: clamp(.85rem,1.12cqw,1rem); color: var(--muted);}
+.bytes:not(:empty) {padding-top: .55em; color: var(--ink);}
+.local {position: relative; display: inline-grid; align-items: center; text-decoration: underline; text-underline-offset: 4px; font-size: clamp(.9rem,1.1cqw,1rem); min-height: 44px; margin-bottom: -.75em;}
+.local input {position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;}
+.local:focus-within {outline: 2px solid var(--accent);}
+.foot {grid-area: foot; display: flex; align-items: baseline; flex-wrap: wrap; gap: .5em 2em; padding-top: 1.25em;}
+.foot summary {width: fit-content; padding: .7em 0; cursor: pointer;}
+.foot details[open] {flex: 1 1 100%;}
+.foot dl, .foot p {margin-block: 1em;}
+.foot dt {margin-top: .65em;}
+.foot dd {font-family: monospace; font-size: .85rem; color: var(--muted);}
+.foot .actions {margin-left: auto;}
+.others {display: flex; flex-wrap: wrap; gap: .5em 1.5em;}
+@container (max-width: 960px) {
+  .capacity figcaption {width: 84%; margin-top: .1em;}
+  .samples {grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.6em .3em;}
+  .samples > div:last-child {grid-column: 1/-1; display: flex; justify-content: center; align-items: center; gap: 1em;}
+  .samples > div:last-child .pick {width: auto;}
+  .samples > div:last-child .pick > svg {display: none;}
+  .local {flex: none; margin: 0;}
+}
+@container (max-width: 740px) {
+  .capacity {grid-template: 'intro' 'fan' 'result' 'files' 'foot' / minmax(0,1fr); max-width: 550px;}
+  .capacity header {padding: 0;}
+  .capacity figure {margin-top: 1.3em;}
+  .capacity figcaption {width: 100%; margin-top: .1em;}
+  .limit {font-size: min(12.8cqw,4rem,calc(138cqw / var(--digits)),calc(41rem / var(--digits)));}
+  .result {padding-block: 1.2em 0; min-height: 10.6em;}
+  .samples {margin-top: 1.5em;}
+  .samples > div {padding: 0;}
+  .foot {padding-top: .6em; gap: .75em 1em; justify-content: space-between;}
+  .foot .actions {margin: 0; flex-basis: 100%; justify-content: space-between;}
+}
+
+.scenes {max-width: 1540px; padding: clamp(38px,4cqw,62px) var(--gutter); margin: auto;}
+.scenes header, .use {display: flex; justify-content: space-between; gap: 1.25rem; align-items: center;}
+.scenes header {align-items: flex-end;}
+.roles {display: flex; gap: clamp(.75em,2.4cqw,2em); font-size: clamp(1.08rem,1.6cqw,1.5rem);}
+.roles label {display: grid; place-items: center; min-height: 48px; position: relative; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent;}
+.roles input {position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0;}
+.roles label:has(:checked) {color: var(--accent); border-color: currentColor;}
+.roles label:hover {color: var(--accent);}
+.roles label:has(:focus-visible) {outline: 2px solid var(--accent); outline-offset: 4px;}
+.panorama {
+  height: clamp(225px,32cqw,488px); margin: clamp(30px,2.6cqw,44px) auto;
+  position: relative; display: grid; justify-items: center; cursor: grab; touch-action: pan-y; user-select: none; overflow-x: clip;
+}
+.panorama:active {cursor: grabbing;}
+.world {
+  position: absolute; width: 100%; height: 100%; pointer-events: none;
+  mask-image: linear-gradient(to right,transparent,#000 9% 91%,transparent);
+}
+.world > g {animation: develop .42s ease-out;}
+@keyframes develop {from {opacity: .08;}}
+@keyframes trace {from {stroke-dashoffset: 1;}}
+.feature {stroke-dasharray: 1; animation: trace .8s ease-out;}
+.machine {
+  position: absolute; height: 99%; aspect-ratio: 240/420; pointer-events: none;
+  filter: drop-shadow(0 0 12px var(--paper)) drop-shadow(0 6px 3px #19161e29);
+}
+.machine svg {height: 100%;}
+.machine > svg {width: 100%;}
+.machine use[href="#body"][fill="var(--paper)"] {fill: var(--trim);}
+.screen {position: absolute; top: 36%; left: 23.5%; width: 62%; height: 12.76%; color: #282524;}
+.screen svg {margin-inline: auto;}
+.use {min-height: 6em;}
+.use p {width: 47%; max-width: 50ch; color: var(--ink);}
+.use .pick {padding: .2em 1em; font-size: 1.07rem; border: 1px solid var(--line); border-radius: 4px;}
+.use .pick[aria-pressed=true] {border-color: var(--accent);}
+@container (max-width: 940px) {
+  .scenes header {align-items: center;}
+  .use {flex-wrap: wrap; gap: 1rem .5rem;}
+  .use p {width: 100%; max-width: 54ch; min-height: 3em;}
+}
+@container (max-width: 770px) {
+  .scenes header {display: block;}
+  .roles {margin-top: 1.3em; justify-content: space-between; gap: .2em; font-size: clamp(.95rem,4.5cqw,1.15rem); max-width: 27em;}
+  .panorama {height: clamp(176px,54cqw,300px); margin: 1.4em calc(-1 * var(--gutter));}
+  .machine {height: 94%; align-self: center;}
+  .world {mask-image: none;}
+}
+@container (max-width: 500px) {
+  .use .pick {width: 100%;}
+  .use p {min-height: 6em;}
+  .use .actions {width: 100%; justify-content: space-between;}
+}

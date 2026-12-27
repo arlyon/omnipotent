@@ -1,0 +1,90 @@
+@import '../style.css';
+
+/* The two scales of the same file share a footprint, even mid-transition. */
+.root { display:grid; align-items:center; grid-template-columns:minmax(0,1fr); }
+.detail { display:contents; }
+.spread,.microscope { grid-area:1/1; min-width:0; width:100%; transition:opacity .2s ease-out,transform .34s ease-out; }
+.spread[inert],.microscope[inert] { opacity:0; pointer-events:none; }
+.spread[inert] { transform:translateY(-8px); }
+.microscope[inert] { transform:translateY(12px); }
+@media (prefers-reduced-motion:no-preference) {
+  .spread:not([inert]),.microscope:not([inert]) { transition-delay:.14s; }
+  .microscope:not([inert]) .fan { animation:unfold .3s .14s both; transform-origin:top; }
+  @keyframes unfold { from { transform:scaleY(0); } }
+}
+:where(input,button,a) { scroll-margin-block:12px; }
+
+.spread h2 { margin-top:0; }
+.lede { max-width:42ch; line-height:1.43; }
+.lede + .lede { margin-top:.75em; }
+.parts { margin-top:clamp(24px,3cqw,46px); }
+.instruction,.download,.back,.guide {
+  font:400 clamp(.8rem,1.08cqw,1rem)/1.4 var(--mono);
+  color:var(--accent);
+}
+.instruction { margin-bottom:.9em; }
+.part button { gap:.72em; }
+.part button.selected { color:var(--accent); }
+.part button.selected .no { background:var(--accent); color:var(--paper); }
+.part button svg { transition:transform .2s; }
+.part button:is(:hover,:focus-visible) svg { transform:translateX(3px); }
+@supports (color:contrast-color(red)) {
+  .exploded .plate.selected { color:contrast-color(var(--paint)); stroke:currentColor; }
+}
+.exploded .plate:not(.selected):hover { --face:var(--paper); color:var(--muted); }
+.exploded .leader { transition:color .2s; }
+.exploded .leader .marker { transition:fill .2s; }
+.anatomy figure { text-align:center; }
+.back,.download { display:inline-flex; align-items:center; gap:.65em; min-height:44px; }
+.download { margin-top:4px; }
+.back:hover,.back:focus-visible,.download:hover,.microscope a:hover { text-decoration:underline; text-underline-offset:.25em; }
+
+/* Keep the full-file strip at byte scale. The band locates the current layer. */
+.microscope header { display:contents; }
+.toolbar { display:flex; align-items:center; justify-content:space-between; position:sticky; top:var(--top); z-index:1; background:var(--paper); }
+.microscope :is(input,button):not(.back) { scroll-margin-top:56px; }
+.microscope h2 { display:flex; gap:.35em; align-items:center; font-size:calc(clamp(2rem,4.6cqw,4.5rem)*var(--scale)); margin:.24em 0 .28em; }
+.microscope .name { color:var(--ink); }
+.microscope .no { font-size:.35em; flex:none; background:var(--accent); color:var(--paper); }
+.microscope .description { font-size:clamp(1rem,1.45cqw,1.4rem); line-height:1.4; min-height:2.8em; color:var(--muted); }
+.octet.adjacent { background:var(--wash); }
+.microscope figure { margin-top:clamp(18px,2.3cqw,36px); }
+.guide { display:flex; justify-content:space-between; gap:1em; margin-bottom:1.15em; }
+.extent { position:absolute; inset-block:0; background:color-mix(in oklab,var(--accent) 15%,transparent); border-bottom:2px solid var(--accent); }
+.strip svg { position:relative; }
+.strip input,.separation input { touch-action:pan-y; }
+.reading { font-size:clamp(1rem,1.4cqw,1.4rem); }
+.reading p { max-width:76ch; }
+
+@container (max-width:1000px) {
+  .steps { justify-content:center; gap:1em; }
+  .jump { justify-content:center; }
+}
+@container (max-width:830px) {
+  .anatomy figure { width:min(100%,400px); margin:24px auto 0; }
+  .spread h2 { font-size:calc(clamp(1.95rem,9.4cqw,3.75rem)*var(--scale)); }
+  .spread { justify-self:center; }
+  .lede { max-width:58ch; }
+  .parts { margin-top:18px; }
+  .microscope h2 { margin:.55em 0 .4em; }
+  .microscope .no { font-size:max(.34em,.8rem); }
+  .microscope .description { min-height:4.2em; }
+  .steps { gap:.65em; }
+}
+@container (max-width:500px) {
+  .part button { gap:.6em; }
+  .part .size { font-size:.74rem; }
+  .microscope h2 { font-size:min(7.8cqw * var(--scale),8cqw - 2px); }
+  .microscope .description { min-height:5.6em; }
+  .guide { display:block; }
+  .guide span { display:block; margin-bottom:.35em; color:var(--ink); }
+  .microscope a,.back { gap:.35em; font-size:.76rem; }
+  .jump { gap:.25em; }
+  .jump button { padding-inline:.55em; }
+}
+@container (max-width:360px) {
+  .reading { min-height:8em; }
+}
+@media (max-height:720px) {
+  .microscope { align-self:end; }
+}

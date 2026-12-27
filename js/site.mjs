@@ -95,6 +95,9 @@ document.querySelectorAll('[data-screen]').forEach((button) => {
 
 const story = document.querySelector('#story');
 const viewport = document.querySelector('#product-viewport');
+import { finishes } from './bench-labels.mjs';
+import { applyFinish, preferredFinish, field } from './finish.mjs';
+
 const host = document.querySelector('#model-host');
 const status = document.querySelector('#model-status');
 const assemblyButton = document.querySelector('#assembly-toggle');
@@ -109,6 +112,29 @@ const countLabel = document.querySelector('#collection-count');
 const stage = document.querySelector('.product-stage');
 const bubbles = new Map([...document.querySelectorAll('[data-bubble]')].map((element) => [element.dataset.bubble, element]));
 let model = null, paused = false, separated = null, queued = false, lastProgress = 0;
+const chooser = document.querySelector('.finishes');
+const finishLabel = document.createElement('span');
+finishLabel.setAttribute('aria-live', 'polite');
+function choose(name) {
+  applyFinish(name);
+  model?.palette(...finishes[name]);
+  finishLabel.textContent = name;
+  for (const button of chooser.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.title === name));
+  for (const link of document.querySelectorAll('[data-bench]')) {
+    link.href = `workbench.html${field ? '?variant=field' : ''}#mode=${link.dataset.bench}&colour=${name}&case=1`;
+  }
+}
+for (const [name, [a,b]] of Object.entries(finishes)) {
+  const button = document.createElement('button');
+  button.title = name;
+  button.setAttribute('aria-label', name);
+  button.style.background = `linear-gradient(125deg,${a} 50%,${b} 50%)`;
+  button.onclick = () => choose(name);
+  chooser.append(button);
+}
+chooser.append(finishLabel);
+chooser.hidden = false;
+choose(preferredFinish());
 let anchor = { x: 0.5, y: 0.43 }, lastCount = -1;
 
 function progress() {
@@ -209,6 +235,7 @@ async function startModel() {
         }
       },
     });
+    model.palette(...finishes[finishLabel.textContent]);
     updateMotion();
   } catch {
     showFallback();
