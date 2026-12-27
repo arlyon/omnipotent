@@ -105,7 +105,7 @@ figcaption { text-align:center; color:var(--muted); margin-top:.4em; }
 .strip input::-moz-range-thumb { width:1px; height:44px; }
 .strip:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:6px; }
 .fan { width:100%; height:clamp(35px,4.6cqw,78px); stroke:var(--accent); fill:color-mix(in oklab,var(--accent) 7%,transparent); }
-.octets { display:grid; grid-template-columns:repeat(8,1fr); border-block:1px solid var(--accent); }
+.octets { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); border-block:1px solid var(--accent); }
 .octet { display:grid; justify-items:center; gap:clamp(8px,1cqw,1rem); padding-block:1.25em 1.6em; border-left:1px solid var(--line); }
 .octet:last-child { border-right:1px solid var(--line); }
 .at { color:var(--muted); }

@@ -84,7 +84,7 @@ function swatches(node){
     if(e.type==='pointerup'||drag.active)change({finish:e.type==='pointerup'?drag.name:state.finish});drag=null;
   };
 }
-function cad(host,{yaw=-.44,pitch=.18,open=false,maxZoom=1}={}){
+function cad(host,{yaw=-.44,pitch=.18,open=false,maxZoom=1,onReady}={}){
   host.classList.add('cad');
   const drawing=host.querySelector('.cad-device');
   if(!drawing){
@@ -103,7 +103,7 @@ function cad(host,{yaw=-.44,pitch=.18,open=false,maxZoom=1}={}){
     };
     try{
       const {createModel}=await import('../../js/model.mjs');
-      instance=await createModel(host,{onReady(){},onFailure:fallback,maxZoom});
+      instance=await createModel(host,{onReady,onFailure:fallback,maxZoom,screenCanvas:drawing?.querySelector('canvas')});
       if(!instance.palette)return;
       host.removeAttribute('aria-describedby');
       colours.add(instance);instance.setView(yaw,pitch);
@@ -168,7 +168,7 @@ function legacy(host,name){
 }
 // Independent phases avoid a fixed bounce. Pause the clock (not the pose)
 // while held, so release is continuous even with focus or hover remaining.
-function floatObject(root,object){
+function floatObject(root,object,floatParts){
   let time=0, last, frame;
   const held=new Set();
   function drift(now){
@@ -177,11 +177,12 @@ function floatObject(root,object){
     const y=5*Math.sin(time*.93)+3*Math.sin(time*.507)+2*Math.sin(time*1.327);
     const tilt=1.15*Math.sin(time*.61)+.56*Math.sin(time*1.083);
     object.style.transform=`translateY(${y}px) rotate(${tilt}deg)`;
+    floatParts?.(time);
     frame=requestAnimationFrame(drift);
   }
   function sync(){
     cancelAnimationFrame(frame);
-    if(reduced.matches){object.style.removeProperty('transform');return;}
+    if(reduced.matches){object.style.removeProperty('transform');floatParts?.(null);return;}
     if(document.hidden||held.size||!root.classList.contains('in-view'))return;
     last=performance.now();frame=requestAnimationFrame(drift);
   }
@@ -207,11 +208,12 @@ async function show(key,v){
   shadow.append(root);
   try{
     const {mount}=await import(`./${folder}/index.mjs`);
-    await mount(root,v,lab);links(root);section.dataset.ready='true';
+    const sectionMotion=await mount(root,v,lab);
+    links(root);section.dataset.ready='true';
     if(home&&key==='hero')home.querySelector('.static-intro')?.remove();
     const object=root.querySelector('.levitate');
     if(object||root.querySelector('.network')){
-      const sync=object&&floatObject(root,object);
+      const sync=object&&floatObject(root,object,sectionMotion?.floatParts);
       new IntersectionObserver(([entry])=>{
         root.classList.toggle('in-view',entry.isIntersecting);
         sync?.();

@@ -8,13 +8,25 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     page.on('response',response=>{if(response.status()>=400)errors.push(response.url());});
-    await page.goto(base);
+    // Hold the mesh back to verify that the drawing already has its real screen.
+    let releaseModel;
+    const heldModel=new Promise(resolve=>{releaseModel=resolve;});
+    await page.route('**/assembly.glb',async route=>{await heldModel;await route.continue();});
+    await page.goto(base,{waitUntil:'domcontentloaded'});
     const section=key=>page.locator(`main > [data-key=${key}]`);
     await page.locator('main > [data-ready]').nth(9).waitFor({state:'attached'});
     assert.equal(await page.locator('h1').count(),1);
     const hero=section('hero');
+    const ink=hero.locator('.cad-device canvas');
+    await ink.waitFor();
+    await hero.locator('.cad-device canvas[aria-label*="Library ready"]').waitFor();
+    const pixels=await ink.evaluate(c=>c.toDataURL());
+    assert.equal(await hero.locator('.machine[data-seated]').count(),0);
+    releaseModel();
     await hero.locator('.machine[data-seated]').waitFor({timeout:60000});
-    const canvas=hero.locator('.machine canvas');
+    await ink.waitFor({state:'hidden'});
+    assert.equal(await ink.evaluate(c=>c.toDataURL()),pixels);
+    const canvas=hero.locator('.machine > canvas');
     const start=await canvas.boundingBox();
     assert.ok(Math.abs(await canvas.evaluate(c=>c.clientHeight/innerHeight)-.765)<.005);
     const covers=hero.locator('.stream .print');
@@ -40,6 +52,7 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
     console.log('PASS: public hero, supersampling and natural scroll');
     await canvas.evaluate(c=>c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
     await hero.locator('.machine[data-unavailable][role=img] .cad-device').waitFor();
+    assert.equal(await ink.evaluate(c=>c.toDataURL()),pixels);
     assert.equal(await hero.locator('.machine[tabindex]').count(),0);
     const paths=section('paths');
     await paths.locator('.cable').click();
@@ -73,6 +86,47 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
     await rail.evaluate(el=>el.scrollIntoView({behavior:'instant',block:'center'}));
     const separation=()=>rail.evaluate(el=>el.valueAsNumber);
     const open=await separation();
+    const poses=()=>hardware.locator('.assembly [data-part]').evaluateAll(parts=>
+      Object.fromEntries(parts.map(el=>[el.dataset.part,el.getAttribute('transform')])));
+    const framing=()=>hardware.locator('.drawing').getAttribute('viewBox');
+    const fullFrame=await framing();
+    const first=await poses();
+    await page.waitForFunction(before=>{
+      const root=document.querySelector('[data-key=hardware]').shadowRoot;
+      return ['bolts','cap','sled','host'].every(name=>
+        root.querySelector(`[data-part="${name}"]`).getAttribute('transform')!==before[name]);
+    },first);
+    assert.equal(await framing(),fullFrame,'idle floating must not change zoom or centring');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(()=>!document.querySelector('[data-key=hardware]').shadowRoot.querySelector('.plate').style.transform);
+    const frames=await hardware.locator('.drawing').evaluate(async svg=>{
+      const slider=svg.closest('.exploded').querySelector('input'),samples=[];
+      for(const value of [0,19,41,100,162,188]){
+        slider.value=value;slider.dispatchEvent(new Event('input'));
+        // Measure after the browser commits the SVG transforms and viewBox together.
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const box=svg.getBoundingClientRect();
+        const points=[...svg.querySelectorAll('[data-part] .contour')].flatMap(path=>{
+          const ctm=path.getScreenCTM(),length=path.getTotalLength();
+          return Array.from({length:501},(_,i)=>path.getPointAtLength(i*length/500).matrixTransform(ctm));
+        });
+        const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+        samples.push({zoom:box.width/svg.viewBox.baseVal.width,
+          left:(Math.min(...xs)-box.left)/box.width,right:(box.right-Math.max(...xs))/box.width,
+          top:(Math.min(...ys)-box.top)/box.height,bottom:(box.bottom-Math.max(...ys))/box.height});
+      }
+      return samples;
+    });
+    for(const [i,{zoom,left,right,top,bottom}] of frames.entries()){
+      assert.ok(Math.abs(left-right)<.01 && Math.abs(top-bottom)<.01);
+      assert.ok(Math.abs(Math.min(left,right,top,bottom)-.06)<.01);
+      if(i)assert.ok(zoom<=frames[i-1].zoom);
+    }
+    assert.ok(frames[0].zoom>1.5*frames.at(-1).zoom);
+    const still=await poses();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.deepEqual(await poses(),still);
+    await page.emulateMedia({reducedMotion:'no-preference'});
     await rail.hover();
     await page.mouse.wheel(-50,0);
     await page.waitForFunction(max=>document.querySelector('[data-key=hardware]').shadowRoot.querySelector('.pull input').valueAsNumber<max,open);
@@ -89,7 +143,9 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
     await page.waitForFunction(value=>document.querySelector('[data-key=hardware]').shadowRoot.querySelector('.pull input').valueAsNumber>value,released);
     await rail.press('Home');
     assert.equal(await separation(),0);
-    console.log('PASS: horizontal wheel, flick inertia and keyboard interruption');
+    const closed=await poses();
+    for(const part of ['bolts','cap','host'])assert.equal(closed[part],closed.sled);
+    console.log('PASS: independent float, reduced motion, reassembly, horizontal wheel, flick inertia and keyboard interruption');
     const device=section('device');
     await device.scrollIntoViewIfNeeded();
     await device.locator('.runtime[data-status=ready]').waitFor({timeout:60000});
@@ -100,7 +156,7 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
     assert.match(await builder.locator('.bench').getAttribute('href'),/stack=head,battery,battery,usb/);
     const ids=await builder.locator('.layer.in').evaluateAll(layers=>layers.map(l=>l.dataset.cad));
     assert.deepEqual(ids,['sled','sled','usb']);
-    for(const width of [1280,390,320]){
+    for(const width of [1280,700,681,680,390,320]){
       await page.setViewportSize({width,height:840});
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`page overflows at ${width}`);
@@ -118,6 +174,7 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
     await mobile.goto(`${base}/?colour=Original`);
     const drawing=mobile.locator('[data-key=hero] .machine[data-unavailable] .cad-device');
     await drawing.waitFor();
+    assert.equal(await drawing.locator('canvas').evaluate(c=>c.toDataURL()),pixels);
     assert.ok(Math.abs(await drawing.evaluate(el=>el.parentElement.clientHeight/innerHeight)-.57)<.005);
     assert.ok(await mobile.locator('.stream .slot').first().evaluate(async el=>{
       const before=el.style.transform;

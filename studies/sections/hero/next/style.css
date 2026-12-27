@@ -44,8 +44,8 @@ figure .machine:focus-visible {outline: none}
   border-radius: .6rem;
   pointer-events: none;
 }
-figure .machine .cad-device {position:absolute;inset:0;width:100%;height:100%;--stroke:1.55px}
-figure .machine[data-seated] .cad-device {display:none}
+figure .machine .cad-device {position:absolute;inset:0;width:100%;height:100%;--stroke:1.55px;pointer-events:none}
+figure .machine[data-seated] .cad-device {visibility:hidden}
 figcaption {
   position: absolute;
   inset: auto 0 1%;
@@ -54,7 +54,7 @@ figcaption {
   text-align: center;
   font-size: clamp(.875rem, 1cqw, 1rem);
 }
-.turn, .keys, .machine:not([data-seated]) canvas {display: none}
+.turn, .keys, .machine:not([data-seated]) > canvas {display: none}
 [data-seated]:not(:focus-visible) + figcaption .turn {display: flex; align-items: center; gap: .6em; justify-content: center}
 [data-seated]:focus-visible + figcaption .keys {display: block}
 .intro {

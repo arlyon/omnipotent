@@ -14,8 +14,8 @@ export const definitions=`<defs>
 export function part(name,art,extra='') {
   const fill=(path,paint)=>path?`<path d="${path}" fill="${paint}"/>`:'';
   return `<g data-part="${name}"><g class="engraving" transform="scale(.25)">
-    ${fill(art.outline,name==='cap'?'var(--shell)':'var(--paper)')}
-    ${fill(art.pcb,'var(--paint)')}${fill(art.components,'var(--paper)')}
+    ${fill(art.outline,name==='cap'?'var(--coating)':'var(--paper)')}
+    ${fill(art.pcb,'var(--ink)')}${fill(art.components,'var(--paper)')}
     ${fill(art.case,'var(--coating)')}${extra}
     ${fill(art.display,'var(--edge)')}${fill(art.glass,'var(--paper)')}
     ${[art.cell1,art.cell2,art.cell3].map(d=>fill(d,'url(#sleeve)')).join('')}
@@ -88,12 +88,14 @@ export function motion(svg,{axis,scale,max,initial,lab,render,keys,tap,range}) {
     };
     range.onlostpointercapture=()=>{slider=null;};
   }
-  const local=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform(axis.getScreenCTM().inverse()).y;
+  // Frame changes during separation must not move the pointer's reference frame.
+  const local=(e,inverse)=>new DOMPoint(e.clientX,e.clientY).matrixTransform(inverse).y;
   svg.onpointerdown=e=>{
     const part=e.target.closest('[data-part]');
     if(e.button!==0||!e.isPrimary||!part)return;
     cancelAnimationFrame(frame);
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:local(e),value,part:part.dataset.part,time:e.timeStamp,speed:0};
+    const inverse=axis.getScreenCTM().inverse();
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,inverse,start:local(e,inverse),value,part:part.dataset.part,time:e.timeStamp,speed:0};
     svg.setPointerCapture(e.pointerId);
   };
   svg.onpointermove=e=>{
@@ -101,7 +103,7 @@ export function motion(svg,{axis,scale,max,initial,lab,render,keys,tap,range}) {
     if(!drag.active&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return;
     drag.active=true;
     const previous=value;
-    set(drag.value+(local(e)-drag.start)/scale(drag.part));
+    set(drag.value+(local(e,drag.inverse)-drag.start)/scale(drag.part));
     const dt=Math.max(8,e.timeStamp-drag.time);
     drag.speed=(value-previous)/dt;
     drag.time=e.timeStamp;

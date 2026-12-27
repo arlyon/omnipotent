@@ -5,6 +5,7 @@ import json
 import math
 import struct
 import unittest
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,7 +56,7 @@ class ModelAssets(unittest.TestCase):
         self.assertEqual(doc['buffers'], [{'byteLength': len(binary)}])
         parts = {node['name']: doc['meshes'][node['mesh']]['primitives'][0]['attributes']
                  for node in doc['nodes']}
-        self.assertEqual(len(parts), 73)
+        self.assertEqual(len(parts), 77)
         for name in ('traces', 'board_edge'):
             self.assertIn('TEXCOORD_0', parts[name])
         hinge = next(n for n in doc['nodes'] if n['name'] == 'sdRetainer')
@@ -66,7 +67,7 @@ class ModelAssets(unittest.TestCase):
         card = doc['accessors'][parts['sdCard']['POSITION']]
         for low, high, span in zip(card['min'],card['max'],(.015,.001,.011),strict=True):
             self.assertAlmostEqual(high-low,span)
-        for name in ('displayPortPins', 'radioPortPins', 'uflPlug', 'pigtail', 'bulkhead', 'installedRadio_radioMask'):
+        for name in ('displayPortPins', 'radioPortPins', 'uflPlug', 'pigtail', 'bulkhead', 'installedRadio_moduleMask'):
             self.assertIn(name, parts)
         # J3 faces the screen (+web Z); the battery contacts stay behind it.
         for name in ('displayPortPins', 'epaper_surface'):
@@ -78,8 +79,13 @@ class ModelAssets(unittest.TestCase):
         for name in ('radioClipFront', 'radioClipRear'):
             self.assertEqual(groups[name], 'radioClips')
         self.assertEqual(groups['jackHeel'], 'jack')
-        for name in ('cap', 'screw1', 'screw2'):
+        for name in ('cap_red', 'cap_white', 'screw1', 'screw2', 'faceSeal', 'headSeals'):
             self.assertEqual(groups[name], 'cap')
+        for name in ('cap_red', 'cap_white', 'screw1', 'screw2'):
+            self.assertAlmostEqual(doc['accessors'][parts[name]['POSITION']]['min'][1], -.005, places=6)
+        for name, thickness in [('faceSeal', .00064), ('headSeals', .0004)]:
+            bounds = doc['accessors'][parts[name]['POSITION']]
+            self.assertAlmostEqual(bounds['max'][1] - bounds['min'][1], thickness, delta=.00001)
         for name in ('cover', 'panelBolt1', 'panelBolt2', 'panelBolt3', 'panelBolt4'):
             self.assertEqual(groups[name], 'cover')
         for i in range(1, 4):
@@ -98,17 +104,18 @@ class ModelAssets(unittest.TestCase):
                 self.assertTrue(all(abs(v) < 0.15 for p in points for v in p))
         # Only triangles entirely on the drafted front plane share its normal.
         # Other faces at the same positions must retain their own crease normals.
-        attrs = parts['shell']
+        attrs = parts['shell_red']
         vertices = accessor(doc, binary, attrs['POSITION'])
         normals = accessor(doc, binary, attrs['NORMAL'])
-        triangles = iter(indices['shell'])
+        triangles = iter(indices['shell_red'])
         front = [tri for tri in zip(triangles, triangles, triangles, strict=True)
                  if all(abs(x) < .0227 and y < .0472 and abs(.0178 - y * .0008 / .082 - z) < 1e-7
                         for x, y, z in (vertices[j] for j in tri))]
         self.assertTrue(front)
         self.assertEqual(len({normals[j] for tri in front for j in tri}), 1)
         self.assertEqual(len(accessor(doc, binary, attrs['TEXCOORD_0'])), len(vertices))
-        primitive = next(m for m in doc['meshes'] if m['name'] == 'shell')['primitives'][0]
+        primitives = {m['name']: m['primitives'][0] for m in doc['meshes']}
+        primitive = primitives['shell_red']
         finish = doc['materials'][primitive['material']]
         normal_map = finish['normalTexture']
         pbr = finish['pbrMetallicRoughness']
@@ -116,22 +123,48 @@ class ModelAssets(unittest.TestCase):
         self.assertLess(pbr['roughnessFactor'], .3)
         self.assertIn('KHR_materials_clearcoat', doc['extensionsUsed'])
         self.assertGreater(finish['extensions']['KHR_materials_clearcoat']['clearcoatFactor'], 0)
-        paint = pbr['baseColorTexture']
-        self.assertNotEqual(paint['index'], normal_map['index'])
-        self.assertNotEqual(paint['texCoord'], normal_map.get('texCoord', 0))
-        paint_uv = accessor(doc, binary, attrs[f"TEXCOORD_{paint['texCoord']}"])
-        for (x, y, _), (u, v) in zip(vertices, paint_uv, strict=True):
-            self.assertAlmostEqual(u, .5 + 10 * x, places=6)
-            self.assertAlmostEqual(v, .98 - 10 * y, places=6)
+        # Both parts must meet at the same exterior points on the seated rim.
+        seams = {}
+        for part in ('shell', 'cap'):
+            regions = {}
+            edges = Counter()
+            for colour, sign in [('red', 1), ('white', -1)]:
+                name = f'{part}_{colour}'
+                self.assertEqual(groups[name], part)
+                material = primitives[name]['material']
+                self.assertEqual(material, primitives[f'shell_{colour}']['material'])
+                self.assertNotIn('baseColorTexture', doc['materials'][material]['pbrMetallicRoughness'])
+                self.assertNotIn('TEXCOORD_1', parts[name])
+                self.assertIn('TEXCOORD_0', parts[name])
+                points = accessor(doc, binary, parts[name]['POSITION'])
+                regions[colour] = set(points)
+                corners = iter(indices[name])
+                for a, b, c in zip(corners, corners, corners, strict=True):
+                    for i, j in ((a, b), (b, c), (c, a)):
+                        edges[tuple(sorted((points[i], points[j])))] += 1
+                for x, height, depth in regions[colour]:
+                    # Undo the Y-up export and allow for cubic interpolation in mm.
+                    t = math.pi * (height * 1000 + 1.4) / 30.4
+                    d = math.pi * (-depth * 1000) / 35.2
+                    boundary = -4 + 12*(math.cos(d) - .05*math.cos(3*d)) - 16*(math.sin(t) + .06*math.sin(3*t))
+                    self.assertLess(sign * (x * 1000 - boundary), .002)
+            # Weld by position across both materials: no gaps or internal cut faces.
+            self.assertEqual(set(edges.values()), {2})
+            shared = regions['red'] & regions['white']
+            self.assertTrue(any(abs(z) < .001 for _, _, z in shared))
+            seams[part] = {p for p in shared if abs(p[1]) < 1e-7 and abs(p[2]) > .01779}
+        self.assertNotEqual(primitives['shell_red']['material'], primitives['shell_white']['material'])
+        self.assertEqual(len(seams['shell']), 2)
+        self.assertEqual(seams['shell'], seams['cap'])
         screen_mesh = next(m for m in doc['meshes'] if m['name'] == 'epaper_surface')
         screen_finish = doc['materials'][screen_mesh['primitives'][0]['material']]
         self.assertNotIn('KHR_materials_clearcoat', screen_finish.get('extensions', {}))
         image = doc['images'][doc['textures'][normal_map['index']]['source']]
         start = doc['bufferViews'][image['bufferView']]['byteOffset']
         self.assertEqual(binary[start:start+8], b'\x89PNG\r\n\x1a\n')
-        shell = doc['accessors'][parts['shell']['POSITION']]
-        # Curved extrema may fall between tessellation vertices (0.09 mm deflection).
-        self.assertAlmostEqual(shell['max'][0] - shell['min'][0], 0.0808, delta=0.00009)
+        left = doc['accessors'][parts['shell_red']['POSITION']]
+        right = doc['accessors'][parts['shell_white']['POSITION']]
+        self.assertAlmostEqual(right['max'][0] - left['min'][0], 0.0808, delta=0.00009)
         screen = parts['epaper_surface']
         xyz = accessor(doc, binary, screen['POSITION'])
         uv = accessor(doc, binary, screen['TEXCOORD_0'])
@@ -139,6 +172,25 @@ class ModelAssets(unittest.TestCase):
         for (x, y, _), (u, v) in zip(xyz, uv, strict=True):
             self.assertAlmostEqual(x, -0.023 + u * 0.05)
             self.assertAlmostEqual(y, 0.063 + (0.5 - v) * 0.05 * 128 / 296)
+
+    def test_pcb_colours(self):
+        for asset, modules in [('assembly', {'installedRadio_moduleMask'}),
+                               ('boards', {'processor', 'radioPackages_moduleMask'})]:
+            doc, _ = load_glb(ASSETS / f'{asset}.glb')
+            blue = set()
+            for node in doc['nodes']:
+                finish = node['extras']['finish']
+                if finish not in ('mask', 'masked', 'moduleMask'):
+                    continue
+                primitive = doc['meshes'][node['mesh']]['primitives'][0]
+                pbr = doc['materials'][primitive['material']]['pbrMetallicRoughness']
+                r, g, b, _ = pbr['baseColorFactor']
+                if finish == 'moduleMask':
+                    blue.add(node['name'])
+                    self.assertTrue(b > 2 * g > r and b > .1)
+                else:
+                    self.assertLess(max(r, g, b), .03)
+            self.assertEqual(blue, modules)
 
     def test_board_studies(self):
         doc, binary = load_glb(ASSETS / 'boards.glb')
@@ -150,7 +202,7 @@ class ModelAssets(unittest.TestCase):
         self.assertEqual(edges, groups - {'processor'})
         for group in groups - {'processor'}:
             nodes = [n for n in doc['nodes'] if n['extras']['part'] == group]
-            self.assertTrue({'ink','brass','green','epoxy','ceramic','nickel'} <= {n['extras']['finish'] for n in nodes})
+            self.assertTrue({'ink','brass','mask','epoxy','ceramic','nickel'} <= {n['extras']['finish'] for n in nodes})
             for node in nodes:
                 primitive = doc['meshes'][node['mesh']]['primitives'][0]
                 if node['extras']['finish'] == 'epoxy':
