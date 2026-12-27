@@ -4,8 +4,7 @@ import { face as shell } from '../../device/plates.mjs';
 import { exchange, fitted } from './stack.mjs';
 import { layerOffsets } from '../../hardware/mechanics.mjs';
 
-const sled = new URL('./sled.svg', import.meta.url).href;
-const base = new URL('./a0.svg', import.meta.url).href;
+import { bindModule, powerModules } from '../../../../js/module-tray.mjs';
 const illustration = src => `<img alt="" draggable="false" src="${src}">`;
 
 
@@ -14,8 +13,7 @@ function markup(sizes) {
     <p>Drag or tap to fit a module. Pull it back to the tray to remove it.</p></header>
   <div class="builder">
     <div class="tray" role="group" aria-label="Power module tray">
-      <button class="part" type="button">${illustration(sled)}<span>Battery sled <i></i></span><small>3 × 21700 cells</small></button>
-      <button class="part" type="button">${illustration(base)}<span>USB-C base <i></i></span><small>Fits underneath</small></button>
+      ${powerModules.map(part => `<button class="part" type="button">${illustration(part.image)}<span>${part.name} <i></i></span><small>${part.detail}</small></button>`).join('')}
     </div>
     <div class="stage">
       <div class="plate"><span>Prototype</span><span class="schematic">Schematic</span></div>
@@ -27,7 +25,7 @@ function markup(sizes) {
             <svg viewBox="0 0 168 212" preserveAspectRatio="none"><path d="M4 28 34 2l130 29-30 26zM4 28v149l130 30 30-26V31m-30 26v150"/></svg>
           </div>
           ${[0,1,2].map(id => `<button type="button" class="layer" data-cad="${id === 2 ? 'usb' : 'sled'}">
-            ${illustration(id === 2 ? base : sled)}<canvas aria-hidden="true"></canvas><i>${icon('minus')}</i></button>`).join('')}
+            ${illustration(powerModules[id === 2 ? 1 : 0].image)}<canvas aria-hidden="true"></canvas><i>${icon('minus')}</i></button>`).join('')}
         </div>
       </div>
       <p class="hint" role="status"></p>
@@ -136,30 +134,18 @@ function installAssembly(root, lab) {
 
   function wire(button, remove, index) {
     const idFor = () => remove ? index : index ? 2 : count === 1 ? 1 - single : 0;
-    let consumed = false;
-    button.onclick = e => {
-      if (e.detail && consumed) return;
-      const next = exchange(count, single, usb, idFor(), remove);
-      if (!next) return;
-      commit(next);
-      if (remove && !e.detail) parts[index === 2 ? 1 : 0].focus({ preventScroll: true });
-    };
-    button.onpointerdown = e => {
-      if (e.button !== 0 || !e.isPrimary || drag) return;
-      consumed = false;
+    function begin() {
+      if (drag) return false;
       const id = idFor(), next = exchange(count, single, usb, id, remove);
-      if (!next) return;
-      drag = { x: e.clientX, y: e.clientY, finger: e.pointerId, id, next };
-      button.setPointerCapture(e.pointerId);
-    };
-    button.onpointermove = e => {
-      if (drag?.finger !== e.pointerId) return;
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!next) return false;
+      drag = { id, next };
+      return true;
+    }
+    function move(e, first) {
+      if (!drag) return;
       const { id, next } = drag;
       const layer = layers[id];
-      if (!consumed) {
-        if (Math.hypot(dx, dy) < 6) return;
-        consumed = true;
+      if (first) {
         layer.classList.add('held');
         if (remove) arrange(count, single, usb, true);
         else arrange(next.power.batteries, next.single, next.power.usb, true);
@@ -177,18 +163,17 @@ function installAssembly(root, lab) {
         : id === 2 ? 'fit USB-C underneath' : count ? 'fit the second sled' : 'fit a battery sled';
       const message = drag.ready ? `Release to ${action}.` : remove ? 'Pull back to the tray to remove.' : `Drop here to ${action}.`;
       if (hint.textContent !== message) hint.textContent = message;
-    };
-    button.onpointerup = button.onpointercancel = button.onlostpointercapture = e => {
-      if (drag?.finger !== e.pointerId) return;
+    }
+    function end(tap, event) {
+      if (!drag) return;
       const { ready, next } = drag;
       resetDrag();
-      // Touch browsers can suppress the first click after a drag. Handle
-      // pointer releases here and leave native keyboard clicks to onclick.
-      if (e.type === 'pointerup' && (ready || !consumed)) {
-        consumed = true;
+      if (!event || (event.type === 'pointerup' && (tap || ready))) {
         commit(next);
-      } else if (consumed) refresh();
-    };
+        if (remove && !event) parts[index === 2 ? 1 : 0].focus({ preventScroll: true });
+      } else refresh();
+    }
+    bindModule(button, {begin, move, end});
   }
   parts.forEach((part, i) => wire(part, false, i));
   layers.forEach((layer, i) => wire(layer, true, i));

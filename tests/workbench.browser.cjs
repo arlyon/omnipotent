@@ -15,26 +15,50 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
       page.on('console', message => {
         if (message.type() === 'error' && /shader|WebGLProgram/i.test(message.text())) errors.push(message.text());
       });
-      await page.goto(`${base}/workbench.html`);
+      await page.goto(`${base}/build/device/`);
       // Cold WebGL shader compilation and the first device mount can outlast
       // the shorter interaction timeout on software-rendered Chromium.
       await page.waitForSelector('#scene canvas',{timeout:30000});
       await page.waitForSelector('#power-state[data-state=online]',{timeout:30000});
       const click = selector => page.locator(selector).click();
-      const mode = name => click(`[data-mode=${name}]`);
+      const mode = async name => {
+        if(name==='build')return click('.back');
+        await click(name==='inspect'?'#inspect-hardware':'#edit-display');
+      };
       const select = name => click(`[data-id=${name}]`);
       const operate = async name => { await select(name); await click('#toggle'); };
       const pixels = () => page.locator('#framebuffer canvas').evaluate(c => c.toDataURL());
       const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      assert.equal(await page.getAttribute('[data-mode=build]','aria-pressed'),'true');
+      assert.equal(await page.locator('header [data-mode]').count(),0);
       await click('[data-colour=Camo]');
-      await page.getByRole('button',{name:'Register interest'}).click();
-      const dialog=page.locator('dialog.interest');
-      assert.match(await dialog.innerText(),/Camo · Computer \+ 21700 cartridge/);
-      await dialog.locator('input').fill('preview@example.org');
-      await dialog.getByRole('button',{name:'Register interest'}).click();
-      assert.match(await dialog.innerText(),/No registration was made/);
-      await dialog.getByText('Close').click();
+      const review=page.getByRole('button',{name:'Review build'});
+      await review.click();
+      const dialog=page.locator('dialog.review');
+      assert.match(await dialog.innerText(),/Camo · Computer \+ Battery sled/);
+      const mail=new URL(await dialog.locator('a').getAttribute('href'));
+      assert.equal(mail.protocol,'mailto:');
+      assert.equal(mail.pathname,'alex@arlyon.dev');
+      assert.match(mail.searchParams.get('body'),/build\/device\/#colour=Camo&stack=head%2Cbattery/);
+      await dialog.getByText('Edit build').click();
+      assert.equal(await page.locator('aside details').count(),0);
+      assert.match(await page.locator('aside h2').evaluate(el=>getComputedStyle(el).fontFamily),/Schibsted Grotesk/);
+      await page.evaluate(()=>{
+        window.drawerMotion=[];
+        document.addEventListener('animationstart',e=>{
+          if(e.target.matches('.drawer'))window.drawerMotion.push(e.target.dataset.state);
+        });
+      });
+      await click('#try-device');
+      const drawer=page.getByRole('dialog',{name:'Try Omnipotent live'});
+      await drawer.locator('#app').waitFor();
+      assert.equal(await drawer.getAttribute('data-vaul-drawer-direction'),mobile?'bottom':'right');
+      assert.match(await drawer.innerText(),/connect to Omnipotent over Wi-Fi/);
+      assert.equal(await drawer.locator('.media-choice').count(),0);
+      await page.keyboard.press('Escape');
+      await page.locator('.drawer').waitFor({state:'detached'});
+      assert.deepEqual(await page.evaluate(()=>window.drawerMotion),mobile?[]:['open','closed']);
+      await page.waitForSelector('#try-device:focus');
+      assert.equal(await page.getAttribute('[data-colour=Camo]','aria-pressed'),'true');
       await mode('inspect');
       assert.equal(await page.locator('#parts button').count(), 19);
       await page.evaluate(async()=>{
@@ -127,6 +151,9 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
       assert.match(await page.textContent('#message'),/Bottom cap first/);
       await operate('cap');
       await page.waitForSelector('[data-id=cap][data-out=true]');
+      await review.click();
+      assert.equal(await dialog.locator('a').getAttribute('href'),mail.href);
+      await dialog.getByText('Edit build').click();
       await click('#undo');
       assert.ok(await page.isDisabled('#undo'));
       await click('#redo');
@@ -223,13 +250,13 @@ const base = process.env.SITE_URL || 'http://127.0.0.1:8000';
     }
     const noScreen = await browser.newPage();
     await noScreen.route('**/display.wasm', route => route.abort());
-    await noScreen.goto(`${base}/workbench.html`);
+    await noScreen.goto(`${base}/build/device/`);
     await noScreen.waitForSelector('#scene canvas');
     await noScreen.getByText(/Display unavailable/).first().waitFor();
     await noScreen.close();
     const fallback = await browser.newPage();
     await fallback.route('**/assembly.glb', route => route.abort());
-    await fallback.goto(`${base}/workbench.html`);
+    await fallback.goto(`${base}/build/device/`);
     await fallback.getByText(/3D unavailable/).waitFor();
     assert.ok(await fallback.locator('#preview').isVisible());
     console.log('PASS: workbench, retained WASM pixels, scenarios, assembly, stack, board studies, touch and fallback');

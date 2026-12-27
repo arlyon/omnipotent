@@ -1,4 +1,3 @@
-        <span class="kicker">03 / Four inks</span><h2>Screen scenarios.</h2>
         <p>Preview timed frames using the device renderer. Values are examples, not live sensor readings.</p>
         <p id="scenario-status" role="status"></p>
         <fieldset id="editor" disabled>

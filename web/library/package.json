@@ -5,7 +5,7 @@
   "scripts": {
     "kernel": "clang --target=wasm32 -O3 -msimd128 -nostdlib -ffreestanding -Wl,--no-entry -Wl,--export=project -Wl,--export=__heap_base -Wl,--strip-all inference/q4.c -o inference/q4.wasm",
     "dev": "npm run kernel && vite",
-    "build:workbench": "npm run kernel && node ../workbench/build.mjs && vite build -c workbench.config.mjs",
+    "build:workbench": "npm run kernel && node ../workbench/build.mjs && vite build -c workbench.config.mjs && node ../../studies/build-lab/build.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "build": "npm run kernel && vite build && node pwa.mjs && node budget.mjs",
     "test:embedding": "npm run kernel && node --experimental-strip-types --test inference/parity.test.mjs",
@@ -23,9 +23,11 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "bits-ui": "1.8.0",
     "onnxruntime-web": "1.31.1",
     "svelte-check": "4.8.2",
     "typescript": "5.9.3",
+    "vaul-svelte": "1.0.0-next.7",
     "vite": "8.4.6"
   }
 }

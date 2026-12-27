@@ -53,7 +53,7 @@ function embedded(root) {
 }
 
 const steps = [
-  ['Choose the card', 'Select microSD under Storage & downloads.', '.media-choice select'],
+  ['Choose the card', 'Choose microSD under Download to.', '.media-choice select'],
   ['Check its capacity', 'Open Storage breakdown for the total capacity.', '[aria-controls="storage-breakdown"]'],
   ['See what fits', 'Choose + Browse under Collections to compare sizes without downloading.', '#collections .heading button'],
 ];

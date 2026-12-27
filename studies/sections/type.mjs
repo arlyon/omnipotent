@@ -29,6 +29,15 @@ export function fontSettings(t){
     optical:t.opsz==='auto'?'auto':'none',features:tags.join(', ')||'normal'
   };
 }
+export function applyType(p,root=document.documentElement){
+  const t=readType(p), face=fonts[t.font];
+  const {variation,optical,features}=fontSettings(t);
+  const values={display:face.family,body:face.headingOnly?'system-ui,sans-serif':face.family,
+    scale:t.scale/100,weight:t.weight,tracking:`${t.tracking}em`,'type-width':`${t.wdth??100}%`,
+    'type-style':t.style??'normal',variation,optical,features,leading:t.leading,'word-gap':`${t.words}em`};
+  for(const [key,value] of Object.entries(values))root.style.setProperty(`--${key}`,value);
+  root.dataset.font=t.font;
+}
 const layout={
   scale:{label:'Scale (%)',min:80,max:125,step:1,initial:100},
   tracking:{label:'Tracking (em)',min:-.06,max:.03,step:.001,initial:-.025,unit:1000},

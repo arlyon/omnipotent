@@ -63,5 +63,5 @@ export function stateTo(q,s) {
 export function workbench(state,mode='build') {
   const stack=['head',...Array(state.batteries).fill('battery')];
   if(state.usb) stack.push('usb');
-  return `/workbench.html#mode=${mode}&colour=${state.finish}&case=${Number(state.batteries===1&&!state.usb)}&stack=${stack.join(',')}`;
+  return `/build/${mode==='device'?'device/':''}#mode=${mode}&colour=${state.finish}&case=${Number(state.batteries===1&&!state.usb)}&stack=${stack.join(',')}`;
 }

@@ -17,20 +17,26 @@ export default {
         'device.worker.mjs':'../workbench/device.worker.mjs',
         'registry.mjs':'../workbench/registry.mjs',
         'shadcn-svelte-LICENSE.txt':'public/shadcn-svelte-LICENSE.txt',
+        'vaul-svelte-LICENSE.txt':'node_modules/vaul-svelte/LICENSE',
+        'bits-ui-LICENSE.txt':'node_modules/bits-ui/LICENSE',
         'maplibre-LICENSE.txt':'node_modules/maplibre-gl/LICENSE.txt',
         'tokenizers-LICENSE.txt':'node_modules/@huggingface/tokenizers/LICENSE',
         'wllama-LICENSE.txt':'node_modules/@wllama/wllama/LICENCE',
       })) this.emitFile({type:'asset',fileName,source:await readFile(path)});
     },
   }],
-  resolve:{...library.resolve,dedupe:['svelte']},
+  resolve:{...library.resolve,dedupe:['svelte','vaul-svelte']},
   build:{
     target:'es2022',modulePreload:false,emptyOutDir:true,copyPublicDir:false,
     outDir:join(import.meta.dirname,'../../assets/workbench'),
     rolldownOptions:{
       input:join(import.meta.dirname,'../workbench/main.js'),
       external:id=>id.startsWith('../../js/'),
-      output:{entryFileNames:'workbench.js'},
+      output:{
+        entryFileNames:'workbench.js',
+        // Static HTML links the entry styles; lazy library chunks keep their hashes.
+        assetFileNames:asset=>asset.names.includes('main.css')?'drawer.css':'assets/[name]-[hash][extname]',
+      },
     },
   },
 };

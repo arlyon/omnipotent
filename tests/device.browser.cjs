@@ -37,10 +37,19 @@ function registry(dir) {
       if(/^https?:/.test(url.protocol) && (url.origin!==new URL(base).origin || /^\/(library|preview|maps|tiles|status|bootstrap|resources|models?|mcp|search)\b/.test(url.pathname))) errors.push(url.href);
     });
     page.setDefaultTimeout(12000);
-    const mode=name=>page.click(`[data-mode=${name}]`);
+    const mode=async name=>{
+      if(name==='device')return page.click('#try-device');
+      if(await page.isVisible('#close-device')){
+        await page.click('#close-device');
+        await page.locator('.drawer').waitFor({state:'detached'});
+      }
+      if(name==='build'){
+        if(await page.isVisible('.back'))await page.click('.back');
+      }else await page.click(name==='inspect'?'#inspect-hardware':'#edit-display');
+    };
     const status=name=>page.waitForSelector(`#power-state[data-state=${name}]`);
     const part=async id=>{await page.click(`[data-id=${id}]`);await page.click('#toggle');};
-    await page.goto(`${base}/workbench.html#mode=device`);
+    await page.goto(`${base}/build/device/#mode=device`);
     // Cold software WebGL startup can delay even the first worker launch.
     await page.waitForSelector('#power-state[data-state=online]',{timeout:45000});
     await page.waitForSelector('#app #sources');
@@ -48,8 +57,13 @@ function registry(dir) {
     await central.waitFor();
     const ink=text=>page.waitForFunction(text=>document.querySelector('#framebuffer canvas').ariaLabel.includes(text),text);
     await ink('BATTERY / 1 CLIENT');
-    const volume=page.getByLabel('Storage and downloads');
-    await volume.selectOption({index:1});
+    assert.equal(await page.locator('.drawer .media-choice').count(),0);
+    const volume=page.getByRole('combobox',{name:'Download to',exact:true});
+    async function useVolume(index){
+      await mode('inspect');await page.click('[data-id=sdCard]');
+      await volume.selectOption({index});await mode('device');
+    }
+    await useVolume(1);
     // The UI rounds free space after subtracting two 16 KiB metadata banks.
     const emptyCard=mib=>page.waitForFunction(expected=>{
       const match=document.querySelector('#storage')?.innerText.match(/([\d.]+) MiB free/);
@@ -63,8 +77,9 @@ function registry(dir) {
     await page.getByRole('button',{name:/Options for city/i}).waitFor();
     await ink('1 COLLECTION ');
     await mode('inspect');await part('cap');await part('sled');await part('sdLid');await part('sdCard');
-    await mode('device');await central.waitFor();
+    await page.click('[data-id=sdCard]');
     assert.ok(await volume.locator('option').nth(1).isDisabled());
+    await mode('device');await central.waitFor();
     await page.locator('#app header a[href="/map"]').click();
     await page.getByText('No map collections installed.').waitFor();
     const nav=page.locator('.device-tools');
@@ -72,17 +87,17 @@ function registry(dir) {
     await nav.getByLabel('Forward',{exact:true}).click();
     assert.match(await nav.innerText(),/\/map/);
     await nav.getByLabel('Back',{exact:true}).click();await central.waitFor();
-    assert.equal(new URL(page.url()).pathname,'/workbench.html');
+    assert.equal(new URL(page.url()).pathname,'/build/device/');
     await mode('inspect');await page.click('[data-id=sdCard]');
     await page.fill('#card-size','128');await page.click('#new-card');await page.click('#toggle');
-    await mode('device');await volume.selectOption({index:1});
+    await useVolume(1);
     await emptyCard(128);
     assert.equal(await page.getByRole('button',{name:/Options for city/i}).count(),0);
     await mode('inspect');await part('sdCard');await page.click('[data-id=sdCard]');
     await page.selectOption('#card-picker',{index:0});await page.click('#toggle');await page.click('#restore');
-    await mode('device');await volume.selectOption({index:1});
+    await useVolume(1);
     await page.getByRole('button',{name:/Options for city/i}).waitFor();
-    await volume.selectOption({index:0});await page.locator('#storage').getByText(/3 GiB free/).waitFor();
+    await useVolume(0);await page.locator('#storage').getByText(/3 GiB free/).waitFor();
     await page.getByText('+ Browse',{exact:true}).click();
     await page.locator('#collections').getByText(/Wikipedia/i).first().waitFor();
     assert.match(await page.locator('#storage').innerText(),/3 GiB free/);
