@@ -123,7 +123,26 @@ let navigation;
 function stickyHeader(){
   navigation=document.createElement('header');navigation.className='product-nav';
   navigation.innerHTML=`<a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 25V7h6v12h5V7h6v12h5V7h2v18H4Z"/></svg>Omnipotent</a><div class="samples"></div><nav><a href="/docs/" target="_top">Docs</a><a data-workbench="build">Workbench ↗</a></nav>`;
-  swatches(navigation.querySelector('.samples'));links(navigation);
+  const samples=navigation.querySelector('.samples');
+  swatches(samples);links(navigation);
+  const toggle=document.createElement('button');
+  toggle.type='button';toggle.className='finish-toggle';
+  toggle.popoverTargetElement=samples;
+  samples.before(toggle);
+  watch(({finish})=>{
+    toggle.setAttribute('aria-label',`Housing finish: ${finish}`);
+    toggle.style.setProperty('--a',finishes[finish][0]);
+    toggle.style.setProperty('--b',finishes[finish][1]);
+  });
+  const compact=matchMedia('(max-width:670px)');
+  function layout(){
+    toggle.hidden=!compact.matches;
+    samples.popover=compact.matches?'auto':null;
+  }
+  compact.addEventListener('change',layout);layout();
+  samples.addEventListener('click',()=>{
+    if(samples.matches(':popover-open'))samples.hidePopover();
+  });
   if(home)home.before(navigation);else document.body.append(navigation);
 }
 const lab={get state(){return state;},items,sizes,finishes,watch,set:change,swatches,cad,reduced,composed,estimate:()=>estimate(state),
