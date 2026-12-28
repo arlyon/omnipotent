@@ -133,17 +133,17 @@
     <SettingsPage title="Installation plan" close={()=>plan=undefined}>
     <section aria-label="Installation plan">
       <strong>{plan.leaves.length} collections · {size(plan.download)} to download</strong>
-      <small>{size(plan.required)} additional storage · {size(catalog.free)} free</small>
+      <small>{size(plan.required)} additional storage · {size(catalog.free-catalog.queue.reserved)} after queue</small>
       {#each plan.leaves as leaf}
         {const item = $derived(catalog.available.find(o=>match(o,leaf)))}
-        <label><input type="checkbox" checked disabled={leaf.installed} onchange={()=>availableOnly(leaf)}/> {item?title(item.release):leaf.id} · {leaf.installed?'Installed':leaf.blocked?'Unavailable':size(leaf.bytes)}</label>
+        <label><input type="checkbox" checked disabled={leaf.installed || !leaf.bytes} onchange={()=>availableOnly(leaf)}/> {item?title(item.release):leaf.id} · {leaf.installed?'Installed':leaf.blocked?'Unavailable':!leaf.bytes?'Queued':size(leaf.bytes)}</label>
       {/each}
       {#each plan.missing as m}<p>Missing: {m.id} · publisher {m.publisher}. Add a trusted source and review again.</p>{/each}
       {#if (plan.missing.length || plan.leaves.some(l=>l.blocked)) && plan.leaves.some(l=>!l.installed && !l.blocked)}
         <Button onclick={()=>availableOnly()}>Review available items only</Button>
       {/if}
-      {#if plan.required>catalog.free}<p>Not enough free space for this selection.</p>{/if}
-      <div class="actions"><Button disabled={disabled || !plan.fits || !plan.leaves.some(l=>!l.installed)} onclick={()=>{if(plan) start(plan);plan=undefined;}}>Download remaining</Button><Button onclick={()=>plan=undefined}>Dismiss</Button></div>
+      {#if plan.required>catalog.free-catalog.queue.reserved}<p>Not enough free space for this selection.</p>{/if}
+      <div class="actions"><Button disabled={disabled || !plan.fits || !plan.leaves.some(l=>!l.installed && l.bytes)} onclick={()=>{if(plan) start(plan);plan=undefined;}}>Download remaining</Button><Button onclick={()=>plan=undefined}>Dismiss</Button></div>
     </section></SettingsPage>
   {/if}
   <div class="viewport" bind:this={viewport} bind:clientHeight={height} onscroll={()=>scroll=viewport.scrollTop}>

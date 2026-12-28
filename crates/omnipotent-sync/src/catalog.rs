@@ -104,6 +104,7 @@ pub struct PhysicalFlash {
 #[derive(Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LibraryState {
+    pub queue: crate::downloads::Queue,
     pub sharing: bool,
     pub native: CatalogSource,
     pub pages: usize,
@@ -142,6 +143,17 @@ pub const ORIGIN: &str = "https://pub-421e77d4c3e34754b91e6573105c5198.r2.dev";
 #[derive(Deserialize, Serialize, Debug)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
+    Enqueue {
+        items: Vec<crate::downloads::Target>,
+    },
+    EditDownload {
+        target: crate::downloads::Target,
+        operation: crate::downloads::Operation,
+    },
+    PauseQueue {
+        paused: bool,
+    },
+    ClearQueue,
     Sharing {
         enabled: bool,
     },

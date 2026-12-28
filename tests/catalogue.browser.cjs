@@ -101,7 +101,31 @@ async function test(){
     await page.getByLabel('Search collections').fill('Expedition');
     await page.getByText('1 available',{exact:true}).waitFor();
     await page.locator('#offers .record').click();
+    await request('/library',{action:'pause_queue',paused:true});
     await button('Review pack').click();await button('Download remaining').click();
+    await button('Downloads · 2 →').click();await button('Resume all').waitFor();
+    await button('Move Eastern shore earlier').click();
+    await page.locator('#downloads .item').first().filter({hasText:'Eastern shore'}).waitFor();
+    await page.goto('about:blank');
+    const stopped=once(device,'exit');device.kill();await stopped;
+    device=spawn(path.join(bin,'examples/library_preview'),['--registry',new URL(origin).port,'store'],{cwd:tmp,stdio:['ignore','pipe','inherit']});
+    assert.equal((await once(device.stdout,'data'))[0].toString().trim(),origin);
+    await page.goto(site.resolvedUrls.local[0]+'settings#downloads');await button('Resume all').waitFor();
+    const saved=await request('/library');
+    assert.deepEqual(saved.queue.items.map(i=>i.target.id),['east','west']);
+    assert.equal(saved.queue.reserved,plan.required);
+    assert.equal((await rpc('plan_install',{members:[trip]})).required,0);
+    assert.equal(requests.filter(url=>url.includes('/objects/')).length,0);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const accepted=page.waitForResponse(r=>r.url().endsWith('/library') && r.request().method()==='POST');
+    await button('Resume all').click();assert.equal((await accepted).status(),200);
+    // No Settings poll may be needed to start the second transfer.
+    await page.goto('about:blank');
+    await new Promise((resolve,reject)=>{const end=Date.now()+10000;const t=setInterval(()=>{
+      if(requests.filter(u=>u.includes('/objects/')).length===2){clearInterval(t);resolve();}
+      else if(Date.now()>end){clearInterval(t);reject(Error('Queue stalled without a client'));}
+    },100)});
+    await page.goto(site.resolvedUrls.local[0]+'settings#collections');
     await button('Installed · 2').click();
     await page.locator('#collections .entry').filter({hasText:'Western shore'}).waitFor();
     assert.equal(requests.filter(url=>url.includes('/objects/')).length,2);

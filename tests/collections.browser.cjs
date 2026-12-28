@@ -11,7 +11,7 @@ async function exercise(browser, width, reducedMotion) {
   page.on('pageerror', e=>errors.push(e.message));
   const MiB=1024**2;
   const source={url:'https://example.org',publisher:'publisher',sequence:1};
-  const release={id:'atlas',generation:1,bytes:1024,summary:{title:'Island atlas',kind:'map'}};
+  const release={id:'atlas',generation:1,sha256:'a'.repeat(64),bytes:1024,summary:{title:'Island atlas',kind:'map'}};
   const item={publisher:source.publisher,source:source.url,release,compatible:true,required:1024,blocked:false};
   const installedRelease={id:'guide',generation:2,bytes:42*MiB,summary:{title:'Coastal guide',kind:'article'}};
   const installed={publisher:source.publisher,release:installedRelease,auto:false};
@@ -21,7 +21,7 @@ async function exercise(browser, width, reducedMotion) {
     cache_bytes:MiB,workspace_bytes:2*MiB,decoder_bytes:MiB,
   };
   const available=[item,...Array.from({length:999},(_,n)=>({...item,release:{...release,id:`map-${n}`,summary:{kind:'map',title:`Region ${String(n).padStart(3,'0')}`}}}))];
-  const catalog={pages:1,capacity:3072*MiB,free:3030*MiB,partial:0,sources:[source],installed:[installed],available};
+  const catalog={queue:{paused:false,items:[],reserved:0},pages:1,capacity:3072*MiB,free:3030*MiB,partial:0,sources:[source],installed:[installed],available};
   const calls=[];
   let finish=false;
   await page.route('**/*', async route=>{
@@ -40,13 +40,15 @@ async function exercise(browser, width, reducedMotion) {
     if(key==='/library'){
       if(req.method()==='POST'){
         const cmd=req.postDataJSON(); calls.push(cmd.action);
-        if(cmd.action==='download'){
+        if(cmd.action==='enqueue'||cmd.action==='edit_download'){
+          if(cmd.action==='enqueue')catalog.queue.items=[{target:cmd.items[0],progress:0,bytes:1024,paused:false,error:null}];
+          else{assert.equal(cmd.operation,'retry');catalog.queue.items[0].paused=false;}
           catalog.busy='Downloading';catalog.transfer={job:calls.length,id:'atlas',generation:1,bytes:512,total:1024,phase:'downloading'};
         }else if(cmd.action==='pause'){
-          assert.equal(cmd.job,catalog.transfer.job);catalog.busy=catalog.transfer=null;item.staged=512;
+          assert.equal(cmd.job,catalog.transfer.job);catalog.busy=catalog.transfer=null;item.staged=512;catalog.queue.items[0].paused=true;catalog.queue.items[0].progress=512;
         }else if(cmd.action==='refresh')await new Promise(resolve=>setTimeout(resolve,400));
       }else if(finish&&catalog.transfer){
-        catalog.busy=catalog.transfer=null;catalog.installed=[installed,{publisher:item.publisher,release,auto:false}];
+        catalog.busy=catalog.transfer=null;catalog.queue.items=[];catalog.installed=[installed,{publisher:item.publisher,release,auto:false}];
         catalog.free=catalog.capacity-installedRelease.bytes-release.bytes;delete item.staged;
       }else if(!calls.length)await new Promise(resolve=>setTimeout(resolve,300));
       return route.fulfill({json:catalog});
@@ -88,19 +90,19 @@ async function exercise(browser, width, reducedMotion) {
   await list.evaluate(el=>el.scrollTop=0);
   await button(/Island atlas/).click();
   assert.match(await page.getByRole('dialog').innerText(),/Map · Generation 1/);
-  await button('Download').click();
+  await button('Download').click();await section('Downloads');
   const progress=page.getByRole('progressbar',{name:'Downloaded bytes for Island atlas'});
   await progress.waitFor();assert.equal(await progress.getAttribute('aria-valuenow'),'512');
   await button('Pause').click();await page.getByText(/Paused/).waitFor();
   await button('Resume').click();await progress.waitFor();finish=true;
-  await button('Installed · 2').click();
+  await section('Collections');await button('Installed · 2').click();
   await page.getByText(/Ready to use/).waitFor();
   await button('Options for Island atlas').click();await button('Remove download').waitFor();
   await page.getByLabel('Automatic updates for Island atlas').waitFor();await page.keyboard.press('Escape');
   await section('Sources');await button('+ Add source').click();await page.getByLabel(/Index URL/).waitFor();
   await page.keyboard.press('Escape');await button('Refresh https://example.org').click();
   await page.getByText('Refreshing…').waitFor();await page.getByText('Signature verified').waitFor();
-  assert.deepEqual(calls,['download','pause','download','refresh']);
+  assert.deepEqual(calls,['enqueue','pause','edit_download','refresh']);
   await section('Storage');
   const storage=page.locator('#storage');await storage.getByText(/2.96 GiB free/).waitFor();
   assert.equal(await storage.getByText(/Temporary files/).count(),0);

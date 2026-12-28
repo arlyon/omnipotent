@@ -55,10 +55,46 @@ impl<F: Flash> Device<F> {
             self.cancel.set(true);
             return Ok(());
         }
-        if self.jobs.borrow().iter().any(|j| j.busy()) {
-            return Err(Error::Conflict);
-        }
+        let active = self.transfer.borrow().as_ref().map(|t| t.id.clone());
         match action {
+            Action::Enqueue { items } => {
+                if items.is_empty() {
+                    return Err(Error::Invalid);
+                }
+                let mut q = self.downloads();
+                for t in items {
+                    self.add_download(&mut q, &t.publisher, &t.id, Some(&t), false)?;
+                }
+                return self.admit(q);
+            }
+            Action::EditDownload { target, operation } => {
+                let mut q = self.downloads();
+                q.edit(&target, operation, active.as_deref())?;
+                return self.save_downloads(q);
+            }
+            Action::ClearQueue => {
+                let mut q = self.downloads();
+                q.clear_waiting(active.as_deref());
+                return self.save_downloads(q);
+            }
+            Action::PauseQueue { paused } => {
+                let mut q = self.downloads();
+                q.paused = paused;
+                self.save_downloads(q)?;
+                if paused
+                    && let Some(t) = self.transfer.borrow_mut().as_mut()
+                    && t.stop(t.job, false).is_ok()
+                {
+                    self.cancel.set(true);
+                }
+                return Ok(());
+            }
+            Action::Download { publisher, id } => {
+                let mut q = self.downloads();
+                self.add_download(&mut q, &publisher, &id, None, true)?;
+                return self.admit(q);
+            }
+            _ if self.jobs.borrow().iter().any(|j| j.busy()) => return Err(Error::Conflict),
             Action::Sharing { enabled } => {
                 let mut settings = self.volume.borrow().settings().clone();
                 settings.sharing_disabled = !enabled;
@@ -117,37 +153,6 @@ impl<F: Flash> Device<F> {
                     self.forget(&source.id)?;
                 }
             }
-            Action::Download { publisher, id } => {
-                let sub = self
-                    .volume
-                    .borrow()
-                    .settings()
-                    .subscriptions
-                    .iter()
-                    .find(|p| p.id == id)
-                    .map(super::Policy::subscription)
-                    .unwrap_or_else(|| crate::Subscription {
-                        publisher: publisher.clone(),
-                        id: id.clone(),
-                        pinned: None,
-                    });
-                if sub.publisher != publisher {
-                    return Err(Error::Conflict);
-                }
-                let (_, _, release) = self.pick(&sub)?;
-                if self.pending(&sub, &release)? {
-                    let volume = self.volume.borrow();
-                    if let Some((item, _)) = volume.progress() {
-                        if item.publisher != publisher || item.release != release {
-                            return Err(Error::Conflict);
-                        }
-                    } else if release.bytes > volume.free()?.1 as u64 {
-                        return Err(Error::Space);
-                    }
-                    drop(volume);
-                    self.queue(Kind::Download, &id, Some(&sub))?;
-                }
-            }
             Action::Remove { publisher, id } => {
                 if !self
                     .installed()
@@ -158,7 +163,7 @@ impl<F: Flash> Device<F> {
                 }
                 self.remove_bundle(&id)?;
             }
-            Action::ClearPartial => self.volume.borrow_mut().cancel()?,
+            Action::ClearPartial => self.volume.borrow_mut().clear_partials()?,
             Action::SetLocal { .. } => return Err(Error::Unsupported),
         }
         Ok(())
@@ -226,13 +231,11 @@ impl<F: Flash> Backend for &Device<F> {
                         .bytes
                         .checked_next_multiple_of(super::flash::SECTOR as u64)
                         .unwrap_or(u64::MAX);
-                    if let Some((pending, bytes)) = volume.progress() {
-                        if pending.publisher == item.publisher && pending.release == *r {
-                            item.staged = Some(bytes as u64);
-                            item.required = 0;
-                        } else {
-                            item.blocked = true;
-                        }
+                    if let Some((_, bytes)) = volume.partials().find(|(pending, _)| {
+                        pending.publisher == item.publisher && pending.release == *r
+                    }) {
+                        item.staged = Some(bytes as u64);
+                        item.required = 0;
                     }
                     available.push(item);
                 }
@@ -240,8 +243,14 @@ impl<F: Flash> Backend for &Device<F> {
         }
         let jobs = self.jobs.borrow();
         let busy = jobs.iter().find(|j| j.busy()).map(|j| &j.target);
-        let error = jobs.last().and_then(|j| j.error.as_ref());
+        // Download failures belong to the durable row. A failed item must not
+        // mask the outcome of a subsequent management request.
+        let error = jobs
+            .last()
+            .filter(|j| j.kind != Kind::Download)
+            .and_then(|j| j.error.as_ref());
         Ok(LibraryState {
+            queue: volume.measure(&volume.settings().downloads)?,
             sharing: !volume.settings().sharing_disabled,
             native: crate::catalog::central(),
             pages,
@@ -277,7 +286,7 @@ impl<F: Flash> Backend for &Device<F> {
             transfer: self.transfer.borrow().clone(),
             busy: busy.cloned(),
             error: error.cloned(),
-            partial: volume.progress().map_or(0, |(_, bytes)| bytes as u64),
+            partial: volume.partials().map(|(_, n)| n as u64).sum(),
         })
     }
     fn registry(&self, page: Option<&str>) -> Result<Vec<u8>> {

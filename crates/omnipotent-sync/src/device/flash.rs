@@ -46,6 +46,10 @@ struct Root {
     settings: Settings,
     active: Vec<Installed>,
     pending: Option<Pending>,
+    // Only one writer runs. Incomplete transfers retain their own immutable
+    // extent when that writer switches to a different collection.
+    #[serde(default)]
+    parked: Vec<Pending>,
 }
 
 fn occupied(bytes: u64) -> Result<usize> {
@@ -63,7 +67,7 @@ impl Root {
         for item in self
             .active
             .iter()
-            .chain(self.pending.iter().map(|p| &p.item))
+            .chain(self.pending.iter().chain(&self.parked).map(|p| &p.item))
         {
             item.release.validate()?;
             item.subscription().scope()?;
@@ -132,7 +136,7 @@ fn load<F: Flash>(flash: &mut F, bank: usize) -> Result<Option<(u64, Root)>> {
     }
     let root: Root = serde_json::from_slice(&data[16..]).map_err(|_| Error::Integrity)?;
     root.gaps(flash.capacity())?;
-    if let Some(p) = &root.pending {
+    for p in root.pending.iter().chain(&root.parked) {
         if p.written as u64 > p.item.release.bytes
             || (p.written % SECTOR != 0 && p.written as u64 != p.item.release.bytes)
         {
@@ -231,13 +235,75 @@ impl<F: Flash> Volume<F> {
     pub fn progress(&self) -> Option<(&Installed, usize)> {
         self.root.pending.as_ref().map(|p| (&p.item, p.written))
     }
-    fn save(&mut self, next: Root) -> Result<()> {
+    pub(super) fn partials(&self) -> impl Iterator<Item = (&Installed, usize)> {
+        self.root
+            .pending
+            .iter()
+            .chain(&self.root.parked)
+            .map(|p| (&p.item, p.written))
+    }
+    pub(super) fn measure(&self, q: &crate::downloads::Queue) -> Result<crate::downloads::Queue> {
+        q.measure(|entry| {
+            if let Some((_, done)) = self
+                .partials()
+                .find(|(i, _)| entry.target.check(&i.publisher, &i.release).is_ok())
+            {
+                return Ok((done as u64, 0));
+            }
+            Ok((0, occupied(entry.bytes)? as u64))
+        })
+    }
+    /// Match prepare's first-fit allocation, including fragmentation. Do not
+    /// count space an update might free: activation or verification can fail.
+    pub(super) fn check_space(&self, q: &crate::downloads::Queue) -> Result<()> {
+        let mut gaps = self.root.gaps(self.flash.capacity())?;
+        for item in &q.items {
+            if self
+                .partials()
+                .any(|(p, _)| item.target.check(&p.publisher, &p.release).is_ok())
+            {
+                continue;
+            }
+            let size = occupied(item.bytes)?;
+            let gap = gaps
+                .iter_mut()
+                .find(|(_, length)| *length >= size)
+                .ok_or(Error::Space)?;
+            gap.1 -= size;
+        }
+        Ok(())
+    }
+    pub(super) fn set_downloads(&mut self, q: crate::downloads::Queue) -> Result<()> {
+        let mut next = self.root.clone();
+        let keep = |p: &Pending| {
+            !self.settings().downloads.items.iter().any(|i| {
+                i.target.check(&p.item.publisher, &p.item.release).is_ok()
+                    && !q.items.iter().any(|row| row.target == i.target)
+            })
+        };
+        next.parked.retain(keep);
+        next.pending = next.pending.filter(keep);
+        next.settings.downloads = q;
+        self.save(next)
+    }
+    fn save(&mut self, mut next: Root) -> Result<()> {
         if self.poisoned {
             return Err(Error::Io);
         }
         next.gaps(self.flash.capacity())?;
         let epoch = self.epoch.checked_add(1).ok_or(Error::Space)?;
+        // A queue edit can arrive between two short writes. Never persist
+        // the buffered tail as completed bytes, or drop it from the live writer.
+        let live = next.pending.as_ref().map(|p| p.written);
+        if let Some(p) = &mut next.pending
+            && p.written as u64 != p.item.release.bytes
+        {
+            p.written -= p.written % SECTOR;
+        }
         let body = serde_json::to_vec(&next).map_err(|_| Error::Invalid)?;
+        if let (Some(p), Some(n)) = (&mut next.pending, live) {
+            p.written = n;
+        }
         if body.len() > BANK - HEADER {
             return Err(Error::Space);
         }
@@ -278,6 +344,15 @@ impl<F: Flash> Volume<F> {
     }
     pub fn remove(&mut self, id: &str) -> Result<()> {
         let mut next = self.root.clone();
+        if next
+            .settings
+            .downloads
+            .items
+            .iter()
+            .any(|i| i.target.id == id)
+        {
+            return Err(Error::Conflict);
+        }
         let old = next.active.len();
         next.active.retain(|x| x.release.id != id);
         if next
@@ -303,11 +378,27 @@ impl<F: Flash> Volume<F> {
                 return Err(Error::Rollback);
             }
         }
-        if let Some(p) = &self.root.pending {
-            if p.item.publisher == publisher && p.item.release == release {
-                return Ok(());
-            }
-            return Err(Error::Conflict);
+        if self
+            .root
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.item.publisher == publisher && p.item.release == release)
+        {
+            return Ok(());
+        }
+        self.suspend();
+        let mut next = self.root.clone();
+        if let Some(p) = next.pending.take() {
+            next.parked.push(p);
+        }
+        if let Some(i) = next
+            .parked
+            .iter()
+            .position(|p| p.item.publisher == publisher && p.item.release == release)
+        {
+            next.pending = Some(next.parked.remove(i));
+            self.buffer.fill(0xff);
+            return self.save(next);
         }
         let n = occupied(release.bytes)?;
         let offset = self
@@ -317,7 +408,6 @@ impl<F: Flash> Volume<F> {
             .find(|g| g.1 >= n)
             .ok_or(Error::Space)?
             .0;
-        let mut next = self.root.clone();
         next.pending = Some(Pending {
             item: Installed {
                 publisher,
@@ -353,6 +443,7 @@ impl<F: Flash> Volume<F> {
         if discard {
             next.pending = None;
         }
+        next.settings.downloads.finish(id, !discard, discard, None);
         for policy in next
             .settings
             .subscriptions
@@ -361,6 +452,17 @@ impl<F: Flash> Volume<F> {
         {
             policy.auto = false;
         }
+        self.save(next)
+    }
+    pub(super) fn clear_partials(&mut self) -> Result<()> {
+        let mut next = self.root.clone();
+        next.settings.downloads.items.retain(|i| {
+            !self
+                .partials()
+                .any(|(p, _)| i.target.check(&p.publisher, &p.release).is_ok())
+        });
+        next.pending = None;
+        next.parked.clear();
         self.save(next)
     }
     pub(super) fn cancel(&mut self) -> Result<()> {
@@ -488,6 +590,9 @@ impl<F: Flash> Store for Writer<'_, F> {
             ..p.item.clone()
         });
         next.pending = None;
+        next.settings
+            .downloads
+            .finish(&p.item.release.id, false, false, None);
         v.save(next)
     }
 }

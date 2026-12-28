@@ -33,12 +33,12 @@ function measure(label, files, budgetKiB) {
 measure('Initial UI including feTS', initial, 48);
 // Reading and catalogue management are separate lazy routes. Charge all
 // shared chunks (and any unrecognised output) to both journeys.
-const settings = total.filter(path => /^assets\/(Settings|Catalogue|Storage|DeviceInfo|Sources)-/.test(path));
+const settings = total.filter(path => /^assets\/(Settings|Catalogue|Storage|DeviceInfo|Downloads|Sources)-/.test(path));
 const reader = total.filter(path => /^assets\/(ArticleReader|reader)-/.test(path));
 if (!settings.length || !reader.length || [...settings, ...reader].some(file => initial.has(file))) throw new Error('Expected lazy reader and settings routes.');
 measure('UI including the article reader', total.filter(file => !settings.includes(file)), 56);
-const shell = total.filter(file => !reader.includes(file) && !/^assets\/(Storage|DeviceInfo|Catalogue|Sources)-/.test(file));
-for (const screen of ['Storage','DeviceInfo','Catalogue','Sources','Models']) {
+const shell = total.filter(file => !reader.includes(file) && !/^assets\/(Storage|DeviceInfo|Downloads|Catalogue|Sources)-/.test(file));
+for (const screen of ['Storage','DeviceInfo','Downloads','Catalogue','Sources','Models']) {
   const assets = files.filter(file => file.startsWith(`assets/${screen}-`) || (screen==='Models' && file.startsWith('assets/model-library-')));
   if (!assets.length || assets.some(file => initial.has(file))) throw new Error(`Expected lazy ${screen} screen.`);
   measure(`UI including Settings and ${screen}`, [...shell,...assets], 56);

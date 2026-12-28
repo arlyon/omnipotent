@@ -8,6 +8,7 @@ pub mod api;
 pub mod catalog;
 #[cfg(feature = "device")]
 pub mod device;
+pub mod downloads;
 pub mod inventory;
 pub mod lan;
 #[cfg(feature = "library")]
@@ -105,7 +106,7 @@ pub struct Release {
     pub proof: Option<inventory::Proof>,
 }
 impl Release {
-    fn compatible(&self, model: &[u8; 8]) -> bool {
+    pub fn compatible(&self, model: &[u8; 8]) -> bool {
         self.format == "omnibin"
             && self.bytes >= omnipotent_format::v1::HEADER_BYTES as u64
             && self

@@ -160,6 +160,12 @@ impl<F: Flash> ManagementApi for Device<F> {
             Phase::Queued => j.state = Phase::Cancelled,
             _ => return Err(Error::Conflict),
         }
+        if j.kind == Kind::Download && j.state == Phase::Cancelled {
+            let mut q = self.downloads();
+            q.items.retain(|i| i.target.id != j.target);
+            drop(jobs);
+            self.save_downloads(q)?;
+        }
         Ok(Queued { job: number })
     }
     fn refresh_index(&self, id: &str) -> Result<Queued> {
@@ -176,9 +182,20 @@ impl<F: Flash> ManagementApi for Device<F> {
         if !self.pending(&sub, &r)? {
             return Ok(Download::Current(Current { current: true }));
         }
-        Ok(Download::Queued(Queued {
-            job: self.queue(Kind::Download, id, Some(&sub))?,
-        }))
+        let mut q = self.downloads();
+        if q.paused {
+            return Err(Error::Conflict);
+        }
+        q.add(&sub.publisher, &r, true)?;
+        self.save_downloads(q)?;
+        let job = self
+            .jobs
+            .borrow()
+            .iter()
+            .find(|j| j.busy() && j.kind == Kind::Download && j.target == id)
+            .ok_or(Error::Conflict)?
+            .id;
+        Ok(Download::Queued(Queued { job }))
     }
     fn register(&self, source: Source) -> Result<Registered> {
         let mut cfg = self.editable()?;

@@ -23,7 +23,11 @@ For a custom source, on the first successful fetch Omnipotent remembers the key 
 
 Open **Settings → Collections → Browse** and select a title. Compare the title, kind, generation and size. For [maps](/docs/maps/), start with the vector map rather than terrain. For [search](/docs/reading/), choose an article collection.
 
-Choose **Download**. The device downloads the object, verifies it against the signed release and activates it. Wait for **Ready to use** and check **Installed**. A partial download is not an installed collection.
+Choose **Download** or **Add to queue**. The device downloads one collection at a time and verifies each one before activation. A partial download is not an installed collection.
+
+Open **Settings → Downloads** to change the order, pause the queue, retry a failed transfer or remove a waiting item. **Clear queue** removes waiting items and their partial files, not the active transfer. A paused item keeps its progress while other items run. If a publisher replaces a queued release, remove the unavailable entry and review the replacement before downloading it.
+
+The queue belongs to the selected storage. A running appliance continues without the browser. Studio runs the simulated device inside the browser: closing it stops execution, and reopening it resumes saved work. A local file source may need to be selected again.
 
 On the S31 flash library, a download occupies [onboard storage](/docs/device/). It is not stored in the browser, and the current firmware cannot move it to an SD card.
 
@@ -31,7 +35,7 @@ On the S31 flash library, a download occupies [onboard storage](/docs/device/). 
 
 Select a source name to browse just that source, or filter by subject, language, content type, capability or publisher. **Details & licences** shows the publisher, original source, recorded rights and coverage where provided. Unknown rights are not permission to redistribute. The catalogue can be browsed without the internet while connected to the device, using its last verified snapshot.
 
-**Review pack** expands nested packs across configured indexes. A shared collection downloads once. Articles or map tiles inside different collections can overlap. Review missing publishers before proceeding: a reference never adds a trusted source. Deselect individual items to narrow a plan. Choose **Download remaining** and keep Settings open while it works through the queue. If interrupted, review the pack again; installed items stay installed. A pack is a selection, not an automatic subscription.
+**Review pack** expands nested packs across configured indexes. A shared collection downloads once. Articles or map tiles inside different collections can overlap. Review missing publishers before proceeding: a reference never adds a trusted source. Deselect individual items to narrow a plan. Choose **Download remaining** to submit the selection together. Already installed or queued collections do not use additional space. You can leave Settings immediately after the device accepts the request. A pack is a selection, not an automatic subscription.
 
 To make your own pack, choose **Select**, mark collections or packs, including installed collections, then choose **Create pack**. Give it a name and a stable lowercase ID. **Export OMNIBIN** saves references only. Publish the exported file through your own signed index; recipients need access to the referenced publishers, but you don't need to host their files.
 

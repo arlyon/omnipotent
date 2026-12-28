@@ -201,7 +201,9 @@ pub extern "C" fn mount(slot: usize, capacity: usize) -> bool {
     }
     // SAFETY: the worker copies the static URL before boot returns.
     unsafe { reply(ORIGIN.as_ptr(), ORIGIN.len()) };
-    VOLUMES.with_borrow_mut(|volumes| volumes[slot] = Some(Rc::new(device)));
+    let device = Rc::new(device);
+    VOLUMES.with_borrow_mut(|volumes| volumes[slot] = Some(device.clone()));
+    start_jobs(slot, device);
     true
 }
 #[unsafe(no_mangle)]
@@ -241,8 +243,11 @@ pub extern "C" fn request(slot: usize) -> bool {
     }
     // SAFETY: the worker makes a copy before this response drops.
     unsafe { reply(wire.1.as_ptr(), wire.1.len()) };
+    start_jobs(slot, device.clone());
+    true
+}
+fn start_jobs(slot: usize, host: Rc<Device<Storage>>) {
     if JOBS.with_borrow(|jobs| jobs[slot].is_none()) {
-        let host = device.clone();
         JOBS.with_borrow_mut(|jobs| {
             jobs[slot] = Some(Box::pin(async move {
                 while host.work(&mut Registry(slot)).await {}
@@ -250,7 +255,6 @@ pub extern "C" fn request(slot: usize) -> bool {
         });
         drive(slot);
     }
-    true
 }
 // The installer yields between sectors as well as waiting for network data.
 // Reschedule on the worker event loop so pause and cancel can run in between.

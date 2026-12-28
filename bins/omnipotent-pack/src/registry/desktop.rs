@@ -9,6 +9,7 @@ use std::{
 };
 use sync::catalog::{CatalogSource, Collection as Entry, LibraryState};
 use sync::catalog::{Transfer, TransferPhase};
+use sync::downloads::{Queue, Target};
 
 use sync::catalog::{Action, ORIGIN, advertised};
 
@@ -44,6 +45,7 @@ struct Catalog {
 }
 
 struct Job {
+    download: Option<Target>,
     name: String,
     transfer: Arc<Mutex<Option<Transfer>>>,
     check_updates: bool,
@@ -51,6 +53,7 @@ struct Job {
 }
 
 pub struct Desktop {
+    downloads: Queue,
     node_seed: Hash,
     root: PathBuf,
     _lock: File,
@@ -158,7 +161,23 @@ impl Desktop {
         let node_seed = fs::read(identity)?
             .try_into()
             .map_err(|_| anyhow::anyhow!("Invalid distributor key"))?;
+        let queue_path = root.join("downloads.json");
+        let mut downloads: Queue = if queue_path.try_exists()? {
+            serde_json::from_slice(&fs::read(&queue_path)?)?
+        } else {
+            Queue::default()
+        };
+        // If power was lost after activating a release but before acknowledging
+        // its queue item, never repeat the completed transfer.
+        let original_count = downloads.items.len();
+        downloads.items.retain(|i| {
+            !catalog
+                .installed
+                .iter()
+                .any(|c| i.target.check(&c.publisher, &c.release).is_ok())
+        });
         let mut store = Self {
+            downloads,
             node_seed,
             root,
             _lock: guard,
@@ -170,6 +189,9 @@ impl Desktop {
             error: None,
             local: local.into(),
         };
+        if original_count != store.downloads.items.len() {
+            atomic(&queue_path, &serde_json::to_vec(&store.downloads)?, true)?;
+        }
         if new_store && local.is_empty() {
             store.start(Action::Add {
                 url: ORIGIN.to_owned(),
@@ -228,11 +250,31 @@ impl Desktop {
             .is_some_and(|job| job.handle.is_finished())
         {
             let job = self.job.take().unwrap();
-            match job
+            let result = job
                 .handle
                 .join()
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("Library worker stopped")))
-            {
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("Library worker stopped")));
+            let is_download = job.download.is_some();
+            if let Some(target) = job.download {
+                let phase = job
+                    .transfer
+                    .lock()
+                    .expect("transfer lock")
+                    .as_ref()
+                    .map(|t| t.phase);
+                let mut q = self.downloads.clone();
+                q.finish(
+                    &target.id,
+                    phase == Some(TransferPhase::Pausing),
+                    phase == Some(TransferPhase::Cancelling),
+                    result.as_ref().err().map(|e| e.to_string()),
+                );
+                if let Err(e) = self.save_queue(q) {
+                    self.error = Some(e.to_string());
+                    self.downloads.paused = true;
+                }
+            }
+            match result {
                 Ok(catalog) => {
                     self.catalog = catalog;
                     if job.check_updates
@@ -241,6 +283,8 @@ impl Desktop {
                         self.error = Some(err.to_string());
                     }
                 }
+                // Download failures are already on their persistent queue entries.
+                Err(_) if is_download => {}
                 Err(err) => self.error = Some(format!("{}: {err}", job.name)),
             }
         }
@@ -255,9 +299,7 @@ impl Desktop {
                     }
                 }
             }
-            if let Some(action) = self.scheduled.pop_front()
-                && let Err(err) = self.start(action)
-            {
+            if let Err(err) = self.pump() {
                 self.error = Some(err.to_string());
             }
         }
@@ -269,6 +311,7 @@ impl Desktop {
             .iter()
             .map(|s| s.index(&self.root))
             .collect::<Result<Vec<_>>>()?;
+        let mut q = self.downloads.clone();
         for item in self.catalog.installed.iter().filter(|item| item.auto) {
             let sub = sync::Subscription {
                 publisher: item.publisher.clone(),
@@ -278,17 +321,106 @@ impl Desktop {
             let Some((_, release)) = sub.select(&indexes)? else {
                 continue;
             };
-            let queued = self.scheduled.iter().any(|action| {
-                matches!(action, Action::Download { publisher, id } if publisher == &sub.publisher && id == &sub.id)
-            });
-            if release.generation > item.release.generation && !queued {
-                self.scheduled.push_back(Action::Download {
-                    publisher: sub.publisher,
-                    id: sub.id,
-                });
+            if release.generation > item.release.generation
+                && !q.items.iter().any(|i| i.target.id == sub.id)
+            {
+                q.add(&sub.publisher, release, false)?;
             }
         }
+        self.admit(q)
+    }
+    fn measure(&self, q: &Queue) -> Result<Queue> {
+        let disk = Disk(self.root.clone());
+        Ok(q.measure(|entry| {
+            let digest = decode(&entry.target.sha256)?;
+            let n = disk.staged_len(&digest)?;
+            let additional = if disk.object(&digest).try_exists().map_err(io)? {
+                0
+            } else {
+                entry.bytes.saturating_sub(n)
+            };
+            Ok((n, additional))
+        })?)
+    }
+    fn save_queue(&mut self, q: Queue) -> Result<()> {
+        // Worker commits replace library.json. Keep user queue edits independent
+        // so a worker with an older catalogue snapshot cannot overwrite them.
+        if q != self.downloads {
+            atomic(
+                &self.root.join("downloads.json"),
+                &serde_json::to_vec(&q)?,
+                true,
+            )?;
+            self.downloads = q;
+        }
         Ok(())
+    }
+    fn admit(&mut self, q: Queue) -> Result<()> {
+        ensure!(
+            self.measure(&q)?.reserved <= fs2::available_space(&self.root)?,
+            "Not enough storage for queue"
+        );
+        self.save_queue(q)
+    }
+    fn enqueue(&mut self, requests: Vec<(String, String, Option<Target>)>) -> Result<()> {
+        ensure!(!requests.is_empty(), "Empty selection");
+        let indexes = self
+            .catalog
+            .sources
+            .iter()
+            .map(|s| s.index(&self.root))
+            .collect::<Result<Vec<_>>>()?;
+        let mut q = self.downloads.clone();
+        for (publisher, id, target) in requests {
+            ensure!(id != self.local, "Local collection name in use");
+            let sub = sync::Subscription {
+                publisher,
+                id,
+                pinned: None,
+            };
+            let (_, r) = sub.select(&indexes)?.context("Collection unavailable")?;
+            if let Some(t) = &target {
+                t.check(&sub.publisher, r)?;
+            }
+            ensure!(r.compatible(&model()), "Incompatible collection");
+            if let Some(old) = self
+                .catalog
+                .installed
+                .iter()
+                .find(|c| c.release.id == sub.id)
+            {
+                ensure!(old.publisher == sub.publisher, "Different publisher");
+                if old.release == *r {
+                    continue;
+                }
+                ensure!(
+                    r.generation > old.release.generation,
+                    "Conflicting or older collection"
+                );
+            }
+            q.add(&sub.publisher, r, target.is_none())?;
+        }
+        self.admit(q)?;
+        self.pump()
+    }
+    fn pump(&mut self) -> Result<()> {
+        if self.job.is_some() {
+            return Ok(());
+        }
+        if let Some(row) = self.downloads.next() {
+            let target = row.target.clone();
+            self.launch(
+                Action::Download {
+                    publisher: target.publisher.clone(),
+                    id: target.id.clone(),
+                },
+                Some(target),
+            )
+        } else if let Some(action) = self.scheduled.pop_front() {
+            self.launch(action, None)
+        } else {
+            Ok(())
+        }
     }
     pub fn status(&self) -> Result<LibraryState> {
         let mut available = Vec::new();
@@ -326,6 +458,7 @@ impl Desktop {
             }
         }
         Ok(LibraryState {
+            queue: self.measure(&self.downloads)?,
             sharing: !self.catalog.sharing_disabled,
             native: sync::catalog::central(),
             pages: 1,
@@ -358,8 +491,69 @@ impl Desktop {
                 .stop(job, matches!(action, Action::Cancel { .. }))?;
             return Ok(());
         }
-        ensure!(self.job.is_none(), "Library busy");
+        let active = self
+            .job
+            .as_ref()
+            .and_then(|j| j.download.as_ref())
+            .map(|t| t.id.as_str());
+        let mut q = self.downloads.clone();
+        match action {
+            Action::Enqueue { items } => {
+                return self.enqueue(
+                    items
+                        .into_iter()
+                        .map(|t| (t.publisher.clone(), t.id.clone(), Some(t)))
+                        .collect(),
+                );
+            }
+            Action::Download { publisher, id } => return self.enqueue(vec![(publisher, id, None)]),
+            Action::EditDownload { target, operation } => q.edit(&target, operation, active)?,
+            Action::ClearQueue => q.clear_waiting(active),
+            Action::PauseQueue { paused } => {
+                q.paused = paused;
+                self.save_queue(q)?;
+                if paused
+                    && let Some(j) = &self.job
+                    && let Some(t) = j.transfer.lock().expect("transfer lock").as_mut()
+                    && matches!(
+                        t.phase,
+                        TransferPhase::Downloading | TransferPhase::Verifying
+                    )
+                {
+                    t.stop(t.job, false)?;
+                }
+                return self.pump();
+            }
+            _ => {
+                ensure!(self.job.is_none(), "Library busy");
+                if let Action::Remove { ref id, .. } = action {
+                    ensure!(
+                        !q.items.iter().any(|i| i.target.id == *id),
+                        "Remove queued update first"
+                    );
+                }
+                return self.launch(action, None);
+            }
+        }
+        let removed = self
+            .downloads
+            .items
+            .iter()
+            .filter(|i| !q.items.iter().any(|j| j.target.sha256 == i.target.sha256))
+            .map(|i| i.target.sha256.clone())
+            .collect::<Vec<_>>();
+        self.save_queue(q)?;
+        for hash in removed {
+            Disk(self.root.clone()).discard_staging(&decode(&hash)?)?;
+        }
+        self.pump()
+    }
+    fn launch(&mut self, action: Action, download: Option<Target>) -> Result<()> {
         let name = match &action {
+            Action::EditDownload { .. }
+            | Action::Enqueue { .. }
+            | Action::ClearQueue
+            | Action::PauseQueue { .. } => bail!("Queue action is not a background job"),
             Action::Sharing { .. } => "Updating registry sharing",
             Action::ClearPartial => "Clearing incomplete downloads",
             Action::Add { .. } => "Adding source",
@@ -378,8 +572,22 @@ impl Desktop {
         self.error = None;
         self.serial += 1;
         let serial = self.serial;
-        let transfer = Arc::new(Mutex::new(None));
+        let initial = if let Some(t) = &download {
+            let row = self.downloads.next().context("Queue paused")?;
+            Some(Transfer {
+                job: serial,
+                id: t.id.clone(),
+                generation: t.generation,
+                bytes: Disk(self.root.clone()).staged_len(&decode(&t.sha256)?)?,
+                total: row.bytes,
+                phase: TransferPhase::Downloading,
+            })
+        } else {
+            None
+        };
+        let transfer = Arc::new(Mutex::new(initial));
         self.job = Some(Job {
+            download: download.clone(),
             name,
             check_updates: matches!(
                 action,
@@ -396,6 +604,10 @@ impl Desktop {
                     .into();
                 let mut cleanup = None;
                 match action {
+                    Action::EditDownload { .. }
+                    | Action::Enqueue { .. }
+                    | Action::ClearQueue
+                    | Action::PauseQueue { .. } => bail!("Unexpected queue command"),
                     Action::Sharing { enabled } => catalog.sharing_disabled = !enabled,
                     Action::Pause { .. } | Action::Cancel { .. } => bail!("No active transfer"),
                     Action::AutoUpdate {
@@ -461,6 +673,10 @@ impl Desktop {
                             .collect::<Result<Vec<_>>>()?;
                         let (i, release) =
                             sub.select(&indexes)?.context("Collection unavailable")?;
+                        download
+                            .as_ref()
+                            .context("No approved release")?
+                            .check(&publisher, release)?;
                         let mut disk = Disk(root.clone());
                         let mut remote = Http {
                             agent: &agent,
@@ -468,9 +684,8 @@ impl Desktop {
                             body: None,
                         };
                         let digest = decode(&release.sha256)?;
-                        let offset = disk.staged_len(&digest)?;
-                        *transfer.lock().expect("transfer lock") =
-                            Some(Transfer::new(serial, release, offset));
+                        // The owner installed the control handle before spawning. Do
+                        // not erase a pause or cancellation received during lookup.
                         let result = embassy_futures::block_on(sync::install_controlled(
                             &mut disk,
                             &mut remote,
@@ -490,7 +705,7 @@ impl Desktop {
                         let phase = transfer
                             .lock()
                             .expect("transfer lock")
-                            .take()
+                            .as_ref()
                             .context("Missing transfer")?
                             .phase;
                         let old = catalog.installed.iter_mut().find(|e| e.release.id == id);

@@ -7,7 +7,9 @@ mod http;
 use crate::{
     Error, Release, Remote, Result, Subscription, Verified, Watch,
     catalog::{Transfer, TransferPhase},
-    decode, install_controlled, valid_id,
+    decode,
+    downloads::{Queue, Target},
+    install_controlled, valid_id,
 };
 pub use adapter::Extent;
 use alloc::{string::String, vec, vec::Vec};
@@ -40,6 +42,8 @@ impl Source {
 }
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Settings {
+    #[serde(default)]
+    downloads: Queue,
     #[serde(default)]
     sharing_disabled: bool,
     // Private NOR metadata only, never part of the library API or an object.
@@ -207,7 +211,7 @@ impl<F: Flash> Device<F> {
             .into_iter()
             .map(|s| Feed::restore(s, &mut volume))
             .collect::<Result<Vec<_>>>()?;
-        Ok(Self {
+        let device = Self {
             status,
             volume: RefCell::new(volume),
             feeds: RefCell::new(feeds),
@@ -216,7 +220,9 @@ impl<F: Flash> Device<F> {
             cancel: Cell::new(false),
             transfer: RefCell::new(None),
             model,
-        })
+        };
+        device.sync_downloads()?;
+        Ok(device)
     }
     pub fn into_flash(self) -> F {
         self.volume.into_inner().into_flash()
@@ -251,6 +257,82 @@ impl<F: Flash> Device<F> {
             error: None,
         });
         Ok(id)
+    }
+    fn downloads(&self) -> Queue {
+        self.volume.borrow().settings().downloads.clone()
+    }
+    fn sync_downloads(&self) -> Result<()> {
+        let q = self.downloads();
+        let position = |job: &Job| {
+            q.items
+                .iter()
+                .position(|i| i.ready() && i.target.id == job.target && !q.paused)
+        };
+        self.jobs.borrow_mut().retain(|j| {
+            j.kind != Kind::Download || j.state != Phase::Queued || position(j).is_some()
+        });
+        if !q.paused {
+            for row in q.items.iter().filter(|i| i.ready()) {
+                let t = &row.target;
+                let sub = Subscription {
+                    publisher: t.publisher.clone(),
+                    id: t.id.clone(),
+                    pinned: Some(t.generation),
+                };
+                self.queue(Kind::Download, &t.id, Some(&sub))?;
+            }
+        }
+        self.jobs.borrow_mut().sort_by_key(|j| {
+            if j.kind == Kind::Download && j.state == Phase::Queued {
+                position(j).map(|n| n + 1).unwrap_or(0)
+            } else {
+                0
+            }
+        });
+        Ok(())
+    }
+    fn save_downloads(&self, q: Queue) -> Result<()> {
+        if q != self.downloads() {
+            self.volume.borrow_mut().set_downloads(q)?;
+        }
+        self.sync_downloads()
+    }
+    fn add_download(
+        &self,
+        q: &mut Queue,
+        publisher: &str,
+        id: &str,
+        expected: Option<&Target>,
+        resume: bool,
+    ) -> Result<()> {
+        let sub = self
+            .volume
+            .borrow()
+            .settings()
+            .subscriptions
+            .iter()
+            .find(|p| p.id == id)
+            .map(Policy::subscription)
+            .unwrap_or_else(|| Subscription {
+                publisher: publisher.into(),
+                id: id.into(),
+                pinned: None,
+            });
+        if sub.publisher != publisher {
+            return Err(Error::Conflict);
+        }
+        let (_, _, r) = self.pick(&sub)?;
+        if let Some(t) = expected {
+            t.check(publisher, &r)?;
+        }
+        if self.pending(&sub, &r)? {
+            q.add(publisher, &r, resume)?;
+        }
+        Ok(())
+    }
+    fn admit(&self, q: Queue) -> Result<()> {
+        self.volume.borrow().check_space(&q)?;
+        self.save_downloads(q)
     }
     /// Call at boot and on the polling interval. Subscriptions default to notify only.
     pub fn refresh_all(&self) -> Result<()> {
@@ -440,8 +522,10 @@ impl<F: Flash> Device<F> {
         for policy in policies.iter().filter(|p| p.auto) {
             let sub = policy.subscription();
             if let Ok((_, _, r)) = self.pick(&sub) {
-                if self.pending(&sub, &r)? {
-                    self.queue(Kind::Download, &sub.id, Some(&sub))?;
+                let mut q = self.downloads();
+                if !q.items.iter().any(|i| i.target.id == sub.id) && self.pending(&sub, &r)? {
+                    q.add(&sub.publisher, &r, false)?;
+                    self.admit(q)?;
                 }
             }
         }
@@ -450,6 +534,13 @@ impl<F: Flash> Device<F> {
     async fn download(&self, net: &mut impl Network, job: &Job) -> Result<()> {
         let sub = job.requested.clone().ok_or(Error::Invalid)?;
         let (source, index, r) = self.pick(&sub)?;
+        let q = self.downloads();
+        let row = q
+            .items
+            .iter()
+            .find(|i| i.target.id == job.target)
+            .ok_or(Error::Conflict)?;
+        row.target.check(&sub.publisher, &r)?;
         if !self.pending(&sub, &r)? {
             return Ok(());
         }
@@ -524,6 +615,23 @@ impl<F: Flash> Device<F> {
                         j.error = Some(alloc::format!("{e:?}"));
                     }
                     return true;
+                }
+            }
+        }
+        let mut result = result;
+        if job.kind == Kind::Download {
+            let mut q = self.downloads();
+            // Activation and manual stops already checkpoint the queue in the
+            // same NOR transaction. Record other outcomes without retry loops.
+            if q.items.iter().any(|i| i.target.id == job.target) && !cancelled {
+                q.finish(
+                    &job.target,
+                    false,
+                    false,
+                    result.as_ref().err().map(|e| alloc::format!("{e:?}")),
+                );
+                if let Err(e) = self.volume.borrow_mut().set_downloads(q) {
+                    result = Err(e);
                 }
             }
         }

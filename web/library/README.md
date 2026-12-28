@@ -52,9 +52,11 @@ On trusted HTTPS or loopback, the production service worker caches the unseeded 
 
 Article links are scoped to collection, installed generation, and document ID. Reloading the route reads that specific article without first having to connect, search, or load general collection metadata.
 
+Settings → Downloads submits signed release identities, not URLs. The device persists the ordered queue in flash metadata; the desktop library saves it in `downloads.json` alongside the catalogue. Keep that file with the private store. Closing Settings does not stop the worker. Studio can only execute while its simulated device is powered and the page is open. A queue pause survives restart; resume leaves individually paused or failed items on hold.
+
 Run `node tests/catalogue.browser.cjs` from the repository root after building the UI and `cargo build --locked -p omnipotent-linux --example library_preview` and `cargo build --locked -p omnipotent-pack --bin omnipotent-pack`. It runs temporary loopback publishers and a device store, checks read-only MCP and tests pack creation, publication and downloads in sandboxed Chromium. Set `PLAYWRIGHT_PATH` and `CHROMIUM_PATH` for local installations.
 
-`npm run build` fails above 48 KiB gzip for the initial UI, including feTS, or 56 KiB gzip for the reader or each independently loaded Settings screen (Catalogue, Storage, Device information, Sources, Models), including the shell and shared UI code. Fonts, model data and inference worker are separate. The MapLibre renderer, styles and worker have a separate 512 KiB gzip budget. Chat and inference glue load on demand and are capped at 64 KiB gzip plus 3 MiB gzip for llama.cpp WASM. Shared model code counts toward both the Models and Chat paths.
+`npm run build` fails above 48 KiB gzip for the initial UI, including feTS, or 56 KiB gzip for the reader or each independently loaded Settings screen (Catalogue, Storage, Device information, Downloads, Sources, Models), including the shell and shared UI code. Fonts, model data and inference worker are separate. The MapLibre renderer, styles and worker have a separate 512 KiB gzip budget. Chat and inference glue load on demand and are capped at 64 KiB gzip plus 3 MiB gzip for llama.cpp WASM. Shared model code counts toward both the Models and Chat paths.
 
 ## Maps
 

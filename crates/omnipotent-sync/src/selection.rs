@@ -134,7 +134,7 @@ impl LibraryState {
                         }))
                     // Only the backend can resolve cross-page pack sizes.
                     && (!f.fits || summary.is_some_and(|s|s.kind=="pack") ||
-                        (a.compatible && !a.blocked && a.required<=self.largest.unwrap_or(self.free)))
+                        (a.compatible && !a.blocked && a.required<=self.largest.unwrap_or(self.free).min(self.free.saturating_sub(self.queue.reserved))))
                     && (f.language.is_empty()
                         || summary.and_then(|s| s.provenance.language.as_ref())
                             == Some(&f.language))
@@ -191,7 +191,6 @@ impl LibraryState {
         let mut path = BTreeSet::new();
         let mut done = BTreeSet::new();
         let mut p = Plan::default();
-        let mut resume = None;
         while let Some((m, exit)) = stack.pop() {
             if exit {
                 path.remove(&m);
@@ -227,20 +226,24 @@ impl LibraryState {
                 continue;
             }
             let ready = old.is_some_and(|x| x.sha256 == r.sha256 && x.generation == r.generation);
+            let queued = self.queue.items.iter().find(|i| i.target.id == r.id);
             let (bytes, required, blocked) = if ready {
                 (0, 0, false)
             } else {
                 let a = offer.ok_or(Error::NotFound)?;
-                if a.staged.is_some() && self.flash.is_some() {
-                    resume = Some(p.leaves.len());
+                if let Some(i) = queued {
+                    (0, 0, i.target.check(&a.publisher, r).is_err())
+                } else {
+                    (
+                        r.bytes
+                            .checked_sub(a.staged.unwrap_or(0))
+                            .ok_or(Error::Integrity)?,
+                        a.required,
+                        !a.compatible
+                            || a.blocked
+                            || a.required > self.largest.unwrap_or(self.free),
+                    )
                 }
-                (
-                    r.bytes
-                        .checked_sub(a.staged.unwrap_or(0))
-                        .ok_or(Error::Integrity)?,
-                    a.required,
-                    !a.compatible || a.required > self.largest.unwrap_or(self.free),
-                )
             };
             p.download = p.download.checked_add(bytes).ok_or(Error::TooLarge)?;
             p.required = p.required.checked_add(required).ok_or(Error::TooLarge)?;
@@ -255,26 +258,9 @@ impl LibraryState {
                 blocked,
             });
         }
-        if let Some(i) = resume {
-            // NOR has one in-flight extent. Resume it before starting any
-            // other leaf; the reservation is already excluded from free space.
-            p.leaves[..=i].rotate_right(1);
-        } else {
-            for leaf in &mut p.leaves {
-                if !leaf.installed
-                    && offers
-                        .get(&Member {
-                            publisher: leaf.publisher.clone(),
-                            id: leaf.id.clone(),
-                        })
-                        .is_some_and(|a| a.blocked)
-                {
-                    leaf.blocked = true;
-                }
-            }
-        }
-        p.fits =
-            p.required <= self.free && p.missing.is_empty() && p.leaves.iter().all(|l| !l.blocked);
+        p.fits = p.required <= self.free.saturating_sub(self.queue.reserved)
+            && p.missing.is_empty()
+            && p.leaves.iter().all(|l| !l.blocked);
         Ok(p)
     }
 }

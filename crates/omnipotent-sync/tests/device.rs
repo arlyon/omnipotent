@@ -359,6 +359,14 @@ fn terrain_is_explicit_and_mismatched_tile_kinds_never_activate() {
         refresh(&device, &mut bad);
         download(&device, &mut bad);
         assert_eq!(device.installed()[0].release.generation, 1);
+        let state = http(&device, "GET /library", Value::Null, 200);
+        assert!(state["queue"]["items"][0]["error"].is_string());
+        http(
+            &device,
+            "POST /library",
+            json!({"action":"clear_queue"}),
+            200,
+        );
         assert_eq!(
             http(&device, "GET /library", Value::Null, 200)["partial"],
             0
@@ -472,20 +480,16 @@ fn download(d: &Device<Nor>, net: &mut Net) {
     http(d, "POST /bundles/world/download", Value::Null, 202);
     assert!(block_on(d.work(net)));
 }
-#[test]
-fn installation_and_subscriptions_are_limited_by_storage_not_count() {
-    use omnipotent_sync::{CollectionSummary, catalog::Action, library::Backend};
-    let mut net = Net::new(1, 4096);
-    let d = net.device(Nor::blank());
-    let mut device = &d;
-    register(&d, &net);
+fn areas(count: usize, size: usize) -> (Net, Vec<Rc<Vec<u8>>>) {
+    use omnipotent_sync::CollectionSummary;
+    let mut net = Net::new(1, size);
     let mut index = serde_json::from_slice::<SignedIndex>(&net.root)
         .unwrap()
         .index;
     let template = index.collections.pop().unwrap();
     let key = SigningKey::from_bytes(&[73; 32]);
     let mut files = Vec::new();
-    for n in 0..17 {
+    for n in 0..count {
         let mut bytes = net.object.as_ref().clone();
         let mut m = omnipotent_format::Manifest::read(&bytes).unwrap().unwrap();
         m.id = format!("area-{n}");
@@ -501,6 +505,187 @@ fn installation_and_subscriptions_are_limited_by_storage_not_count() {
     }
     let signature = hex(&key.sign(&index.message().unwrap()).to_bytes());
     net.root = serde_json::to_vec(&SignedIndex { index, signature }).unwrap();
+    (net, files)
+}
+#[test]
+fn durable_queue_deduplicates_reorders_and_continues_past_interrupted_transfers() {
+    let (mut net, files) = areas(4, 40000);
+    let d = net.device(Nor::blank());
+    register(&d, &net);
+    refresh(&d, &mut net);
+    let targets:Vec<_>=serde_json::from_slice::<SignedIndex>(&net.root).unwrap().index.collections.into_iter().map(|r|json!({"id":r.id,"publisher":net.source.publisher,"generation":r.generation,"sha256":r.sha256})).collect();
+    let post = |device: &Device<Nor>, action: Value| http(device, "POST /library", action, 200);
+    let mut stale = targets[1].clone();
+    stale["generation"] = json!(2);
+    http(
+        &d,
+        "POST /library",
+        json!({"action":"enqueue","items":[targets[0],stale]}),
+        409,
+    );
+    let paused = post(&d, json!({"action":"pause_queue","paused":true}));
+    assert_eq!(paused["queue"]["items"], json!([]));
+    post(&d, json!({"action":"enqueue","items":targets}));
+    let s = post(
+        &d,
+        json!({"action":"enqueue","items":[targets[1],targets[0]]}),
+    );
+    assert_eq!(s["queue"]["items"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        s["queue"]["reserved"],
+        4 * files[0].len().next_multiple_of(SECTOR)
+    );
+    post(
+        &d,
+        json!({"action":"edit_download","target":targets[1],"operation":"earlier"}),
+    );
+    post(
+        &d,
+        json!({"action":"edit_download","target":targets[3],"operation":"remove"}),
+    );
+    let d = net.device(d.into_flash());
+    assert!(!block_on(d.work(&mut net)));
+    let s = post(&d, json!({"action":"pause_queue","paused":false}));
+    assert_eq!(s["busy"], "area-1");
+    net.object = files[1].clone();
+    net.cut = 10000;
+    assert!(block_on(d.work(&mut net)));
+    let d = net.device(d.into_flash());
+    net.object = files[0].clone();
+    net.cut = net.object.len();
+    assert!(block_on(d.work(&mut net)));
+    assert_eq!(d.installed()[0].release.id, "area-0");
+    let s = http(&d, "GET /library", Value::Null, 200);
+    assert_eq!(s["partial"], 8192);
+    assert_eq!(s["queue"]["items"][0]["progress"], 8192);
+    assert!(s["queue"]["items"][0]["error"].is_string());
+    net.object = files[2].clone();
+    assert!(block_on(d.work(&mut net)));
+    assert!(!block_on(d.work(&mut net)));
+    let d = net.device(d.into_flash());
+    post(
+        &d,
+        json!({"action":"edit_download","target":targets[1],"operation":"retry"}),
+    );
+    net.object = files[1].clone();
+    assert!(block_on(d.work(&mut net)));
+    assert_eq!(net.offset.get(), 8192);
+    assert_eq!(d.installed().len(), 3);
+    assert_eq!(
+        http(&d, "GET /library", Value::Null, 200)["queue"]["items"],
+        json!([])
+    );
+}
+#[test]
+fn queue_rejects_combined_space_and_never_substitutes_a_replacement() {
+    let (mut net, _) = areas(2, 40000);
+    let mut flash = Nor::blank();
+    flash.data.truncate(24 * SECTOR);
+    let d = net.device(flash);
+    register(&d, &net);
+    refresh(&d, &mut net);
+    let state = http(&d, "GET /library", Value::Null, 200);
+    let required = state["available"][0]["required"].as_u64().unwrap();
+    assert!(
+        required <= state["free"].as_u64().unwrap()
+            && 2 * required > state["free"].as_u64().unwrap()
+    );
+    let targets:Vec<_>=state["available"].as_array().unwrap().iter().map(|a|json!({"publisher":a["publisher"],"id":a["release"]["id"],"generation":1,"sha256":a["release"]["sha256"]})).collect();
+    http(
+        &d,
+        "POST /library",
+        json!({"action":"enqueue","items":targets}),
+        507,
+    );
+    assert!(
+        http(&d, "GET /library", Value::Null, 200)["queue"]["items"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    http(
+        &d,
+        "POST /library",
+        json!({"action":"pause_queue","paused":true}),
+        200,
+    );
+    http(
+        &d,
+        "POST /library",
+        json!({"action":"enqueue","items":[targets[0]]}),
+        200,
+    );
+    let mut index = serde_json::from_slice::<SignedIndex>(&net.root)
+        .unwrap()
+        .index;
+    index.sequence += 1;
+    index.collections[0].generation += 1;
+    let signature = hex(&SigningKey::from_bytes(&[73; 32])
+        .sign(&index.message().unwrap())
+        .to_bytes());
+    net.root = serde_json::to_vec(&SignedIndex { index, signature }).unwrap();
+    refresh(&d, &mut net);
+    http(
+        &d,
+        "POST /library",
+        json!({"action":"pause_queue","paused":false}),
+        200,
+    );
+    assert!(block_on(d.work(&mut net)));
+    assert!(d.installed().is_empty());
+    let state = http(&d, "GET /library", Value::Null, 200);
+    assert!(state["queue"]["items"][0]["error"].is_string());
+    assert_eq!(state["queue"]["items"][0]["target"], targets[0]);
+    assert_eq!(state["partial"], 0);
+}
+#[test]
+fn enqueue_while_writing_preserves_durable_sector_and_active_transfer() {
+    use std::task::{Context, Waker};
+    let (mut net, files) = areas(2, 40000);
+    let d = net.device(Nor::blank());
+    register(&d, &net);
+    refresh(&d, &mut net);
+    let publisher = net.source.publisher.clone();
+    let add = |n| {
+        http(
+            &d,
+            "POST /library",
+            json!({"action":"download","publisher":publisher,"id":format!("area-{n}")}),
+            200,
+        )
+    };
+    add(0);
+    net.object = files[0].clone();
+    {
+        let mut worker = std::pin::pin!(d.work(&mut net));
+        let mut cx = Context::from_waker(Waker::noop());
+        loop {
+            assert!(worker.as_mut().poll(&mut cx).is_pending());
+            let state = http(&d, "GET /library", Value::Null, 200);
+            if state["transfer"]["bytes"]
+                .as_u64()
+                .is_some_and(|n| n > 8192)
+            {
+                break;
+            }
+        }
+        let s = add(1);
+        assert_eq!(s["queue"]["items"].as_array().unwrap().len(), 2);
+    }
+    let d = net.device(d.into_flash());
+    assert!(block_on(d.work(&mut net)));
+    assert_eq!(net.offset.get(), 8192);
+    net.object = files[1].clone();
+    assert!(block_on(d.work(&mut net)));
+    assert_eq!(d.installed().len(), 2);
+}
+#[test]
+fn installation_and_subscriptions_are_limited_by_storage_not_count() {
+    use omnipotent_sync::{catalog::Action, library::Backend};
+    let (mut net, files) = areas(17, 4096);
+    let d = net.device(Nor::blank());
+    let mut device = &d;
+    register(&d, &net);
     refresh(&d, &mut net);
     for (n, file) in files.into_iter().enumerate() {
         net.object = file;
@@ -654,7 +839,8 @@ fn shared_catalog_enforces_trust_and_survives_reboot() {
     assert_eq!(state["available"][0]["compatible"], true);
     let action = json!({"action":"download","publisher":net.source.publisher,"id":"world"});
     http(&device, "POST /library", action.clone(), 200);
-    http(&device, "POST /library", action, 409);
+    let again = http(&device, "POST /library", action, 200);
+    assert_eq!(again["queue"]["items"].as_array().unwrap().len(), 1);
     assert!(block_on(device.work(&mut net)));
     let device = net.device(device.into_flash());
     let state = http(&device, "GET /library", Value::Null, 200);
@@ -831,7 +1017,8 @@ fn large_resume_across_flash_boundary_and_capacity() {
     net.cut = net.object.len();
     refresh(&d, &mut net);
     download(&d, &mut net);
-    assert_eq!(net.offset.get(), 17_000_015 / (256 * 1024) * (256 * 1024));
+    // Recording the failed item also checkpoints all complete sectors.
+    assert_eq!(net.offset.get(), 17_000_015 / SECTOR * SECTOR);
     let item = d.installed()[0].clone();
     let mut next = Net::new(2, 19_959_868);
     refresh(&d, &mut next);
@@ -869,6 +1056,7 @@ fn torn_metadata_and_corrupt_objects_never_replace_active() {
     refresh(&d, &mut next);
     download(&d, &mut next);
     assert_eq!(d.installed()[0].release.generation, 1);
+    http(&d, "POST /library", json!({"action":"clear_queue"}), 200);
     tear.set(true);
     http(&d, "DELETE /bundles/world", Value::Null, 500);
     let d = n.device(d.into_flash());

@@ -25,6 +25,7 @@
     ['model','Models','M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0'],
     ['power','Power','M3 6h15q2 0 2 2v8q0 2-2 2H3q-2 0-2-2V8q0-2 2-2Zm20 5v2M5 10v4m3-4v4m3-4v4m3-4v4'],
     ['network','Network','M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 4h.01'],
+    ['downloads','Downloads','M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5'],
     ['device','Device information','M12 22a10 10 0 1 0 0-20 10 10 0 1 0 0 20M12 11v6M12 7v.5'],
     ['preferences','Preferences','M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0'],
   ];
@@ -45,9 +46,10 @@
     if(active==='collections' && !Catalogue) void import('./Catalogue.svelte').then(m=>Catalogue=m.default).catch(()=>error='Could not open the catalogue. Reload to retry.');
     if(active==='model' && !Models) void import('./Models.svelte').then(m=>Models=m.default).catch(()=>modelError='Model settings are unavailable. Reload to retry.');
   });
-  type Plan = Awaited<ReturnType<typeof import('./api.ts').planInstall>>;
-  let queue = $state<Plan['leaves']>([]);
-  let pending = $state<Plan['leaves'][number]>();
+  const queue = $derived(catalog?.queue.items ?? []);
+  function enqueue(items:Bootstrap['catalog']['queue']['items'][number]['target'][]) {
+    if(items.length) void run({action:'enqueue',items:items.map(({publisher,id,generation,sha256})=>({publisher,id,generation,sha256}))});
+  }
   async function browse(source = '', type = '') {
     directory?.resetSearch();
     sourceFilter = source;
@@ -56,21 +58,6 @@
     navigate('collections');
     await tick();
     list.querySelector<HTMLInputElement>('#offers input[type=search]')?.focus({preventScroll:!source});
-  }
-  function advance() {
-    if (!catalog || busy || preferences.offline || error || catalog.error || catalog.transfer) return;
-    if (pending && !catalog.installed.some(i=>i.publisher===pending?.publisher && i.release.sha256===pending.sha256)) return;
-    pending=undefined;
-    while (queue.length) {
-      const leaf=queue[0];
-      if (catalog.installed.some(i=>i.publisher===leaf.publisher && i.release.id===leaf.id && i.release.generation>=leaf.generation)) {queue=queue.slice(1);continue;}
-      const current=available.find(i=>i.publisher===leaf.publisher && i.release.id===leaf.id);
-      if (!current || current.release.sha256!==leaf.sha256 || current.release.generation!==leaf.generation) {
-        error='The catalogue changed. Review the selection again.';queue=[];return;
-      }
-      pending=leaf;queue=queue.slice(1);
-      void run({action:'download',publisher:leaf.publisher,id:leaf.id});return;
-    }
   }
   let list: HTMLDivElement;
   type Release = Bootstrap['catalog']['installed'][number]['release'];
@@ -85,11 +72,10 @@
   const busy = $derived(loading || !!catalog?.busy);
   const transfer = $derived(catalog?.transfer);
   let completed = $state('');
-  let requested: Release | undefined;
   const loadStorage = () => import('./Storage.svelte');
   const loadSources = () => import('./Sources.svelte');
   const phaseNames = { downloading:'Downloading', verifying:'Verifying', activating:'Activating', pausing:'Pausing', cancelling:'Cancelling' };
-  const extent = $derived(catalog?.largest ?? catalog?.free ?? 0);
+  const extent = $derived(Math.min(catalog?.largest ?? Infinity,(catalog?.free ?? 0)-(catalog?.queue.reserved ?? 0)));
   const available = $derived.by(() => {
     const best=new Map<string,Offer>();
     for (const item of catalog?.available ?? []) {
@@ -101,9 +87,7 @@
   const installed = $derived(catalog?.installed ?? []);
   const local = $derived(catalog?.visible && preview.title && preview.articles !== undefined && preview.bytes !== undefined);
   const offers = $derived(available.filter(item => !installed.some(i => i.publisher === item.publisher && i.release.id === item.release.id)));
-  const downloads = $derived(offers.filter(item => item.staged != null || item.release.id === transfer?.id));
-  const choices = $derived(offers.filter(item => !downloads.includes(item)));
-  const unlisted = $derived(transfer && ![...available, ...installed].some(i => i.release.id === transfer?.id));
+  const choices = $derived(offers.filter(item => !queue.some(i=>i.target.publisher===item.publisher && i.target.id===item.release.id)));
   function title(release: Release) {
     const name = release.summary?.title;
     return name && name !== release.id ? name : displayName(release.id);
@@ -146,8 +130,6 @@
     const request = ++requestId;
     const focus = document.activeElement?.closest<HTMLElement>('[data-row]');
     if (action) {
-      if (action.action === 'cancel') {queue=[];pending=undefined;}
-      if (action.action === 'download') requested = available.find(i => i.publisher === action.publisher && i.release.id === action.id)?.release;
       loading = true;
       error = '';
       completed = '';
@@ -157,12 +139,12 @@
       const next = await libraryState(action);
       if (closed || request !== requestId) return;
       error = '';
-      const finished = transfer ?? requested;
+      const finished = transfer;
       if (finished && !next.transfer && !next.error && next.installed.some(({ release }) =>
         release.id === finished.id && release.generation === finished.generation)) {
         completed = finished.id;
       }
-      if (!next.busy) { refreshing = ''; requested = undefined; }
+      if (!next.busy) refreshing = '';
       catalog = next;
       timer = setTimeout(() => void run(), catalog.busy ? 700 : 30000);
       if (catalog.busy) return;
@@ -178,7 +160,7 @@
     } catch (cause) {
       if (closed || request !== requestId) return;
       refreshing = '';
-      requested = undefined;
+      timer=setTimeout(()=>void run(),3000);
       const reason = cause instanceof Error ? cause.message : 'Library unavailable.';
       error = action?.action === 'remove' ? `Couldn’t remove ${collectionName(action.id)}. ${reason}`
         : action?.action === 'forget' ? `Couldn’t remove ${action.url}. ${reason}` : reason;
@@ -186,7 +168,6 @@
     finally {
       if (request === requestId) {
         loading = false;
-        if (!closed && (queue.length || pending)) advance();
       }
       if (focus && !closed) {
         await tick();
@@ -243,7 +224,7 @@
     <h1>Settings</h1>
     <nav aria-label="Settings sections">
       {#each links as [id, label, path]}
-        <a href={`#${id}`} title={label} aria-label={label} onclick={event => { event.preventDefault(); navigate(id); }} aria-current={active === id ? 'page' : undefined}>{@render icon(path)}<span>{label}</span></a>
+        <a href={`#${id}`} title={label} aria-label={label} onclick={event => { event.preventDefault(); navigate(id); }} aria-current={active === id ? 'page' : undefined}>{@render icon(path)}<span>{label}</span>{#if id==='downloads' && queue.length}<b>{queue.length}</b>{/if}</a>
       {/each}
     </nav>
     {#if catalog && total}<div class="capacity"><small>Device storage</small><progress value={used} max={total}></progress><small>{size(catalog.free)} free of {size(total)}</small></div>{/if}
@@ -281,11 +262,17 @@
             {#if installed.some(item => item.release.id === active.id && item.auto)}<small>Pausing or cancelling also turns off automatic updates for this collection.</small>{/if}
           </div>
       {/snippet}
+      {#if active==='downloads'}
+        <section id="downloads"><h2>Downloads</h2>
+          {#await import('./Downloads.svelte')}<p>Opening downloads…</p>
+          {:then module}<module.default {catalog} {size} {run} {loading} {collectionName} {progress} browse={()=>browse()}/>
+          {:catch}<p role="alert">Downloads unavailable. Reload to retry.</p>{/await}
+        </section>
+      {/if}
       <section id="collections" hidden={active!=='collections'}>
         <div class="heading"><h2>Collections</h2><div class="tabs"><button aria-pressed={browsing} onclick={()=>browsing=true}>Browse</button><button aria-pressed={!browsing} onclick={()=>browsing=false}>Installed · {installed.length + Number(!!local)}</button></div></div>
         <div hidden={browsing} class="installed">
         <Input type="search" aria-label="Search installed collections" placeholder="Search installed collections" bind:value={installedQuery}/>
-        {#if unlisted && transfer}<div class="entry">{displayName(transfer.id)}{@render progress(transfer)}</div>{/if}
         {#if catalog.visible && preview.title && preview.articles !== undefined && preview.bytes !== undefined}
           <div class="row" data-row="local">{@render icon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20')}<div>{preview.title}<small>{preview.articles.toLocaleString()} articles</small></div><small>{size(preview.bytes)}</small>{@render options(preview.title,'local')}</div>
           {#if editor==='local'}<SettingsPage title={preview.title} close={()=>editor=''}>The original file will stay on disk.<Button disabled={busy} onclick={() => { editor = ''; void run({action:'set_local',visible:false}); }}>Remove from library</Button></SettingsPage>{/if}
@@ -296,8 +283,7 @@
           <div class="row">{@render icon(symbol(release))}<div>{title(release)}<small>{details(release)}</small>
             {#if completed === release.id}<small class="ready" role="status">✓ Ready to use</small>{/if}
           </div><small>{size(release.bytes)}</small>{@render options(title(release),`book:${release.id}`)}</div>
-          {#if transfer?.id === release.id}{@render progress(transfer)}
-          {:else if update}{@render offer(update, true)}{/if}
+          {#if update && !queue.some(i=>i.target.id===release.id)}{@render offer(update, true)}{/if}
           {#if editor===`book:${release.id}`}
             <SettingsPage title={title(release)} close={()=>editor=''}>
               <div class="fingerprint">
@@ -308,7 +294,7 @@
               <div class="row"><div>Automatic updates<small>Check every 15 minutes. Keep the installed copy until its replacement is verified.</small></div>
                 <Switch label={`Automatic updates for ${title(release)}`} checked={auto} disabled={busy || (!auto && preferences.offline)} onCheckedChange={enabled => void run({action:'auto_update',id:release.id,publisher,enabled})} />
               </div>
-              <div class="row"><div>{auto ? 'Turn off automatic updates before removing.' : 'Delete the downloaded copy?'}</div><Button disabled={busy || auto} onclick={() => { editor = ''; void run({ action:'remove', id:release.id, publisher }); }}>Remove download</Button></div>
+              <div class="row"><div>{auto ? 'Turn off automatic updates before removing.' : 'Delete the downloaded copy?'}</div><Button disabled={busy || auto || queue.some(i=>i.target.id===release.id)} onclick={() => { editor = ''; void run({ action:'remove', id:release.id, publisher }); }}>Remove download</Button></div>
             </SettingsPage>
           {/if}
           </div>
@@ -318,30 +304,17 @@
           {const { publisher, release, compatible, staged, required, blocked } = $derived(item)}
           <div class="row">{#if !updating}{@render icon(symbol(release))}{/if}<div>{updating ? 'Update available' : title(release)}<small>{details(release)} · {size(release.bytes)}</small>
             {#if !compatible}<small>Incompatible format or model ({release.format})</small>
-            {:else if blocked}<small>Resume or clear the other incomplete download first.</small>
+            {:else if blocked}<small>Download unavailable.</small>
             {:else if required > extent}<small>Needs {size(required)} of contiguous space. {size(extent)} available. {updating ? 'The installed copy stays in place.' : ''}</small>
             {:else if staged != null}<small>Paused · {size(staged)} downloaded</small>{/if}</div>
-            {#if compatible}<Button disabled={busy || preferences.offline || blocked || required > extent} onclick={() => run({action:'download', id:release.id, publisher})}>{staged != null ? 'Resume' : updating ? 'Update' : 'Download'}</Button>{/if}
+            {#if compatible}<Button disabled={loading || preferences.offline || blocked || required > extent} onclick={() => enqueue([{publisher,...release}])}>{queue.length ? 'Add to queue' : staged != null ? 'Resume' : updating ? 'Update' : 'Download'}</Button>{/if}
           </div>
         {/snippet}
-        {#if pending || queue.length}
-          <div class="row"><div>{queue.length + Number(!!pending)} remaining in selection<small>Keep Settings open. Reopen the pack to resume after leaving.</small></div><Button onclick={()=>{queue=[];pending=undefined;}}>Clear queue</Button></div>
-        {/if}
-        {#if downloads.length}
-          <h3>Downloads <span>{downloads.length}</span></h3>
-          {#each downloads as item (`${item.publisher}:${item.release.id}`)}
-            <div class="entry" data-row={`${item.publisher}:${item.release.id}`}>
-              {#if transfer?.id === item.release.id}
-                <div class="row">{@render icon(symbol(item.release))}<div>{title(item.release)}</div><small>{size(item.release.bytes)}</small></div>
-                {@render progress(transfer)}
-              {:else}{@render offer(item)}{/if}
-            </div>
-          {/each}
-        {/if}
+        {#if queue.length}<button class="action" onclick={()=>navigate('downloads')}>Downloads · {queue.length} →</button>{/if}
         <div id="offers" hidden={!browsing}>
           {const restore = $derived(!catalog.visible && !preview.registry_only && preview.title)}
           {#if restore}<div class="row"><div>{preview.title}<small>Local file</small></div><Button disabled={busy} onclick={() => run({ action:'set_local', visible:true })}>Restore</Button></div>{/if}
-          {#if Catalogue}<Catalogue bind:this={directory} {catalog} {choices} {offer} {title} {size} bind:source={sourceFilter} bind:kind disabled={busy || preferences.offline || !!pending} start={plan=>{queue=plan.leaves.filter(l=>!l.installed);advance();}}/>{/if}
+          {#if Catalogue}<Catalogue bind:this={directory} {catalog} {choices} {offer} {title} {size} bind:source={sourceFilter} bind:kind disabled={loading || preferences.offline} start={plan=>enqueue(plan.leaves.filter(l=>!l.installed && l.bytes>0))}/>{/if}
           {#if !catalog.sources.length}<p><button class="action" onclick={()=>{navigate('sources');editor='add'}}>Add a source</button> to find more collections.</p>{/if}
         </div>
       </section>
@@ -424,8 +397,7 @@
   .row { min-height:4.15rem; padding:.89rem 0; border-bottom:1px solid var(--line); font-size:.975rem; }
   .row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
   .row:last-child { border:0; }
-  h3 { display:flex; align-items:center; gap:.55rem; color:var(--muted); margin:1.15rem 0 .25rem; font-size:.78rem; text-transform:uppercase; letter-spacing:.075em; font-weight:600; }
-  h3 span { font-variant-numeric:tabular-nums; letter-spacing:normal; }
+  nav b {margin-left:auto;color:var(--paper);background:var(--accent);font-size:.75rem;border-radius:1rem;padding:.15rem .42rem}
   .entry { border-bottom:1px solid var(--line); }
   .entry > .row { border:0; }
   .entry > .row + .row { padding-top:0; }
@@ -459,7 +431,8 @@
     aside { padding-right:.4rem }
     h1,.capacity,nav span { display:none }
     nav { margin:0 }
-    nav a { padding:0; justify-content:center }
+    nav a { padding:0; justify-content:center;position:relative }
+    nav b{position:absolute;right:0;top:0}
     h2 { font-size:1.3rem }
     .row { gap:.45rem; flex-wrap:wrap }
     .row > svg { display:none }

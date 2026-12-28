@@ -9,6 +9,85 @@ export default {
             "properties": {
               "action": {
                 "enum": [
+                  "enqueue"
+                ],
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/Target"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "action",
+              "items"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "edit_download"
+                ],
+                "type": "string"
+              },
+              "operation": {
+                "$ref": "#/components/schemas/Operation"
+              },
+              "target": {
+                "$ref": "#/components/schemas/Target"
+              }
+            },
+            "required": [
+              "action",
+              "target",
+              "operation"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "pause_queue"
+                ],
+                "type": "string"
+              },
+              "paused": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "paused"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "clear_queue"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
                   "sharing"
                 ],
                 "type": "string"
@@ -1320,6 +1399,46 @@ export default {
         ],
         "type": "object"
       },
+      "Entry": {
+        "properties": {
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "progress": {
+            "default": 0,
+            "description": "Derived from the durable extent or partial file, never trusted on input.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          }
+        },
+        "required": [
+          "target",
+          "bytes",
+          "paused",
+          "error",
+          "progress"
+        ],
+        "type": "object"
+      },
       "Filter": {
         "additionalProperties": false,
         "properties": {
@@ -1803,6 +1922,9 @@ export default {
             "minimum": 0,
             "type": "integer"
           },
+          "queue": {
+            "$ref": "#/components/schemas/Queue"
+          },
           "sharing": {
             "type": "boolean"
           },
@@ -1827,6 +1949,7 @@ export default {
           }
         },
         "required": [
+          "queue",
           "sharing",
           "native",
           "pages",
@@ -2339,6 +2462,16 @@ export default {
           "bytes"
         ],
         "type": "object"
+      },
+      "Operation": {
+        "enum": [
+          "earlier",
+          "later",
+          "remove",
+          "retry",
+          "pause"
+        ],
+        "type": "string"
       },
       "Part": {
         "oneOf": [
@@ -2853,6 +2986,31 @@ export default {
         ],
         "type": "object"
       },
+      "Queue": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "type": "array"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "reserved": {
+            "default": 0,
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "paused",
+          "items",
+          "reserved"
+        ],
+        "type": "object"
+      },
       "Queued": {
         "properties": {
           "job": {
@@ -3318,6 +3476,32 @@ export default {
           "caption",
           "headers",
           "rows"
+        ],
+        "type": "object"
+      },
+      "Target": {
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "publisher": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "publisher",
+          "id",
+          "generation",
+          "sha256"
         ],
         "type": "object"
       },

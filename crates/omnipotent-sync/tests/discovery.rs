@@ -36,6 +36,7 @@ fn pack(id: &str, members: &[Member]) -> Vec<u8> {
 }
 fn state() -> LibraryState {
     LibraryState {
+        queue: Default::default(),
         sharing: true,
         native: central(),
         pages: 1,

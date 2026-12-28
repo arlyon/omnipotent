@@ -291,7 +291,7 @@ impl<B: Backend> App<'_, B> {
                 let mut record = Vec::new();
                 let bytes = if !payload {
                     &[][..]
-                } else if matches!(route, Route::Plan | Route::ExportPack) {
+                } else if matches!(route, Route::Plan | Route::ExportPack | Route::Update) {
                     let n = req.content_length().unwrap();
                     if n > omnipotent_format::package::MAX_RECORD_BYTES
                         || record.try_reserve_exact(n).is_err()
