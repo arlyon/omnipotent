@@ -28,6 +28,7 @@ enum Response {
         bytes: Vec<u8>,
     },
     Model(ModelRequest),
+    Object(String, Option<String>),
 }
 fn response<T: serde::Serialize>(code: u16, data: T) -> Result<Response> {
     Ok(Response::Buffered {
@@ -63,7 +64,9 @@ fn captures<'a>(pattern: &str, path: &'a str) -> Option<[&'a str; 5]> {
     for segment in pattern.split('/') {
         let part = parts.next()?;
         if segment.starts_with('{') {
-            if part.is_empty() || part.len() > 64 {
+            // Match a SHA-256 page name with its literal JSON suffix. Keep
+            // the existing path-segment budget for the digest and all IDs.
+            if part.is_empty() || part.strip_suffix(".json").unwrap_or(part).len() > 64 {
                 return None;
             }
             *vals.next()? = part;
@@ -139,6 +142,14 @@ macro_rules! routes {
             None => Ok(Response::Buffered { status:202.into(), bytes:Vec::new(), mime:"application/json", gzip:false }),
         }
     }};
+    (@schema $doc:ident, $out:ty [registry]) => {schemars::json_schema!({})};
+    (@media $op:ident,$code:literal,registry) => {};
+    (@reply $run:expr,$code:literal,$output:ty [registry]) => {{
+        Ok(Response::Buffered{status:$code.into(),bytes:$run?,mime:"application/json",gzip:false})
+    }};
+    (@schema $doc:ident, $out:ty [object]) => {routes!(@schema $doc,$out [model])};
+    (@media $op:ident,$code:literal,object) => {routes!(@media $op,$code,model)};
+    (@reply $run:expr,$code:literal,$output:ty [object]) => {{Ok($run)}};
     (@schema $doc:ident, $out:ty [model]) => {schemars::json_schema!({"type":"string","format":"binary"})};
     (@schema $doc:ident, $out:ty [tile]) => {schemars::json_schema!({"type":"string","format":"binary"})};
     (@media $op:ident, $code:literal, tile) => {{
@@ -175,6 +186,17 @@ macro_rules! routes {
 }
 
 routes! {
+    Registry GET "/index.json" => 200 Vec<u8> [registry] |a| a.backend.registry(None);
+    RegistryPage GET "/pages/{file}" [file:String] => 200 Vec<u8> [registry] |a| {
+        let digest=file.strip_suffix(".json").ok_or(Error::NotFound)?;
+        crate::decode::<32>(digest).map_err(|_|Error::NotFound)?;
+        a.backend.registry(Some(digest))
+    };
+    Object GET "/objects/sha256/{prefix}/{digest}" [prefix:String,digest:String] => 200 Vec<u8> [object] |_a,range| {
+        crate::decode::<32>(&digest).map_err(|_|Error::NotFound)?;
+        if digest.get(..2)!=Some(prefix.as_str()){return Err(Error::NotFound)}
+        Response::Object(digest,range.map(String::from))
+    };
     Mcp POST "/mcp" (data: serde_json::Value) => 200 serde_json::Value [mcp] |a| crate::mcp::handle(a,data);
     Models GET "/models" => 200 Vec<ModelArchive> |a| a.models();
     Model GET "/models/{collection}/{generation}/{id}" [collection:String,generation:NonZeroU64,id:u32]
@@ -186,6 +208,10 @@ routes! {
     Preview GET "/preview" => 200 Capabilities |a| Ok(a.backend.metadata());
     Status GET "/status" => 200 DeviceStatus |a| Ok(a.backend.status());
     Library GET "/library" => 200 LibraryState |a| a.backend.catalog(None);
+    Page GET "/library/pages/{position}" [position:usize] => 200 LibraryState |a| a.backend.catalog_page(position);
+    Plan POST "/library/plan" (members: Vec<crate::discovery::Member>) => 200 crate::selection::Plan |a| a.backend.selection(&members)?.plan(members);
+    Discover POST "/library/search" (filter: crate::selection::Filter) => 200 Vec<crate::discovery::Member> |a| Ok::<_,Error>(a.backend.discover(filter)?.available.into_iter().map(|o|crate::discovery::Member{publisher:o.publisher,id:o.release.id}).collect());
+    ExportPack POST "/library/pack" (pack: crate::discovery::PersonalPack) => 200 String |_a| pack.export();
     Usage GET "/library/usage" => 200 LibraryUsage |a| a.usage();
     Update POST "/library" (action: Action) => 200 LibraryState |a| a.backend.catalog(Some(action));
     Search POST "/search" (query: SearchQuery) => 200 SearchResults |a| a.search(query);
@@ -251,12 +277,40 @@ impl<B: Backend> App<'_, B> {
                         error: "Expected application/json".into(),
                     },
                 )
-            } else if (payload && !matches!(req.content_length(), Some(1..=2048)))
+            } else if (payload && !matches!(req.content_length(), Some(1..)))
                 || (!payload && req.content_length().unwrap_or(0) != 0)
             {
                 Err(Error::Invalid)
             } else {
-                let bytes = if payload { body.all(out).await? } else { &[] };
+                // A selection can span many input chunks. It is one decoded
+                // membership record, so enforce the format's allocation budget
+                // before buffering it. Ordinary control messages, including the
+                // stateless MCP endpoint, use the original 2 KiB wire contract:
+                // they must fit nanofish's smallest deployed input workspace
+                // together with the HTTP headers, without a second allocation.
+                let mut record = Vec::new();
+                let bytes = if !payload {
+                    &[][..]
+                } else if matches!(route, Route::Plan | Route::ExportPack) {
+                    let n = req.content_length().unwrap();
+                    if n > omnipotent_format::package::MAX_RECORD_BYTES
+                        || record.try_reserve_exact(n).is_err()
+                    {
+                        return Ok(Prepared(failure(Error::TooLarge).map_err(|_| {
+                            nanofish::Error::InvalidRequest("JSON encoding failed")
+                        })?));
+                    }
+                    while let Some(part) = body.chunk(out).await? {
+                        record.extend_from_slice(part);
+                    }
+                    record.as_slice()
+                } else if req.content_length().unwrap() > 2048 {
+                    return Ok(Prepared(failure(Error::Invalid).map_err(|_| {
+                        nanofish::Error::InvalidRequest("JSON encoding failed")
+                    })?));
+                } else {
+                    body.all(out).await?
+                };
                 let mut ranges = req
                     .headers
                     .iter()
@@ -290,6 +344,21 @@ impl Prepared {
         out: &mut ResponseWriter<'_, S, N>,
     ) -> core::result::Result<(), nanofish::Error> {
         let response = match self.0 {
+            Response::Object(digest, range) => match backend.shared_object(&digest) {
+                Ok(mount) => {
+                    let size = mount.bytes;
+                    let stream = crate::library::models::ModelStream::open(
+                        mount,
+                        alloc::vec![0;8192],
+                        0..size,
+                        range,
+                    )
+                    .map_err(|_| nanofish::Error::InvalidRequest("Object size"))?;
+                    return stream.send(out).await;
+                }
+                Err(error) => failure(error)
+                    .map_err(|_| nanofish::Error::InvalidRequest("JSON encoding failed"))?,
+            },
             Response::Model(request) => match request.open(backend) {
                 Ok(stream) => return stream.send(out).await,
                 Err(error) => failure(error)

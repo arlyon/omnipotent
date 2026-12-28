@@ -44,6 +44,14 @@ impl Image {
     }
 }
 impl Flash for Image {
+    fn device_info(&self) -> Option<omnipotent_sync::api::DeviceInfo> {
+        Some(omnipotent_sync::api::DeviceInfo {
+            platform: "Flash simulator",
+            software: env!("CARGO_PKG_NAME"),
+            version: env!("CARGO_PKG_VERSION"),
+            image_sha256: None,
+        })
+    }
     fn chip_and_firmware_bytes(&self) -> Option<(usize, usize)> {
         None
     }
@@ -203,6 +211,12 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     };
     let device = Device::open(
         Image::open(Path::new(image))?,
+        || {
+            let mut seed = [0; 32];
+            std::io::Read::read_exact(&mut File::open("/dev/urandom").map_err(io)?, &mut seed)
+                .map_err(io)?;
+            Ok(seed)
+        },
         [164, 20, 90, 10, 230, 157, 169, 55],
         || {
             use omnipotent_sync::api::*;

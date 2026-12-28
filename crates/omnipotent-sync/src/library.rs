@@ -119,6 +119,62 @@ pub trait Backend {
     fn mounts(&self, format: &str) -> Result<Vec<Mount<Self::Source<'_>>>>;
     fn model(&self) -> [u8; 8];
     fn catalog(&mut self, action: Option<Action>) -> Result<LibraryState>;
+    fn catalog_page(&mut self, page: usize) -> Result<LibraryState> {
+        if page != 0 {
+            return Err(Error::NotFound);
+        }
+        self.catalog(None)
+    }
+    fn selection(&mut self, members: &[crate::discovery::Member]) -> Result<LibraryState>
+    where
+        Self: Sized,
+    {
+        crate::selection::for_members(self, members)
+    }
+    fn discover(&mut self, filter: crate::selection::Filter) -> Result<LibraryState>
+    where
+        Self: Sized,
+    {
+        let mut state = self.catalog_page(filter.page)?;
+        let mut selected = Vec::new();
+        for item in state.search_catalog(&filter)? {
+            if filter.fits
+                && item
+                    .release
+                    .summary
+                    .as_ref()
+                    .is_some_and(|s| s.kind == "pack")
+            {
+                let member = crate::discovery::Member {
+                    publisher: item.publisher.clone(),
+                    id: item.release.id.clone(),
+                };
+                // A pack on one page can refer to leaves on any other page.
+                let plan = if state.pages > 1 {
+                    self.selection(core::slice::from_ref(&member))?
+                        .plan(alloc::vec![member])
+                } else {
+                    state.plan(alloc::vec![member])
+                };
+                if !plan.is_ok_and(|p| p.fits) {
+                    continue;
+                }
+            }
+            selected.push(item.clone());
+        }
+        state.available = selected;
+        Ok(state)
+    }
+    /// A backend without managed storage cannot serve arbitrary local mounts.
+    fn registry(&self, _page: Option<&str>) -> Result<Vec<u8>> {
+        Err(Error::NotFound)
+    }
+    fn shared_object(&self, _digest: &str) -> Result<Mount<Self::Source<'_>>> {
+        Err(Error::NotFound)
+    }
+    fn device_info(&self) -> Option<crate::api::DeviceInfo> {
+        None
+    }
     fn status(&self) -> DeviceStatus;
     fn metadata(&self) -> Capabilities;
     fn poll(&mut self) {}
@@ -255,7 +311,6 @@ impl<'a, B: Backend> App<'a, B> {
             status: self.backend.status(),
             catalog: self.backend.catalog(None)?,
             // The optional desktop model host supplies its own manifest when serving HTML.
-            hosting: crate::api::Hosting::BROWSER_ONLY,
         })
     }
     /// Reuse idle decoder memory. Unrecognised layouts remain in the catalogue
@@ -279,6 +334,8 @@ impl<'a, B: Backend> App<'a, B> {
             });
         }
         Ok(crate::api::LibraryUsage {
+            device: self.backend.device_info(),
+            format_version: v1::MAGIC[7],
             workspace_bytes: size_of::<Work>(),
             cache_bytes: self.scratch.cache.len(),
             decoder_bytes: self.scratch.arena.len(),

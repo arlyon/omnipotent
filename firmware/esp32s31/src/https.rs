@@ -13,10 +13,7 @@ use nanofish::{
     StreamingHandler,
 };
 
-use omnipotent_sync::{
-    api::Hosting,
-    library::{App, Backend},
-};
+use omnipotent_sync::library::{App, Backend};
 include!(env!("OMNIPOTENT_UI_ASSETS"));
 
 struct Site<'a, A>(&'a Mutex<NoopRawMutex, A>);
@@ -68,17 +65,6 @@ impl<B: Backend + Copy> StreamingHandler for Site<'_, App<'_, B>> {
                     }
                 }
                 return Ok(());
-            }
-            if path == "/model/embeddinggemma2-q4-daa72c51/manifest.json" {
-                let data =
-                    serde_json::to_vec(&Hosting::BROWSER_ONLY).expect("serializable manifest");
-                out.send_head(
-                    StatusCode::Ok,
-                    &[HttpHeader::content_type("application/json")],
-                    BodyLength::Known(data.len()),
-                )
-                .await?;
-                return out.write(&data).await;
             }
             if let Some((mime, bytes)) = asset(path) {
                 let cache = if path.starts_with("/assets/") || path.starts_with("/inference/") {

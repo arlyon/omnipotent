@@ -90,7 +90,26 @@ export async function readUsage(signal: AbortSignal) {
   return body(await api['/library/usage'].get({ signal }));
 }
 
+export type Member = OASInput<Api, '/library/plan', 'post', 'json'>[number];
+export async function planInstall(members: Member[]) {
+  return body(await api['/library/plan'].post({json: members}));
+}
+export async function exportPack(pack: OASInput<Api, '/library/pack', 'post', 'json'>) {
+  return body(await api['/library/pack'].post({json: pack}));
+}
+export async function discover(filter: Omit<OASInput<Api, '/library/search', 'post', 'json'>, 'page'>, signal: AbortSignal, pages:number) {
+  const matches:Member[]=[];
+  for(let page=0;page<pages;page++) matches.push(...await body(await api['/library/search'].post({json:{...filter,page},signal})));
+  return matches;
+}
+
 export async function libraryState(action?: LibraryAction) {
   const library = api['/library'];
-  return body(action ? await library.post({ json: action }) : await library.get());
+  const state=await body(action ? await library.post({ json: action }) : await library.get());
+  for(let position=1;position<state.pages;position++) {
+    const page=await body(await api['/library/pages/{position}'].get({params:{position}}));
+    if(page.pages!==state.pages || JSON.stringify(page.sources)!==JSON.stringify(state.sources)) throw new Error('Catalogue changed. Refresh and retry.');
+    state.available.push(...page.available);
+  }
+  return state;
 }

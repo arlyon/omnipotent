@@ -34,6 +34,8 @@ pub struct MapArchive {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub struct LibraryUsage {
+    pub device: Option<DeviceInfo>,
+    pub format_version: u8,
     pub workspace_bytes: usize,
     pub cache_bytes: usize,
     pub decoder_bytes: usize,
@@ -55,21 +57,14 @@ pub struct Bootstrap {
     pub preview: Capabilities,
     pub status: DeviceStatus,
     pub catalog: crate::catalog::LibraryState,
-    pub hosting: Hosting,
 }
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
-pub struct Hosting {
-    pub hosted: bool,
-    pub configurable: bool,
-    pub bytes: u64,
-}
-impl Hosting {
-    pub const BROWSER_ONLY: Self = Self {
-        hosted: false,
-        configurable: false,
-        bytes: 0,
-    };
+pub struct DeviceInfo {
+    pub platform: &'static str,
+    pub software: &'static str,
+    pub version: &'static str,
+    pub image_sha256: Option<String>,
 }
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Serialize)]

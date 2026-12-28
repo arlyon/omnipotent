@@ -106,7 +106,7 @@ fn grouped_preview_stages_and_installs_from_a_separate_prefix() {
     let manifest = omnipotent_format::Manifest {
         id: "wikipedia-preview".into(),
         title: "Wikipedia preview".into(),
-        description: Some("Not copied into the index".into()),
+        description: Some("Preview of selected encyclopedia articles".into()),
         kind: "encyclopedia".into(),
         creator: None,
         provenance: article.provenance.clone(),
@@ -139,7 +139,9 @@ fn grouped_preview_stages_and_installs_from_a_separate_prefix() {
     let summary = release.summary.as_ref().unwrap();
     assert_eq!(summary.title, manifest.title);
     assert_eq!(summary.kind, manifest.kind);
-    assert!(!std::str::from_utf8(&signed).unwrap().contains("Not copied"));
+    assert_eq!(summary.description, manifest.description);
+    assert_eq!(summary.provenance, manifest.provenance);
+    assert!(summary.capabilities.contains("search.semantic"));
     let mut wrong_id = stage;
     wrong_id[8] = "another-id";
     pack(dir, &wrong_id, false);

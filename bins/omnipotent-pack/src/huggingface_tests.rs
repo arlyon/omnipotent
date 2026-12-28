@@ -60,7 +60,7 @@ fn server(routes: Vec<(String, Vec<u8>, usize)>) -> (String, thread::JoinHandle<
     (origin, handle)
 }
 fn snapshot_json(files: &[(&str, &[u8])]) -> Vec<u8> {
-    serde_json::to_vec(&serde_json::json!({"sha": COMMIT, "siblings": files.iter().map(|(path, bytes)| {
+    serde_json::to_vec(&serde_json::json!({"sha": COMMIT, "pipeline_tag":"text-generation", "cardData":{"license":"apache-2.0"}, "siblings": files.iter().map(|(path, bytes)| {
         let entry = entry(path, bytes);
         serde_json::json!({"rfilename": path, "size": entry.size, "lfs": {"size": entry.size, "sha256": entry.lfs.unwrap().sha256}})
     }).collect::<Vec<_>>() })).unwrap()
@@ -104,6 +104,8 @@ fn huggingface_roundtrip_is_deterministic_and_preserves_native_paths() {
     );
     let manifest = Manifest::read(&bytes).unwrap().unwrap();
     assert_eq!(manifest.kind, "model");
+    assert_eq!(manifest.provenance.licenses[0].identifier, "apache-2.0");
+    assert!(manifest.tags.iter().any(|tag| tag == "text-generation"));
     assert_eq!(manifest.provenance.revision.unwrap().id.as_str(), COMMIT);
     let omnipotent_format::Collection::Resources(dir) =
         omnipotent_format::Collection::parse(&bytes, bytes.len() as u64).unwrap()

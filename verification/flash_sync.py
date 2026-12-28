@@ -66,7 +66,8 @@ def run(directory):
         request('POST', '/library', {'action': 'add', 'url': SOURCE['url']+'/index.json'})
         wait(request)
         source, = request('GET', '/library')['sources']
-        assert source == {'url': SOURCE['url'], 'publisher': SOURCE['publisher']}
+        assert source['sequence'] > 0
+        assert source == {'url': SOURCE['url'], 'publisher': SOURCE['publisher'], 'sequence': source['sequence']}
         request('PUT', '/subscriptions/'+BOOK, {'publisher': source['publisher'], 'auto': True, 'pinned': 2})
         print(wait(request))
         installed, = request('GET', '/bundles')['installed']

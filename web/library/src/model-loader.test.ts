@@ -8,8 +8,8 @@ import { modelFiles, modelOrigin, modelRevision } from './model-assets.ts';
 const json = (value: unknown) => Response.json(value);
 const model = (files: unknown[] = []) => ({ collection: 'embedding-model', generation: 7, origin_uri: modelOrigin, revision: modelRevision, files });
 const file = { id: 0, path: 'tokenizer_config.json', bytes: modelFiles['tokenizer_config.json'].bytes };
-function loader(request: typeof fetch, offline = true, cache?: Pick<Cache, 'match' | 'delete' | 'put'>) {
-  return createModelLoader({ origin: 'https://library.test', offline, request, cache, progress: () => {} });
+function loader(request: typeof fetch, cache?: Pick<Cache, 'match' | 'delete' | 'put'>) {
+  return createModelLoader({ origin: 'https://library.test', request, cache, progress: () => {} });
 }
 function range(body: Uint8Array, start: number, end: number, total: number) {
   return new Response(body, { status: 206, headers: { 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes ${start}-${end}/${total}` } });
@@ -76,7 +76,7 @@ test('explicit embedding choice selects its immutable generation, never the firs
     if (url === '/models') return json([first,second]);
     return complete(new Uint8Array(file.bytes));
   };
-  const load = (source: string) => createModelLoader({origin:'https://library.test',source,request,offline:false,progress() {}})('tokenizer_config.json');
+  const load = (source: string) => createModelLoader({origin:'https://library.test',source,request,progress() {}})('tokenizer_config.json');
   await load('alternative/12');
   assert.equal(calls[1], `/models/alternative/12/${files.find(f => f.path === file.path)?.id}`);
   await assert.rejects(load('alternative/11'), /unavailable/);
@@ -104,18 +104,15 @@ test('chat choices resolve only supported files and fail closed when a selected 
   assert.equal(requests.length, 3);
 });
 
-test('offline absent or wrong-revision model never calls Hugging Face', async () => {
+test('absent or wrong-revision model never calls Hugging Face or a hosting endpoint', async () => {
   for (const models of [[], [{ ...model([file]), revision: 'main' }], [{ ...model([file]), origin_uri: 'https://evil.test/model' }]]) {
     const calls: string[] = [];
     const asset = loader(async url => {
       calls.push(String(url));
-      if (url === '/models') return json(models);
-      assert.ok(String(url).endsWith('/manifest.json'));
-      return json({ hosted: false });
+      return json(models);
     });
-    await assert.rejects(asset('tokenizer_config.json'), /not cached/);
-    assert.equal(calls.length, 2);
-    assert.ok(calls.every(url => url.startsWith('/')));
+    await assert.rejects(asset('tokenizer_config.json'), /installed model/);
+    assert.deepEqual(calls, ['/models']);
   }
 });
 
@@ -137,7 +134,7 @@ test('ONNX data identity requires the onnx directory and the immutable generatio
   await assert.rejects(asset('model_q4.onnx_data'), /missing a matching onnx\/model_q4.onnx_data/);
 });
 
-test('installed model trusts installation without hashing again, direct external download is checked', async () => {
+test('installed model trusts installation and only reads the selected resource', async () => {
   const calls: string[] = [];
   const asset = loader(async (url, init) => {
     calls.push(String(url));
@@ -147,8 +144,6 @@ test('installed model trusts installation without hashing again, direct external
     return complete(new Uint8Array(file.bytes));
   });
   assert.equal((await asset('tokenizer_config.json')).length, file.bytes);
-  const upstream = loader(async url => url === '/models' ? json([]) : String(url).endsWith('/manifest.json') ? json({hosted:false}) : complete(new Uint8Array(file.bytes)), false);
-  await assert.rejects(upstream('tokenizer_config.json'), /integrity/);
   assert.deepEqual(calls, ['/models', '/models/embedding-model/7/0']);
 });
 
@@ -167,16 +162,16 @@ test('cache bypasses discovery and rehashing; truncated files are replaced', asy
       delete: async () => { deleted++; cached = undefined; return true; },
       put: async (_url: unknown, response: Response) => { written++; cached = response; },
     };
-    assert.deepEqual(await loader(async () => { throw new Error('cache must skip network'); }, true, cache)('tokenizer_config.json'), fixture);
+    assert.deepEqual(await loader(async () => { throw new Error('cache must skip network'); }, cache)('tokenizer_config.json'), fixture);
     cached = new Response(new Uint8Array(fixture.length));
-    assert.equal((await loader(async () => { throw new Error('unexpected network'); }, true, cache)('tokenizer_config.json'))[0], 0);
+    assert.equal((await loader(async () => { throw new Error('unexpected network'); }, cache)('tokenizer_config.json'))[0], 0);
     for (const corrupt of [new Uint8Array(0), new Uint8Array(1)]) {
       cached = new Response(corrupt);
       const asset = loader(async url => {
         if (url === '/models') return json([model([{ ...file, bytes: fixture.length }])]);
         assert.equal(url, '/models/embedding-model/7/0');
         return complete(fixture);
-      }, true, cache);
+      }, cache);
       assert.deepEqual(await asset('tokenizer_config.json'), fixture);
     }
     assert.equal(deleted, 2);
@@ -184,25 +179,12 @@ test('cache bypasses discovery and rehashing; truncated files are replaced', asy
   } finally { Object.assign(expected, original); }
 });
 
-test('embedded offline discovery never probes the web host', async () => {
+for (const status of [404, 503]) test(`discovery HTTP ${status} never falls back to the web`, async () => {
   const calls: string[] = [];
-  const load = createModelLoader({ origin: 'https://library.test', offline: true, embedded: true,
-    request: async url => { calls.push(String(url)); return json([]); }, progress: () => {} });
-  await assert.rejects(load('tokenizer_config.json'), /not cached/);
-  assert.deepEqual(calls, ['/models']);
-});
-
-test('absent local model retains online pinned browser fallback', async () => {
-  const calls: string[] = [];
-  const asset = loader(async (url, init) => {
+  const asset = loader(async url => {
     calls.push(String(url));
-    if (url === '/models') return json([]);
-    if (String(url).endsWith('/manifest.json')) return json({ hosted: false });
-    assert.equal(init?.credentials, 'omit');
-    assert.notEqual(init?.redirect, 'error');
-    assert.equal(String(url), `${modelOrigin.replace('/tree/', '/resolve/')}/tokenizer_config.json`);
-    return new Response(null, { status: 503 });
-  }, false);
-  await assert.rejects(asset('tokenizer_config.json'), /not made/);
-  assert.equal(calls.length, 3);
+    return new Response(null, { status });
+  });
+  await assert.rejects(asset('tokenizer_config.json'), status === 404 ? /installed model/ : /unavailable/);
+  assert.deepEqual(calls, ['/models']);
 });

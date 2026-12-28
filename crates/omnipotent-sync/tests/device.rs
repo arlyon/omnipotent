@@ -94,19 +94,26 @@ impl Net {
         declared[99] = if terrain { 4 } else { 1 };
         let mut wrapped =
             omnipotent_format::pmtiles::wrap("world", &declared, size as u64, terrain).unwrap();
+        let payload = wrapped.len();
         wrapped.extend(bytes);
+        // Sign the advertised layout, then simulate a lying tile type on disk.
+        wrapped[payload + 99] = declared[99];
+        let summary = omnipotent_sync::CollectionSummary::from_object("world", &wrapped).unwrap();
+        wrapped[payload + 99] = tile_type;
         let bytes = wrapped;
         let size = bytes.len();
         let release = Release {
+            proof: None,
             id: "world".into(),
             generation,
             bytes: size as u64,
             sha256: hex(&sha256(&bytes)),
             format: "omnibin".into(),
             model_tag: None,
-            summary: omnipotent_sync::CollectionSummary::from_page("world", &bytes).unwrap(),
+            summary,
         };
         let index = Index {
+            pages: vec![],
             version: 1,
             publisher,
             sequence: generation,
@@ -124,13 +131,18 @@ impl Net {
         }
     }
     fn device(&self, nor: Nor) -> Device<Nor> {
-        Device::open(nor, [0; 8], || {
-            use omnipotent_sync::api::*;
-            DeviceStatus {
-                wifi: WifiStatus::Connected { dbm: Some(-61) },
-                battery: BatteryStatus::NotPresent,
-            }
-        })
+        Device::open(
+            nor,
+            || Ok([43; 32]),
+            [0; 8],
+            || {
+                use omnipotent_sync::api::*;
+                DeviceStatus {
+                    wifi: WifiStatus::Connected { dbm: Some(-61) },
+                    battery: BatteryStatus::NotPresent,
+                }
+            },
+        )
         .unwrap()
     }
 }
@@ -180,6 +192,93 @@ impl Network for Net {
         })
     }
 }
+#[test]
+fn paged_catalogue_survives_reboot_without_materialising_the_entire_index() {
+    use omnipotent_sync::{MAX_INDEX, discovery::Member, library::Backend};
+    let mut net = Net::new(1, 4096);
+    let mut index = serde_json::from_slice::<SignedIndex>(&net.root)
+        .unwrap()
+        .index;
+    let example = index.collections.pop().unwrap();
+    index.collections = (0..1000)
+        .map(|i| Release {
+            id: format!("map-{i:04}"),
+            ..example.clone()
+        })
+        .collect();
+    let mut pages = std::collections::VecDeque::new();
+    let root = index
+        .paginate(|p, bytes| {
+            assert_eq!(p.bytes, bytes.len());
+            assert!(bytes.len() <= MAX_INDEX);
+            pages.push_back(bytes.to_vec());
+            Ok(())
+        })
+        .unwrap();
+    let key = SigningKey::from_bytes(&[73; 32]);
+    let signature = hex(&key.sign(&root.message().unwrap()).to_bytes());
+    net.root = serde_json::to_vec(&SignedIndex {
+        index: root,
+        signature,
+    })
+    .unwrap();
+    assert!(net.root.len() <= MAX_INDEX);
+    let root = SignedIndex::verify(&net.root, key.verifying_key().as_bytes()).unwrap();
+    assert!(root.pages.len() > 1);
+    assert_eq!(root.page(0, &pages[1]), Err(Error::Integrity));
+    struct Pages<'a>(&'a mut Net, std::collections::VecDeque<Vec<u8>>);
+    impl Network for Pages<'_> {
+        type Body<'a>
+            = Body
+        where
+            Self: 'a;
+        async fn poll(
+            &mut self,
+            url: &str,
+            publisher: Option<&str>,
+            watch: &mut Watch,
+        ) -> Result<Verified> {
+            self.0.poll(url, publisher, watch).await
+        }
+        async fn body(&mut self, s: &Source) -> Result<Body> {
+            let mut body = self.0.body(s).await?;
+            body.data = Rc::new(self.1.pop_front().unwrap());
+            body.cut = body.data.len();
+            Ok(body)
+        }
+    }
+    let d = net.device(Nor::blank());
+    register(&d, &net);
+    http(
+        &d,
+        "POST /library",
+        json!({"action":"refresh","url":net.source.url}),
+        200,
+    );
+    assert!(block_on(d.work(&mut Pages(&mut net, pages))));
+    let d = net.device(d.into_flash());
+    let mut device = &d;
+    let mut count = 0;
+    for position in 0..root.pages.len() {
+        let page = device.catalog_page(position).unwrap();
+        assert_eq!(page.pages, root.pages.len());
+        assert!(page.available.len() < 1000);
+        count += page.available.len();
+    }
+    assert_eq!(count, 1000);
+    let member = Member {
+        publisher: net.source.publisher.clone(),
+        id: "map-0999".into(),
+    };
+    let plan = device
+        .selection(core::slice::from_ref(&member))
+        .unwrap()
+        .plan(vec![member])
+        .unwrap();
+    assert_eq!(plan.leaves.len(), 1);
+    assert!(plan.fits);
+}
+
 struct Wire(Vec<u8>, Vec<u8>);
 impl ErrorType for Wire {
     type Error = ErrorKind;
@@ -294,6 +393,74 @@ fn map_tiles_only_serve_active_exact_generations() {
         http(&device, &format!("GET /tiles/{path}"), Value::Null, 404);
     }
 }
+#[test]
+fn offline_peer_preserves_publisher_and_obeys_persistent_sharing_switch() {
+    let mut net = Net::new(1, 8192);
+    let key = SigningKey::from_bytes(&[73; 32]);
+    let mut root = serde_json::from_slice::<SignedIndex>(&net.root)
+        .unwrap()
+        .index;
+    let publisher = root.publisher.clone();
+    let r = &mut root.collections[0];
+    let path = format!("GET /{}", r.path().unwrap());
+    r.proof = Some(omnipotent_sync::inventory::Proof {
+        publisher: publisher.clone(),
+        redistributable: true,
+        signature: hex(&key
+            .sign(&r.signing_message(&publisher, true).unwrap())
+            .to_bytes()),
+    });
+    net.root = root
+        .publish(|_, _| Ok(()), |msg| key.sign(msg).to_bytes())
+        .unwrap();
+    let a = net.device(Nor::blank());
+    register(&a, &net);
+    refresh(&a, &mut net);
+    download(&a, &mut net);
+    let a = net.device(a.into_flash());
+    let body = |path: &str, headers: &str| {
+        let raw = wire_request(&a, path, Value::Null, headers);
+        let start = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        raw[start..].to_vec()
+    };
+    net.root = body("GET /index.json", "");
+    net.source.publisher = hex(SigningKey::from_bytes(&[43; 32]).verifying_key().as_bytes());
+    assert_ne!(net.source.publisher, publisher);
+    assert_eq!(body(&path, "Range: bytes=19-31\r\n"), net.object[19..32]);
+    net.object = Rc::new(body(&path, ""));
+    let b = Device::open(Nor::blank(), || Ok([44; 32]), [0; 8], || unreachable!()).unwrap();
+    register(&b, &net);
+    refresh(&b, &mut net);
+    download(&b, &mut net);
+    assert_eq!(b.installed()[0].publisher, publisher);
+    assert_eq!(b.installed()[0].release, root.collections[0]);
+    let res = http(
+        &a,
+        "POST /library",
+        json!({"action":"sharing","enabled":false}),
+        200,
+    );
+    assert_eq!(res["sharing"], false);
+    let a = net.device(a.into_flash());
+    for route in [
+        "GET /index.json",
+        &path,
+        &format!("GET /pages/{}.json", "0".repeat(64)),
+    ] {
+        http(&a, route, Value::Null, 404);
+    }
+    assert_eq!(a.installed()[0].release, root.collections[0]);
+    http(
+        &a,
+        "POST /library",
+        json!({"action":"sharing","enabled":true}),
+        200,
+    );
+    assert_eq!(
+        http(&a, "GET /index.json", Value::Null, 200)["index"]["publisher"],
+        net.source.publisher
+    );
+}
 fn register(d: &Device<Nor>, net: &Net) {
     http(d, "POST /indexes", json!(net.source), 201);
 }
@@ -305,6 +472,62 @@ fn download(d: &Device<Nor>, net: &mut Net) {
     http(d, "POST /bundles/world/download", Value::Null, 202);
     assert!(block_on(d.work(net)));
 }
+#[test]
+fn installation_and_subscriptions_are_limited_by_storage_not_count() {
+    use omnipotent_sync::{CollectionSummary, catalog::Action, library::Backend};
+    let mut net = Net::new(1, 4096);
+    let d = net.device(Nor::blank());
+    let mut device = &d;
+    register(&d, &net);
+    let mut index = serde_json::from_slice::<SignedIndex>(&net.root)
+        .unwrap()
+        .index;
+    let template = index.collections.pop().unwrap();
+    let key = SigningKey::from_bytes(&[73; 32]);
+    let mut files = Vec::new();
+    for n in 0..17 {
+        let mut bytes = net.object.as_ref().clone();
+        let mut m = omnipotent_format::Manifest::read(&bytes).unwrap().unwrap();
+        m.id = format!("area-{n}");
+        m.title = m.id.clone();
+        m.write(&mut bytes).unwrap();
+        index.collections.push(Release {
+            sha256: hex(&sha256(&bytes)),
+            summary: CollectionSummary::from_object(&m.id, &bytes).unwrap(),
+            id: m.id,
+            ..template.clone()
+        });
+        files.push(Rc::new(bytes));
+    }
+    let signature = hex(&key.sign(&index.message().unwrap()).to_bytes());
+    net.root = serde_json::to_vec(&SignedIndex { index, signature }).unwrap();
+    refresh(&d, &mut net);
+    for (n, file) in files.into_iter().enumerate() {
+        net.object = file;
+        let id = format!("area-{n}");
+        let publisher = net.source.publisher.clone();
+        device
+            .catalog(Some(Action::Download {
+                publisher: publisher.clone(),
+                id: id.clone(),
+            }))
+            .unwrap();
+        assert!(block_on(d.work(&mut net)));
+        let state = device.catalog(None).unwrap();
+        assert_eq!(state.error, None, "installing {id}");
+        device
+            .catalog(Some(Action::AutoUpdate {
+                publisher,
+                id,
+                enabled: true,
+            }))
+            .unwrap();
+    }
+    let d = net.device(d.into_flash());
+    let state = (&d).catalog(None).unwrap();
+    assert_eq!(state.installed.iter().filter(|i| i.auto).count(), 17);
+}
+
 #[test]
 fn library_wire_contract() {
     let d = Net::new(1, 8093).device(Nor::blank());
@@ -340,6 +563,8 @@ fn library_wire_contract() {
     }
     let usage = http(&d, "GET /library/usage", Value::Null, 200);
     assert_eq!(usage["bundles"], json!([]));
+    assert_eq!(usage["format_version"], 1);
+    assert!(usage["device"].is_null());
     assert_eq!(usage["decoder_bytes"], 0);
     assert!(usage["workspace_bytes"].as_u64().unwrap() > 0);
     let storage = http(&d, "GET /storage", Value::Null, 200);
@@ -348,10 +573,7 @@ fn library_wire_contract() {
     assert_eq!(seed["catalog"], library);
     assert_eq!(seed["status"], status);
     assert_eq!(seed["preview"], http(&d, "GET /preview", Value::Null, 200));
-    assert_eq!(
-        seed["hosting"],
-        json!({"hosted":false,"configurable":false,"bytes":0})
-    );
+    assert!(seed.get("hosting").is_none());
     assert_eq!(library["flash"], storage["flash"]);
     assert_eq!(
         library["flash"],
@@ -404,7 +626,10 @@ fn new_url_learns_only_a_verified_key_and_rejects_replacement_after_reboot() {
     assert_eq!(state["error"], "Signature");
     assert_eq!(state["sources"][0]["publisher"], net.source.publisher);
     assert_eq!(state["sources"][0]["url"], url);
-    assert_eq!(state["available"], json!([]));
+    // A failed refresh must leave the authenticated cached snapshot available.
+    assert_eq!(state["available"].as_array().unwrap().len(), 1);
+    assert_eq!(state["available"][0]["publisher"], net.source.publisher);
+    assert_eq!(state["available"][0]["release"]["id"], "world");
 }
 
 #[test]
@@ -473,7 +698,11 @@ fn management_routes_and_policy() {
     );
     assert!(block_on(d.work(&mut net)));
     assert_eq!(
-        http(&d, "GET /jobs", Value::Null, 200)[2]["state"],
+        http(&d, "GET /jobs", Value::Null, 200)
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["state"],
         "complete"
     );
     assert_eq!(d.installed().len(), 1);
@@ -681,7 +910,17 @@ fn mcp_stateless_read_only_wire_contract() {
     // Each helper call constructs a fresh App: no initialize/session state is needed.
     let tools = rpc("tools/list", json!({}));
     let tools = tools["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 2);
+    assert_eq!(tools.len(), 11);
+    for name in [
+        "list_sources",
+        "get_storage",
+        "list_installed",
+        "list_updates",
+        "search_catalog",
+    ] {
+        let reply = rpc("tools/call", json!({"name":name,"arguments":{}}));
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+    }
     assert_eq!(tools[0]["name"], "search_library");
     assert_eq!(tools[1]["name"], "read_article");
     assert!(

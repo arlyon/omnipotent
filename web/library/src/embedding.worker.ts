@@ -9,10 +9,9 @@ let encode: Awaited<ReturnType<typeof createEncoder>> | undefined;
 let tokenizer: Tokenizer | undefined;
 
 // The loader requests one file at a time. Only device-local requests use the
-// workbench channel; direct downloads still use the worker's native fetch.
+// workbench channel.
 function transport(port: MessagePort): typeof fetch {
   return (path, init) => {
-    if (!String(path).startsWith('/')) return fetch(path, init);
     return new Promise((resolve, reject) => {
       port.onmessage = ({ data }) => {
         if (data.error) reject(new Error(data.error));
@@ -23,11 +22,11 @@ function transport(port: MessagePort): typeof fetch {
   };
 }
 
-async function load({ offline, source, port }: Extract<Request, { kind: 'load' }>) {
+async function load({ source, port }: Extract<Request, { kind: 'load' }>) {
   if (!self.isSecureContext) throw new Error('Browser search requires HTTPS or localhost.');
   const cache = typeof caches === 'undefined' ? undefined : await caches.open(modelCache);
-  const asset = createModelLoader({ origin: self.location.origin, offline, cache, source,
-    embedded: !!port, request: port && transport(port),
+  const asset = createModelLoader({ origin: self.location.origin, cache, source,
+    request: port && transport(port),
     progress: (loaded, total) => send({ kind: 'progress', loaded, total }),
   });
   const response = await fetch(kernel, { credentials: 'omit', redirect: 'error' });

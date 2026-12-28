@@ -34,6 +34,14 @@
     query.set('usb',modules.filter(id=>id==='usb').length);
   }
   const compact=new MediaQuery('(max-width: 800px)');
+  // Lift the same running iframe above the drawing on phones. Reparenting
+  // it would reset the simulated device and lose the current selection.
+  function fitBrowser(node){
+    $effect(()=>{
+      if(compact.current){node.popover='manual';node.showPopover();}
+      else if(node.popover){node.hidePopover();node.removeAttribute('popover');}
+    });
+  }
   const motion=new MediaQuery('(prefers-reduced-motion: no-preference)');
   const surface=displayAvailable?createEpaperSurface({state:'ready'}):null;
   const firstFinish=Object.hasOwn(finishes,query.get('finish'))?query.get('finish'):initial==='C'?'Marine':'Original';
@@ -244,7 +252,7 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M2.1 8.1a15 15 0 0 1 19.8 0M5.4 11.7a10 10 0 0 1 13.2 0M8.7 15.3a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19" r="1.45" fill="currentColor" stroke="none"/></svg>
       </button>
       {#if live}
-        <section class="demo studio-live" aria-label="Live firmware browser" transition:fly={{x:80,duration:motion.current?240:0}}>
+        <section class="demo studio-live" use:fitBrowser aria-label="Live firmware browser" transition:fly={{x:80,duration:motion.current?240:0}}>
           <div class="intro"><h2>Try Omnipotent live</h2><button aria-label="Close demo" onclick={()=>live=false}>Close ×</button>
             <p>The library you’ll use over Wi-Fi, running in your browser with temporary storage.</p></div>
           {@render browser()}

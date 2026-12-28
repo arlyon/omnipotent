@@ -19,14 +19,167 @@ fn result(id: Value, value: Value) -> Value {
 }
 
 fn tools() -> Value {
-    json!({"tools":[
+    let mut listing = json!({"tools":[
         {"name":"search_library","description":"Search installed articles using a quantized embedding.",
          "inputSchema":{"type":"object","properties":{"embedding":{"type":"array","minItems":256,"maxItems":256,"items":{"type":"integer","minimum":-127,"maximum":127},"contains":{"not":{"const":0}}}},"required":["embedding"],"additionalProperties":false},
          "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}},
         {"name":"read_article","description":"Read an article from an installed collection generation.",
          "inputSchema":{"type":"object","properties":{"collection":{"type":"string","minLength":1,"maxLength":64,"pattern":"^[a-z][a-z0-9-]*$"},"generation":{"type":"integer","minimum":1,"maximum":18446744073709551615u64},"id":{"type":"integer","minimum":0,"maximum":4294967295u64}},"required":["collection","generation","id"],"additionalProperties":false},
          "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}
-    ]})
+    ]});
+    let member = json!({"type":"object","properties":{"id":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,63}$"},"publisher":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["publisher","id"],"additionalProperties":false});
+    let empty = json!({"type":"object","properties":{},"additionalProperties":false});
+    let mut filter = empty.clone();
+    for field in [
+        "query",
+        "kind",
+        "source",
+        "publisher",
+        "language",
+        "tag",
+        "capability",
+    ] {
+        filter["properties"][field] = json!({"type":"string"});
+    }
+    filter["properties"]["fits"] = json!({"type":"boolean"});
+    filter["properties"]["page"] = json!({"type":"integer","minimum":0});
+    let plan = json!({"type":"object","properties":{"members":{"type":"array","items":member,"minItems":1}},"required":["members"],"additionalProperties":false});
+    for (name, description, input) in [
+        (
+            "list_sources",
+            "Configured sources and pinned publisher identities.",
+            &empty,
+        ),
+        (
+            "list_installed",
+            "Installed collections and licences.",
+            &empty,
+        ),
+        (
+            "get_storage",
+            "Free bytes and largest available extent.",
+            &empty,
+        ),
+        (
+            "list_updates",
+            "Newer releases for installed collections.",
+            &empty,
+        ),
+        (
+            "search_catalog",
+            "Search signed collections and packs by metadata. Source is a configured base URL.",
+            &filter,
+        ),
+        (
+            "get_collection",
+            "Inspect a publisher's release, capabilities and provenance.",
+            &member,
+        ),
+        (
+            "list_pack_members",
+            "List direct references in a pack.",
+            &member,
+        ),
+        (
+            "resolve_pack",
+            "Expand a pack into unique leaves and missing references.",
+            &member,
+        ),
+        (
+            "plan_install",
+            "Estimate incremental downloads and storage without installing.",
+            &plan,
+        ),
+    ] {
+        listing["tools"].as_array_mut().unwrap().push(json!({"name":name,"description":description,"inputSchema":input,"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}));
+    }
+    listing
+}
+
+fn catalog_tool(backend: &mut impl Backend, call: Call) -> crate::Result<Value> {
+    use crate::discovery::Member;
+    let args = call.arguments;
+    if !args.is_object() {
+        return Err(Error::Invalid);
+    }
+    Ok(match call.name.as_str() {
+        "search_catalog" => {
+            let filter: crate::selection::Filter =
+                serde_json::from_value(args).map_err(|_| Error::Invalid)?;
+            let state = backend.discover(filter)?;
+            json!({"collections":state.available,"pages":state.pages})
+        }
+        "get_collection" | "list_pack_members" | "resolve_pack" => {
+            let m: Member = serde_json::from_value(args).map_err(|_| Error::Invalid)?;
+            let state = backend.selection(core::slice::from_ref(&m))?;
+            let release = state.find_release(&m)?;
+            if call.name == "get_collection" {
+                json!({"publisher":m.publisher,"release":release})
+            } else {
+                let pack = release
+                    .summary
+                    .as_ref()
+                    .filter(|s| s.kind == "pack")
+                    .ok_or(Error::Invalid)?;
+                if call.name == "list_pack_members" {
+                    json!({"members":pack.members})
+                } else {
+                    json!(state.plan(alloc::vec![m])?)
+                }
+            }
+        }
+        "plan_install" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Selection {
+                members: alloc::vec::Vec<Member>,
+            }
+            let selection: Selection = serde_json::from_value(args).map_err(|_| Error::Invalid)?;
+            json!(
+                backend
+                    .selection(&selection.members)?
+                    .plan(selection.members)?
+            )
+        }
+        _ if args != json!({}) => return Err(Error::Invalid),
+        "list_sources" => {
+            let state = backend.catalog(None)?;
+            json!({"native":state.native,"sources":state.sources})
+        }
+        "list_installed" => json!({"installed":backend.catalog(None)?.installed}),
+        "get_storage" => {
+            let state = backend.catalog(None)?;
+            json!({"free":state.free,"largest":state.largest,"capacity":state.capacity,"partial":state.partial})
+        }
+        "list_updates" => {
+            let installed = backend
+                .catalog(None)?
+                .installed
+                .into_iter()
+                .map(|i| Member {
+                    publisher: i.publisher,
+                    id: i.release.id,
+                })
+                .collect::<alloc::vec::Vec<_>>();
+            if installed.is_empty() {
+                return Ok(json!({"updates":[]}));
+            }
+            let state = backend.selection(&installed)?;
+            let updates: alloc::vec::Vec<_> = state
+                .search_catalog(&Default::default())?
+                .into_iter()
+                .filter(|a| {
+                    state.installed.iter().any(|i| {
+                        i.publisher == a.publisher
+                            && i.release.id == a.release.id
+                            && i.release.generation < a.release.generation
+                    })
+                })
+                .collect();
+            json!({"updates":updates})
+        }
+        _ => return Err(Error::Invalid),
+    })
 }
 
 #[derive(Deserialize)]
@@ -136,7 +289,12 @@ pub(crate) fn handle<B: Backend>(app: &mut App<'_, B>, bytes: &[u8]) -> Option<V
                     .and_then(|v| v.ok_or(Error::NotFound))
                     .and_then(|v| serde_json::to_value(v).map_err(|_| Error::Integrity))
                 }
-                _ => return Some(error(id, -32602, "Unknown tool")),
+                _ => match catalog_tool(&mut app.backend, call) {
+                    Err(Error::Invalid) => {
+                        return Some(error(id, -32602, "Unknown tool or invalid arguments"));
+                    }
+                    other => other,
+                },
             };
             match data {
                 Ok(data) => {

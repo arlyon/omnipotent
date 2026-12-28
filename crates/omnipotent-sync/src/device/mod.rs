@@ -1,6 +1,7 @@
 //! Single-executor library manager. Run `work` on a background task; HTTP never
 //! waits for a network transfer. New URLs are pinned after their first verified fetch.
 mod adapter;
+mod cache;
 pub mod flash;
 mod http;
 use crate::{
@@ -17,9 +18,6 @@ pub use http::{
 };
 use serde::{Deserialize, Serialize};
 
-const MAX_JOBS: usize = 16;
-const MAX_BUNDLES: usize = 16;
-
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -33,13 +31,23 @@ impl Source {
         if !valid_id(&self.id) || crate::lan::Endpoint::parse(&self.url)?.base != self.url {
             return Err(Error::Invalid);
         }
+        if crate::catalog::native_pin(&self.url).is_some_and(|pin| pin != self.publisher) {
+            return Err(Error::Signature);
+        }
         decode::<32>(&self.publisher)?;
         Ok(())
     }
 }
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Settings {
+    #[serde(default)]
+    sharing_disabled: bool,
+    // Private NOR metadata only, never part of the library API or an object.
+    #[serde(default)]
+    node_seed: Option<crate::Hash>,
     indexes: Vec<Source>,
+    #[serde(default)]
+    cache: Vec<cache::Cache>,
     subscriptions: Vec<Policy>,
     // Persist anti-rollback high water, not an unbounded archive of signed roots.
     observed: Vec<Observed>,
@@ -148,6 +156,8 @@ pub struct Job {
     id: u64,
     kind: Kind,
     target: String,
+    #[serde(skip)]
+    requested: Option<Subscription>,
     state: Phase,
     bytes: usize,
     total: u64,
@@ -177,23 +187,26 @@ pub struct Device<F> {
 impl<F: Flash> Device<F> {
     pub fn open(
         flash: F,
+        fresh_seed: impl FnOnce() -> Result<crate::Hash>,
         model: [u8; 8],
         status: fn() -> crate::api::DeviceStatus,
     ) -> Result<Self> {
-        let volume = Volume::open(flash)?;
+        let mut volume = Volume::open(flash)?;
+        if volume.settings().node_seed.is_none() {
+            let mut settings = volume.settings().clone();
+            settings.node_seed = Some(fresh_seed()?);
+            volume.configure(settings)?;
+        }
         for s in &volume.settings().indexes {
             s.validate()?;
         }
         let feeds = volume
             .settings()
             .indexes
-            .iter()
-            .map(|s| Feed {
-                source: s.clone(),
-                watch: Watch::default(),
-                index: None,
-            })
-            .collect();
+            .clone()
+            .into_iter()
+            .map(|s| Feed::restore(s, &mut volume))
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
             status,
             volume: RefCell::new(volume),
@@ -211,24 +224,27 @@ impl<F: Flash> Device<F> {
     pub fn installed(&self) -> Vec<Installed> {
         self.volume.borrow().installed().to_vec()
     }
-    fn queue(&self, kind: Kind, target: &str) -> Result<u64> {
+    fn queue(&self, kind: Kind, target: &str, requested: Option<&Subscription>) -> Result<u64> {
         let mut jobs = self.jobs.borrow_mut();
         if let Some(j) = jobs
             .iter()
             .find(|j| j.busy() && j.kind == kind && j.target == target)
         {
+            if j.requested.as_ref().map(|s| &s.publisher) != requested.map(|s| &s.publisher) {
+                return Err(Error::Conflict);
+            }
             return Ok(j.id);
         }
-        if jobs.len() >= MAX_JOBS {
-            let i = jobs.iter().position(|j| !j.busy()).ok_or(Error::Space)?;
-            jobs.remove(i);
-        }
+        // A new operation supersedes the previous outcome for this target.
+        // Never evict queued work for a different source or collection.
+        jobs.retain(|j| j.busy() || j.target != target);
         let id = self.next.get();
         self.next.set(id.checked_add(1).ok_or(Error::Space)?);
         jobs.push(Job {
             id,
             kind,
             target: target.into(),
+            requested: requested.cloned(),
             state: Phase::Queued,
             bytes: 0,
             total: 0,
@@ -239,7 +255,7 @@ impl<F: Flash> Device<F> {
     /// Call at boot and on the polling interval. Subscriptions default to notify only.
     pub fn refresh_all(&self) -> Result<()> {
         for feed in self.feeds.borrow().iter() {
-            self.queue(Kind::Refresh, &feed.source.id)?;
+            self.queue(Kind::Refresh, &feed.source.id, None)?;
         }
         Ok(())
     }
@@ -254,16 +270,19 @@ impl<F: Flash> Device<F> {
         {
             return Ok(policy.subscription());
         }
-        let feeds = self.feeds.borrow();
-        let mut publishers = feeds
-            .iter()
-            .filter_map(|f| f.index.as_ref())
-            .filter(|i| i.collections.iter().any(|r| r.id == id))
-            .map(|i| &i.publisher);
-        let publisher = publishers.next().ok_or(Error::Invalid)?;
-        if publishers.any(|p| p != publisher) {
-            return Err(Error::Conflict);
+        let mut selected = None;
+        for feed in self.feeds.borrow().iter() {
+            if let Some(index) = feed.lookup(&mut self.volume.borrow_mut(), id)? {
+                for r in index.collections.iter().filter(|r| r.id == id) {
+                    let issuer = r.issuer(&index.publisher);
+                    if selected.as_ref().is_some_and(|p| p != issuer) {
+                        return Err(Error::Conflict);
+                    }
+                    selected = Some(String::from(issuer));
+                }
+            }
         }
+        let publisher = selected.ok_or(Error::Invalid)?;
         Ok(Subscription {
             publisher: publisher.clone(),
             id: id.into(),
@@ -272,10 +291,13 @@ impl<F: Flash> Device<F> {
     }
     fn pick(&self, sub: &Subscription) -> Result<(Source, Verified, Release)> {
         let feeds = self.feeds.borrow();
-        let (sources, indexes): (Vec<_>, Vec<_>) = feeds
-            .iter()
-            .filter_map(|f| f.index.as_ref().map(|i| (&f.source, i.clone())))
-            .unzip();
+        let (mut sources, mut indexes) = (Vec::new(), Vec::new());
+        for feed in feeds.iter() {
+            if let Some(index) = feed.lookup(&mut self.volume.borrow_mut(), &sub.id)? {
+                sources.push(&feed.source);
+                indexes.push(index);
+            }
+        }
         let (i, r) = sub.select(&indexes)?.ok_or(Error::Invalid)?;
         Ok((sources[i].clone(), indexes[i].clone(), r.clone()))
     }
@@ -323,18 +345,35 @@ impl<F: Flash> Device<F> {
             feed.index = Some(index);
             return Ok(());
         }
-        self.save_discovery(url, watch, index)
+        self.save_discovery(url, watch, index, cfg)
     }
     async fn discover(&self, net: &mut impl Network, url: &str) -> Result<()> {
         let mut watch = Watch::default();
-        let index = net.poll(url, None, &mut watch).await?;
+        let index = net
+            .poll(url, crate::catalog::native_pin(url), &mut watch)
+            .await?;
         if self.cancel.get() {
             return Err(Error::Interrupted);
         }
-        self.save_discovery(url, watch, index)?;
+        let source = Source {
+            id: Self::source_id(url),
+            url: url.into(),
+            publisher: index.publisher.clone(),
+        };
+        source.validate()?;
+        let mut cfg = self.volume.borrow().settings().clone();
+        self.cache_index(net, &source, &watch, &index, &mut cfg)
+            .await?;
+        self.save_discovery(url, watch, index, cfg)?;
         self.automatic()
     }
-    fn save_discovery(&self, url: &str, watch: Watch, index: Verified) -> Result<()> {
+    fn save_discovery(
+        &self,
+        url: &str,
+        watch: Watch,
+        index: Verified,
+        mut cfg: Settings,
+    ) -> Result<()> {
         let id = Self::source_id(url);
         let source = Source {
             id: id.clone(),
@@ -342,7 +381,6 @@ impl<F: Flash> Device<F> {
             publisher: index.publisher.clone(),
         };
         source.validate()?;
-        let mut cfg = self.volume.borrow().settings().clone();
         if cfg.indexes.iter().any(|s| s.url == url || s.id == id) {
             return Err(Error::Conflict);
         }
@@ -381,7 +419,9 @@ impl<F: Flash> Device<F> {
             return Err(Error::Signature);
         }
         let mut cfg = self.volume.borrow().settings().clone();
-        if cfg.record(id, &next)? {
+        if cfg.record(id, &next)? || !cfg.cache.iter().any(|c| c.id == id) {
+            self.cache_index(net, &source, &watch, &next, &mut cfg)
+                .await?;
             self.volume.borrow_mut().configure(cfg)?;
         }
         {
@@ -401,25 +441,20 @@ impl<F: Flash> Device<F> {
             let sub = policy.subscription();
             if let Ok((_, _, r)) = self.pick(&sub) {
                 if self.pending(&sub, &r)? {
-                    self.queue(Kind::Download, &sub.id)?;
+                    self.queue(Kind::Download, &sub.id, Some(&sub))?;
                 }
             }
         }
         Ok(())
     }
     async fn download(&self, net: &mut impl Network, job: &Job) -> Result<()> {
-        let sub = self.subscription(&job.target)?;
+        let sub = job.requested.clone().ok_or(Error::Invalid)?;
         let (source, index, r) = self.pick(&sub)?;
         if !self.pending(&sub, &r)? {
             return Ok(());
         }
         {
             let mut v = self.volume.borrow_mut();
-            if v.installed().len() >= MAX_BUNDLES
-                && !v.installed().iter().any(|a| a.release.id == r.id)
-            {
-                return Err(Error::Space);
-            }
             v.prepare(sub.publisher.clone(), r.clone())?;
             let bytes = v.progress().ok_or(Error::Integrity)?.1;
             self.transfer

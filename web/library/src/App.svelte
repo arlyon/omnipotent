@@ -6,7 +6,7 @@
   import Input from './ui/Input.svelte';
   import { search, readArticle, readMaps, readPreview, readStatus, type Bootstrap } from './api.ts';
   import { preferences, change } from './preferences.svelte.ts';
-  import Settings from './Settings.svelte';
+  const loadSettings = () => import('./Settings.svelte');
   import { connection, savedTitles } from './offline.svelte.ts';
   let saved = $state<Awaited<ReturnType<typeof savedTitles>>>();
   $effect(() => {
@@ -17,7 +17,6 @@
   const seed: Bootstrap | null = JSON.parse(document.getElementById('bootstrap')?.textContent || 'null');
   let status = $state(seed?.status);
   let catalog = $state(seed?.catalog);
-  let hosting = $state(seed?.hosting);
   const wifi = $derived(status?.wifi);
   const battery = $derived(status?.battery);
   const percent = $derived(battery?.state === 'full' ? 100 : battery && 'percent' in battery ? battery.percent : undefined);
@@ -153,7 +152,7 @@
       else fail(data.message);
     };
     instance.onerror = () => { model = 'off'; fail('Could not load local search.'); };
-    loadEmbedding(instance, { kind: 'load', offline: preferences.offline, source: preferences.embedding } satisfies Request);
+    loadEmbedding(instance, { kind: 'load', source: preferences.embedding } satisfies Request);
   }
   async function fetchResults(embedding: number[]) {
     try {
@@ -334,7 +333,13 @@
 {:else if !checked || hostFailed}
   <p role="status">{error || 'Opening library…'}</p>
 {:else if directory && preview}
-  <Settings {preview} {status} {stopLoading} searchBackend={model === 'ready' ? backend : ''} bind:catalog bind:hosting />
+  {#await loadSettings()}
+    <p role="status">Opening settings…</p>
+  {:then module}
+    <module.default {preview} {status} {stopLoading} searchBackend={model === 'ready' ? backend : ''} bind:catalog />
+  {:catch}
+    <p role="alert">Settings unavailable. Reconnect to the device and reload.</p>
+  {/await}
 {:else if preview}
   <section aria-labelledby="library-heading">
     <h1 id="library-heading">Collections</h1>

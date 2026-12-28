@@ -22,12 +22,12 @@ The two layouts begin at different addresses. **Do not switch partition tables t
 
 ## Understand the storage display
 
-Open **Settings → Storage → Storage breakdown**. An article collection includes compressed records, search data and the directory that connects them. You can inspect these sections without decompressing the articles. A map may have only a total size because it uses a different [OMNIBIN layout](/docs/omnibin/).
+Open **Settings → Storage**, then choose a category and collection. An article collection includes compressed records, search data and the directory that connects them. You can inspect these sections without decompressing the articles. A map may have only a total size because it uses a different [OMNIBIN layout](/docs/omnibin/).
 
-**Search memory** is working space for the vector engine, routing cache and article decoder. It is not a partition. Deleting a collection frees storage but does not turn that storage into RAM.
+**Settings → Device information → Search memory** is working space for the vector engine, routing cache and article decoder. It is not a partition. Deleting a collection frees storage but does not turn that storage into RAM.
 
 ## Allow room for updates
 
 An update keeps the active generation while the next one downloads. If a 12 MiB collection is replaced by a 13 MiB release, the device needs room for the new 13 MiB object, not just the 1 MiB difference. Flash allocation may also require a contiguous region. Check for incomplete transfers before removing a working collection.
 
-[Browser-saved articles](/docs/reading/) and cached models live on your phone or computer. Clearing them will not free flash on the board.
+[Browser-saved articles](/docs/reading/) and cached models live on your phone or computer. Clearing them will not free flash on the board. The current search and chat models are both larger than onboard S31 storage. Use a larger library host for these collections.

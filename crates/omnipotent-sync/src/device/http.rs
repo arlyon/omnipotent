@@ -1,5 +1,5 @@
 //! Typed device operations. Routing and body decoding live at the shared HTTP boundary.
-use super::{Device, Feed, Installed, Job, Kind, MAX_BUNDLES, Phase, Policy, Source, flash::Flash};
+use super::{Device, Feed, Installed, Job, Kind, Phase, Policy, Source, flash::Flash};
 use crate::{Error, Release, Result, Watch, valid_id};
 use alloc::{string::String, vec::Vec};
 use serde::{Deserialize, Serialize};
@@ -121,12 +121,20 @@ impl<F: Flash> ManagementApi for Device<F> {
         installed.retain(|i| id.is_none_or(|s| s == i.release.id));
         let mut available = Vec::new();
         for feed in self.feeds.borrow().iter() {
-            if let Some(index) = &feed.index {
+            let mut volume = self.volume.borrow_mut();
+            let result = if let Some(key) = id {
+                feed.lookup(&mut volume, key)?
+            } else if feed.index.is_some() {
+                Some(feed.page(&mut volume, 0)?)
+            } else {
+                None
+            };
+            if let Some(index) = result {
                 for release in &index.collections {
                     if id.is_none_or(|s| s == release.id) {
                         available.push(Indexed {
                             index: feed.source.id.clone(),
-                            publisher: index.publisher.clone(),
+                            publisher: release.issuer(&index.publisher).into(),
                             release: release.clone(),
                         });
                     }
@@ -159,7 +167,7 @@ impl<F: Flash> ManagementApi for Device<F> {
             return Err(Error::NotFound);
         }
         Ok(Queued {
-            job: self.queue(Kind::Refresh, id)?,
+            job: self.queue(Kind::Refresh, id, None)?,
         })
     }
     fn request_download(&self, id: &str) -> Result<Download> {
@@ -169,7 +177,7 @@ impl<F: Flash> ManagementApi for Device<F> {
             return Ok(Download::Current(Current { current: true }));
         }
         Ok(Download::Queued(Queued {
-            job: self.queue(Kind::Download, id)?,
+            job: self.queue(Kind::Download, id, Some(&sub))?,
         }))
     }
     fn register(&self, source: Source) -> Result<Registered> {
@@ -204,15 +212,17 @@ impl<F: Flash> ManagementApi for Device<F> {
     fn subscribe(&self, id: &str, prefs: Preferences) -> Result<Saved> {
         let mut cfg = self.editable()?;
         if !valid_id(id)
-            || !cfg.indexes.iter().any(|i| i.publisher == prefs.publisher)
+            || (!cfg.indexes.iter().any(|i| i.publisher == prefs.publisher)
+                && !self
+                    .bundles(Some(id))?
+                    .available
+                    .iter()
+                    .any(|a| a.publisher == prefs.publisher))
             || prefs.pinned == Some(0)
         {
             return Err(Error::Invalid);
         }
         cfg.subscriptions.retain(|p| p.id != id);
-        if cfg.subscriptions.len() >= MAX_BUNDLES {
-            return Err(Error::Space);
-        }
         cfg.subscriptions.push(Policy {
             id: id.into(),
             publisher: prefs.publisher,

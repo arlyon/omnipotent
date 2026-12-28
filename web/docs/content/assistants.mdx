@@ -7,7 +7,9 @@ description: Choose local models, check the evidence behind an answer and connec
 
 **Search embeddings** finds passages. **Summaries & chat** generates prose from them. If search works but the overview does not, check the second model before changing the first.
 
-Open **Settings → Models**. Choose a compatible model for each role. Selecting a model changes the preference for this browser. It doesn’t download the weights. Choose **Download** and look for **Saved in browser** to prepare for offline use.
+Open **Settings → Models → Browse models** to install model collections from a signed source. If no models appear, add a source that publishes them. The browser does not fetch missing models from an external provider.
+
+Back in **Models**, select **Change** for a role, choose a compatible model and confirm with **Use selected model**. This changes the preference for this browser without loading weights. Choose **Save in browser** and look for **Saved in browser** to prepare for offline use. **Clear cache** leaves the installed collection on the device.
 
 Search uses the pinned EmbeddingGemma 2 export. Chat uses a supported LFM2.5 GGUF file. Larger variants need more memory. A model can be installed on the appliance without being compatible with this browser.
 
@@ -33,7 +35,12 @@ curl --fail-with-body "$DEVICE/mcp" \
   --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
-You should see `search_library` and `read_article`. Neither tool can install or remove collections.
+`search_library` and `read_article` work on installed articles. Catalogue tools are also read-only; none can add a source, install or remove content.
+
+- `list_sources`, `list_installed`, `list_updates` and `get_storage` take an empty object.
+- `search_catalog` accepts optional `query`, `kind`, `tag`, `language`, `publisher`, `source` (base URL), `capability`, `fits` and zero-based `page`. Check `pages` in the result and request remaining pages. The query searches metadata, not article bodies.
+- `get_collection`, `list_pack_members` and `resolve_pack` take `publisher` (public key in lowercase hex) and `id`. Direct members can include packs; resolved leaves are unique collections.
+- `plan_install` takes `members`, an array of those publisher/ID pairs. Review `missing`, `blocked`, `download`, `required` and `fits` before asking the owner to install in Settings. Sizes are bytes. The tool does not contact unconfigured publishers.
 
 ## Retrieve and cite
 

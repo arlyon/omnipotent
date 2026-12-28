@@ -130,7 +130,10 @@ export function startDevice(report,activity,online=true) {
     if(!/^[0-9a-f]{64}$/.test(catalog?.publisher)) throw Error('Invalid publisher');
     const url=`https://local.invalid/${catalog.publisher}`;
     const registry=[[`${url}/index.json`,index]];
-    for(const file of files) if(/^[0-9a-f]{64}$/.test(file.name)) registry.push([`${url}/objects/sha256/${file.name.slice(0,2)}/${file.name}`,file]);
+    for(const file of files) {
+      if(/^[0-9a-f]{64}$/.test(file.name)) registry.push([`${url}/objects/sha256/${file.name.slice(0,2)}/${file.name}`,file]);
+      if(/^[0-9a-f]{64}\.json$/.test(file.name)) registry.push([`${url}/pages/${file.name}`,file]);
+    }
     worker.postMessage({registry});
     const catalogResponse=await send('/library');
     if(!catalogResponse.ok) throw Error('Cannot read sources');

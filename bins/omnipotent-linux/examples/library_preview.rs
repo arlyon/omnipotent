@@ -37,6 +37,22 @@ struct Linux {
 }
 impl Backend for Linux {
     type Source<'a> = DiskFile;
+    fn registry(&self, page: Option<&str>) -> CoreResult<Vec<u8>> {
+        self.desktop.as_ref().ok_or(Error::NotFound)?.registry(page)
+    }
+    fn shared_object(&self, digest: &str) -> CoreResult<Mount<DiskFile>> {
+        let (r, f) = self
+            .desktop
+            .as_ref()
+            .ok_or(Error::NotFound)?
+            .shared_object(digest)?;
+        Ok(Mount {
+            id: r.id.clone(),
+            generation: r.generation,
+            bytes: r.bytes,
+            source: DiskFile(Arc::new(f)),
+        })
+    }
     fn mounts(&self, format: &str) -> CoreResult<Vec<Mount<DiskFile>>> {
         let mut result = Vec::new();
         if format == "omnibin"
@@ -94,6 +110,14 @@ impl Backend for Linux {
     }
     fn management(&self) -> CoreResult<&dyn omnipotent_sync::device::ManagementApi> {
         Err(Error::NotFound)
+    }
+    fn device_info(&self) -> Option<omnipotent_sync::api::DeviceInfo> {
+        Some(omnipotent_sync::api::DeviceInfo {
+            platform: std::env::consts::ARCH,
+            software: env!("CARGO_PKG_NAME"),
+            version: env!("CARGO_PKG_VERSION"),
+            image_sha256: None,
+        })
     }
     fn status(&self) -> DeviceStatus {
         device_status()

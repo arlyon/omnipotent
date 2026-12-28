@@ -19,8 +19,9 @@ async function exercise(browser, mobile) {
   const device = page.frameLocator('iframe');
   assert.equal(await page.locator('.power').count(),0);
   const app = device.locator('html[data-storage=temporary] #app');
-  const browse = app.locator('#collections .heading button');
-  const installed = app.locator('#collections .entry').filter({hasText:'Bicycle gears'}).locator('button.plain[aria-expanded]');
+  const browse = app.getByRole('link',{name:'Collections',exact:true});
+  const installed = app.getByRole('button',{name:/Options for Bicycle gears/});
+  await app.getByRole('link',{name:'Sources',exact:true}).click();
   await app.locator('#sources .row').filter({hasText:'local.invalid'}).getByText('Signature verified').waitFor();
   assert.equal(await device.locator('.media-choice').count(),0);
   const background = locator => locator.evaluate(e => getComputedStyle(e).backgroundColor);
@@ -34,9 +35,12 @@ async function exercise(browser, mobile) {
   assert.doesNotMatch(await device.locator('.device-panel').innerText(),/Check Sources for verification|Search and maps use both volumes/);
   if (mobile) await browse.tap(); else await browse.press('Enter');
   const entry = app.locator('#collections .entry').filter({hasText:'Bicycle gears'});
-  await entry.getByRole('button',{name:'Download'}).click();
+  await entry.locator('.record').click();
+  await app.getByRole('button',{name:'Download',exact:true}).click();
+  await app.getByRole('button',{name:'Installed · 1'}).click();
   await installed.waitFor();
   // Native search otherwise downloads the embedding model on entry.
+  await app.getByRole('link',{name:'Preferences',exact:true}).click();
   const offline = app.getByRole('switch',{name:'Offline only'});
   await offline.click();
   await app.locator('#preferences [aria-checked=true][aria-label="Offline only"]').waitFor();
@@ -60,6 +64,8 @@ async function exercise(browser, mobile) {
     assert.equal(await background(toolbar), initialBar);
   }
   await device.getByRole('button',{name:'Back',exact:true}).click();
+  await offline.waitFor();
+  await browse.click();await app.getByRole('button',{name:'Installed · 1'}).click();
   await installed.waitFor();
   // Assembly-driven power cycling is exercised on the composed homepage.
   assert.equal(await device.locator('#device-scroll').evaluate(e => e.scrollWidth <= e.clientWidth),true);

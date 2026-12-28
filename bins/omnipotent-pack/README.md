@@ -80,6 +80,31 @@ pack=target/release/omnipotent-pack
 
 The output is one OMNIBIN v1 model collection with repository and revision provenance. Each selected file is an unmodified native resource. Paths are identities, never local extraction instructions. Downloads check byte lengths and LFS SHA-256 when supplied. A failed conversion does not publish an incomplete bundle. Stage with the same ID used when packing.
 
+## Descriptions, licences and portable packs
+
+`registry inspect --input FILE` prints the local ID, size, manifest metadata, content types, capabilities and references without reading bulk map tiles or article frames. This is inspection, not signature verification. `registry stage` requires a manifest. For native maps or an article build without one, supply `--manifest manifest.json` at staging; the packer embeds that `Manifest` in the object before hashing it. A replacement must preserve identity, kind and existing licence records. Use the `manifest` object below, with the collection's own kind, tags and provenance. A licence record has an `identifier`, optional `name`, `url` and `attribution`. Preserve resource-specific rights; an empty list means unknown, not free to redistribute. Metadata cannot substitute for permission to publish.
+
+A pack is an OMNIBIN with a single reference-list resource. To publish a personal selection, export it from Settings or save this example as `selection.json` (replace the member with a real publisher key and ID):
+
+```json
+{
+  "manifest": {
+    "id":"expedition", "title":"Expedition", "kind":"pack", "tags":["travel"],
+    "creator":"Local curator", "description":"My offline selection",
+    "provenance":{"language":"en","licenses":[],"extra":{}}
+  },
+  "members":[{"publisher":"e5ce327e92c4999f6e1055351b01ae3b1721594be3fee634735bfd86ce41e1fe","id":"edinburgh-map"}]
+}
+```
+
+```sh
+"$pack" pack --input selection.json --output expedition.omnibin
+"$pack" registry inspect --input expedition.omnibin
+"$pack" registry stage --root ./public --key "$SIGNING_KEY" --id expedition --input expedition.omnibin
+```
+
+The curator signs membership, not the referenced objects. A member is a publisher key plus stable ID, never a URL, dependency or generation constraint. Members can themselves be packs from other configured sources. No member payloads are copied. Serve `objects/` and `pages/` before updating `index.json`; page names are content-addressed and authenticated by the signed root. Retain pages used by snapshots you still serve. Small indexes are inline. Each normal root/page fits the 16 KiB transport buffer; a single larger membership record gets its own page, subject to the structured-record budget. If the page directory itself cannot fit, staging fails rather than truncating a catalogue.
+
 ## Signed static registry and firmware sync
 
 `registry` is separate from the disposable search cache (`index`) and the unsigned geo experiment. **One immutable OMNIBIN v1 object per collection generation.** `registry stage` wraps native PMTiles archives without altering their bytes. For 512px Terrarium DEMs specify `--terrarium`. Resource directories have no model tag. Only indexed article collections require a matching embedding model. Publish complete signed snapshots, never raw PMTiles entries.
@@ -111,11 +136,11 @@ The first command only discovers updates and caches signed indexes/ETags. `--app
 
 ### Offline redistribution (host CLI)
 
-`registry stage` also creates `inventory.json` containing independently signed publisher statements. Publish this alongside the existing index, after the objects. The distributor signature attests availability, not trust in a publisher. For a replica, use the `nodes` source list in `watch.json`; the publisher key in each subscription must still come from a trusted channel. On the original publisher the distributor and publisher keys match. An intermediate node signs its inventory with a separate configured key.
+`registry stage` signs the release and the serving `index.json` separately. Upload objects and pages before publishing the index. Add `"redistributable": true` to the staging manifest only if the recorded licences permit redistribution. Without that permission, nodes will not re-serve the release. Every hop preserves the original publisher signature. In `watch.json`, `indexes[].publisher` pins the serving index key; `subscriptions[].publisher` pins the original publisher independently.
 
 ```json
 {
-  "nodes": [{"url":"http://127.0.0.1:8080","distributor":"<node-public-key-hex>"}],
+  "indexes": [{"url":"http://127.0.0.1:8080","publisher":"<node-public-key-hex>"}],
   "subscriptions": [{"publisher":"<original-publisher-key-hex>","id":"wikibooks-en"}]
 }
 ```
@@ -125,7 +150,7 @@ The first command only discovers updates and caches signed indexes/ETags. `--app
 "$pack" registry mirror --store ./device --root ./replica --key "$NODE_KEY"
 ```
 
-Use a dedicated public directory separate from the private store, with the node's PKCS#8 key outside both. Serve `inventory.json` and `objects/sha256/` over HTTPS or loopback HTTP. Mirror export is offline: it checks active slots, retained publisher proofs, lengths and digests. Only objects with portable proofs can be advertised. An `indexes`-only sync does not obtain these proofs; sync via `nodes` to retain them without downloading identical installed bytes again. Unchanged inventories keep their sequence. Old immutable objects are retained. The bounded inventory accepts at most 32 statements and 16 KiB of JSON, whichever is reached first.
+Use a dedicated public directory separate from the private store, with the node's PKCS#8 key outside both. Serve `index.json`, `pages/` and `objects/sha256/` over HTTPS or loopback HTTP. Offline mirror export checks active slots, publisher proofs, lengths and digests. Unchanged snapshots keep their sequence. Old immutable objects are retained.
 
 The S31 `sync` feature reads `OMNIPOTENT_SYNC_CONFIG` at compile time (the JSON itself, not a path). Use one to three private LAN `http://IPv4:port` mirrors with signed roots up to 4096 bytes and Content-Length, and at most 32 subscriptions. `cargo build --locked --release --features sync` from `firmware/esp32s31` uses existing Wi-Fi configuration. The task checks every 15 minutes, caches ETags in RAM and reports new advertisements over serial. It does not automatically write flash or an SD card. The shared `omnipotent-sync` transaction accepts a fresh connected `Lan` socket and a board-specific `Store`; the production S31 writable store and direct cloud TLS transport are not wired yet. `cargo test --locked -p omnipotent-sync -p omnipotent-pack --test firmware --test registry` exercises embedded transport, interruption, signatures, generations and pointer recovery without a board.
 

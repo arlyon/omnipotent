@@ -24,6 +24,7 @@ use std::{
 // Imports must use the supplied slice synchronously, never retain its pointer.
 #[link(wasm_import_module = "browser")]
 unsafe extern "C" {
+    fn random_seed(dst: *mut u8);
     fn flash_read(slot: usize, at: usize, dst: *mut u8, n: usize) -> i32;
     fn flash_write(slot: usize, at: usize, src: *const u8, n: usize, durable: bool) -> i32;
     fn reply(src: *const u8, n: usize);
@@ -112,6 +113,20 @@ impl Backend for Library<'_> {
     fn model(&self) -> [u8; 8] {
         self.selected.model()
     }
+    fn registry(&self, page: Option<&str>) -> Result<Vec<u8>> {
+        self.selected.registry(page)
+    }
+    fn shared_object(&self, digest: &str) -> Result<Mount<Self::Source<'_>>> {
+        self.selected.shared_object(digest)
+    }
+    fn device_info(&self) -> Option<omnipotent_sync::api::DeviceInfo> {
+        Some(omnipotent_sync::api::DeviceInfo {
+            platform: "Studio simulator · WebAssembly",
+            software: env!("CARGO_PKG_NAME"),
+            version: env!("CARGO_PKG_VERSION"),
+            image_sha256: None,
+        })
+    }
     fn status(&self) -> DeviceStatus {
         self.selected.status()
     }
@@ -120,6 +135,9 @@ impl Backend for Library<'_> {
     }
     fn management(&self) -> Result<&dyn ManagementApi> {
         Ok(self.selected)
+    }
+    fn catalog_page(&mut self, page: usize) -> Result<LibraryState> {
+        self.selected.catalog_page(page)
     }
     fn catalog(&mut self, action: Option<Action>) -> Result<LibraryState> {
         let state = self.selected.catalog(action)?;
@@ -159,6 +177,12 @@ pub extern "C" fn mount(slot: usize, capacity: usize) -> bool {
     }
     let Ok(mut device) = Device::open(
         Storage { slot, capacity },
+        || {
+            let mut seed = [0; 32];
+            // SAFETY: the worker writes exactly 32 bytes synchronously.
+            unsafe { random_seed(seed.as_mut_ptr()) };
+            Ok(seed)
+        },
         [164, 20, 90, 10, 230, 157, 169, 55],
         || DeviceStatus {
             wifi: WifiStatus::Unsupported,
@@ -167,8 +191,8 @@ pub extern "C" fn mount(slot: usize, capacity: usize) -> bool {
     ) else {
         return false;
     };
+    use omnipotent_sync::catalog::CENTRAL_PUBLISHER as PUBLISHER;
     use omnipotent_sync::catalog::ORIGIN;
-    const PUBLISHER: &str = "e5ce327e92c4999f6e1055351b01ae3b1721594be3fee634735bfd86ce41e1fe";
     if device
         .seed_catalog(ORIGIN, PUBLISHER, include_bytes!("../central.json"))
         .is_err()

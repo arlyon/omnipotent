@@ -204,11 +204,9 @@ body:not([data-light]) .stage,body[data-light=studio] .stage {background:color-m
 #device-scroll {min-height:0;overflow:auto;flex:1;container-type:inline-size}
 #device-scroll #app {padding-inline:1rem}
 #device-scroll #app:has(.atlas) {height:100%}
+#device-scroll #app:has(.directory) {display:flex;flex-direction:column;height:100%;box-sizing:border-box;padding-bottom:0}
+#device-scroll #app .directory {flex:1;min-height:0}
 @container (max-width: 48rem) {
   #app>header {display:flex;flex-wrap:wrap;gap:.6rem;padding-block:1rem}
   #app>header nav {display:flex;gap:1rem;flex-wrap:wrap}
-  #app .directory {display:block;margin-top:1rem}
-  #app .directory>aside {position:static}
-  #app .directory nav {display:flex;overflow:auto;gap:.25rem;margin:.5rem 0 1rem}
-  #app .directory nav a {white-space:nowrap;flex:none;font-size:.88rem;padding:.5rem}
 }

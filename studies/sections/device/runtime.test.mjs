@@ -42,7 +42,7 @@ test('step evidence requires a selected card and real disclosure values, even fo
   assert.deepEqual(readings(doc), [null,null,null]);
   select.selectedIndex = 1;
   select.selectedOptions = [{textContent:'microSD · Card 2 · 1 GiB'}];
-  controls['#storage-breakdown:not([hidden]) dd:last-child'] = {textContent:'1 GiB'};
-  controls['#collections [data-shift="offers"] span'] = {textContent:'0'};
-  assert.deepEqual(readings(doc), ['microSD · Card 2 · 1 GiB','1 GiB total','0 in catalogue']);
+  controls['#storage:not([hidden]) > dl:last-of-type dd:last-child'] = {textContent:'1 GiB'};
+  controls['#collections:not([hidden]) #offers:not([hidden]) .count small'] = {textContent:'0 available'};
+  assert.deepEqual(readings(doc), ['microSD · Card 2 · 1 GiB','1 GiB total','0 available']);
 });

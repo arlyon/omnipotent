@@ -28,6 +28,11 @@ pub struct Options {
 }
 #[derive(clap::Subcommand)]
 enum Action {
+    /// Inspect local OMNIBIN metadata without reading the bulk payload.
+    Inspect {
+        #[arg(long)]
+        input: PathBuf,
+    },
     /// Stage a local immutable release; no network access. PKCS#8 DER key must be outside the root.
     Stage {
         #[arg(long)]
@@ -38,6 +43,9 @@ enum Action {
         id: String,
         #[arg(long)]
         input: PathBuf,
+        /// Collection manifest JSON to embed before hashing, e.g. map attribution.
+        #[arg(long)]
+        manifest: Option<PathBuf>,
         /// Declare a 512px Terrarium DEM, not an ordinary WebP imagery archive.
         #[arg(long)]
         terrarium: bool,
@@ -126,20 +134,51 @@ fn signing_key(root: &Path, key: &Path) -> Result<Ed25519KeyPair> {
         .map_err(|_| anyhow::anyhow!("invalid Ed25519 PKCS#8"))
 }
 
-fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> Result<()> {
+fn inspect(
+    file: &mut File,
+    expected: Option<&str>,
+) -> Result<(String, sync::CollectionSummary, Vec<u8>)> {
+    let bytes = file.metadata()?.len();
+    let mut prefix = vec![0; v1::HEADER_BYTES];
+    file.rewind()?;
+    file.read_exact(&mut prefix)?;
+    let manifest = omnipotent_format::Manifest::read(&prefix)?
+        .context("missing collection metadata: provide --manifest FILE when staging")?;
+    ensure!(
+        expected.is_none_or(|id| id == manifest.id),
+        "mismatched collection id"
+    );
+    prefix.resize(Collection::prefix_bytes(&prefix, bytes)?, 0);
+    file.read_exact(&mut prefix[v1::HEADER_BYTES..])?;
+    let summary = sync::CollectionSummary::inspect(&manifest.id, &prefix, bytes, |offset, dst| {
+        file.seek(SeekFrom::Start(offset)).map_err(io)?;
+        file.read_exact(dst).map_err(io)
+    })?
+    .context("missing collection metadata")?;
+    Ok((manifest.id, summary, prefix))
+}
+fn stage(
+    root: &Path,
+    key: &Path,
+    id: String,
+    input: &Path,
+    terrarium: bool,
+    manifest: Option<PathBuf>,
+) -> Result<()> {
     ensure!(sync::valid_id(&id), "invalid collection id");
     let _guard = lock(root)?;
     let signing = signing_key(root, key)?;
     let pin: &Hash = signing.public_key().as_ref().try_into()?;
     let current = root.join("index.json");
     let mut index = if current.try_exists()? {
-        SignedIndex::verify(&fs::read(&current)?, pin)?.into_index()
+        load_pages(SignedIndex::verify(&fs::read(&current)?, pin)?, root)?.into_index()
     } else {
         Index {
             publisher: hex(pin),
             version: sync::VERSION,
             sequence: 0,
             collections: vec![],
+            pages: vec![],
         }
     };
     let mut temp = NamedTempFile::new_in(root)?;
@@ -152,15 +191,64 @@ fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> 
     } else {
         Vec::new()
     };
-    let sha256 = hash_copy(&mut wrap.as_slice().chain(source), &mut temp)?;
+    // Inject editorial data before hashing. Native archives remain byte-for-byte
+    // identical, and an upstream file is never rewritten in place.
+    let mut stream = wrap.as_slice().chain(source);
+    let mut page = vec![0; v1::HEADER_BYTES];
+    stream.read_exact(&mut page)?;
+    let mut redistributable = false;
+    if let Some(path) = manifest {
+        // Permission belongs to the signed release. Never infer it from the file type.
+        let mut input: serde_json::Value = serde_json::from_reader(File::open(path)?)?;
+        if let Some(value) = input
+            .as_object_mut()
+            .and_then(|obj| obj.remove("redistributable"))
+        {
+            redistributable = value.as_bool().context("redistributable must be boolean")?;
+        }
+        let description: omnipotent_format::Manifest = serde_json::from_value(input)?;
+        ensure!(
+            !redistributable || !description.provenance.licenses.is_empty(),
+            "redistribution requires recorded rights"
+        );
+        ensure!(
+            description.id == id,
+            "manifest id differs from publication id"
+        );
+        if let Some(existing) = omnipotent_format::Manifest::read(&page)? {
+            ensure!(
+                existing.id == id && existing.kind == description.kind,
+                "cannot change collection identity or kind"
+            );
+            ensure!(
+                existing
+                    .provenance
+                    .licenses
+                    .iter()
+                    .all(|l| description.provenance.licenses.contains(l)),
+                "cannot discard existing licence or attribution"
+            );
+        }
+        description.write(&mut page)?;
+    }
+    let sha256 = hash_copy(&mut page.as_slice().chain(stream), &mut temp)?;
     let bytes = temp.as_file().metadata()?.len();
-    temp.rewind()?;
-    let mut prefix = vec![0; v1::HEADER_BYTES];
-    temp.read_exact(&mut prefix)?;
-    let summary = sync::CollectionSummary::from_page(&id, &prefix)
-        .context("invalid collection manifest or mismatched collection id")?;
-    prefix.resize(Collection::prefix_bytes(&prefix, bytes)?, 0);
-    temp.read_exact(&mut prefix[v1::HEADER_BYTES..])?;
+    let (_, metadata, prefix) = inspect(temp.as_file_mut(), Some(&id))?;
+    ensure!(
+        metadata
+            .provenance
+            .licenses
+            .iter()
+            .all(|l| !l.identifier.trim().is_empty()),
+        "empty licence identifier"
+    );
+    ensure!(
+        !metadata
+            .members
+            .iter()
+            .any(|m| m.id == id && m.publisher == index.publisher),
+        "pack references itself"
+    );
     let model_tag = match Collection::parse(&prefix, bytes)? {
         Collection::Resources(directory) => {
             directory.validate()?;
@@ -209,21 +297,34 @@ fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> 
             Some(hex(&header.model_tag()))
         }
     };
-    let old = index.collections.iter().find(|v| v.id == id);
+    let old = index
+        .collections
+        .iter()
+        .find(|v| v.id == id && v.issuer(&index.publisher) == index.publisher);
     let generation = old
         .map_or(0, |r| r.generation)
         .checked_add(1)
         .context("generation overflow")?;
-    let unchanged = old.is_some_and(|r| r.sha256 == sha256);
-    let r = Release {
+    let unchanged = old.is_some_and(|r| {
+        r.sha256 == sha256 && r.proof.is_some() && r.shareable() == redistributable
+    });
+    let mut r = Release {
+        proof: None,
         id: id.clone(),
         format: "omnibin".into(),
         model_tag,
-        summary,
+        summary: Some(metadata),
         generation,
         bytes,
         sha256,
     };
+    r.proof = Some(sync::inventory::Proof {
+        publisher: index.publisher.clone(),
+        redistributable,
+        signature: hex(signing
+            .sign(&r.signing_message(&index.publisher, redistributable)?)
+            .as_ref()),
+    });
     let object = root.join(r.path()?);
     if object.try_exists()? {
         ensure!(
@@ -234,17 +335,17 @@ fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> 
         publish(temp, &object, false)?;
     }
     if unchanged {
-        inventory::stage_inventory(root, &signing, &index)?;
         println!("unchanged {id}");
         return Ok(());
     }
-    index.collections.retain(|r| r.id != id);
+    index
+        .collections
+        .retain(|r| r.id != id || r.issuer(&index.publisher) != index.publisher);
     index.collections.push(r);
     index.collections.sort_by(|a, b| a.id.cmp(&b.id));
     index.sequence = index.sequence.checked_add(1).context("sequence overflow")?;
-    let signature = hex(signing.sign(&index.message()?).as_ref());
-    let signed = serde_json::to_vec(&SignedIndex { index, signature })?;
-    let checked = SignedIndex::verify(&signed, pin)?;
+    let signed = inventory::publish_index(root, &signing, &index)?;
+    let checked = load_pages(SignedIndex::verify(&signed, pin)?, root)?;
     let history = root.join(format!("collections/{id}/releases/{generation}.json"));
     if history.try_exists()? {
         ensure!(
@@ -254,8 +355,6 @@ fn stage(root: &Path, key: &Path, id: String, input: &Path, terrarium: bool) -> 
     } else {
         atomic(&history, &signed, false)?;
     }
-    // A failed inventory validation must not advance the publisher index.
-    inventory::stage_inventory(root, &signing, &checked)?;
     atomic(&current, &signed, true)?;
     println!(
         "publisher={} sequence={} id={id} generation={generation} bytes={bytes}",
@@ -411,6 +510,9 @@ fn cached(origin: &Origin, dir: &Path) -> Result<Watch> {
 fn poll(origin: &Origin, agent: &ureq::Agent, dir: &Path) -> Result<sync::Verified> {
     fetch_index(&origin.url, Some(origin), agent, dir)
 }
+fn load_pages(index: sync::Verified, root: &Path) -> sync::Result<sync::Verified> {
+    index.hydrate(|p| fs::read(root.join(p.path())).map_err(io))
+}
 fn fetch_index(
     base: &str,
     origin: Option<&Origin>,
@@ -429,14 +531,15 @@ fn fetch_index(
         .map(|o| cached(o, dir))
         .transpose()?
         .unwrap_or_default();
-    let publisher = origin.map(|o| o.publisher.as_str());
+    let publisher =
+        sync::catalog::native_pin(base).or_else(|| origin.map(|o| o.publisher.as_str()));
     let mut req = agent.get(&url);
     if let Some(tag) = &watch.etag {
         req = req.header("If-None-Match", tag);
     }
     let res = req.call()?;
     if res.status() == 304 {
-        return Ok(watch.observe(publisher, None)?);
+        return Ok(load_pages(watch.observe(publisher, None)?, dir)?);
     }
     ensure!(res.status() == 200, "unexpected index status");
     let etag = res
@@ -455,13 +558,44 @@ fn fetch_index(
     } else {
         discovered = Origin {
             url: base.into(),
-            publisher: SignedIndex::claimed_publisher(&bytes)?,
+            publisher: match publisher {
+                Some(key) => key.into(),
+                None => SignedIndex::claimed_publisher(&bytes)?,
+            },
         };
         watch = cached(&discovered, dir)?;
         &discovered
     };
     let path = watch_path(source, dir);
-    let index = watch.observe(Some(&source.publisher), Some((etag, bytes)))?;
+    let prior = if watch.bytes.is_empty() {
+        None
+    } else {
+        Some(load_pages(
+            watch.observe(Some(&source.publisher), None)?,
+            dir,
+        )?)
+    };
+    let index = watch.observe(publisher.or(Some(&source.publisher)), Some((etag, bytes)))?;
+    for (position, page) in index.pages.iter().enumerate() {
+        let local = dir.join(page.path());
+        if local.try_exists()? {
+            continue;
+        }
+        let response = agent.get(format!("{base}/{}", page.path())).call()?;
+        ensure!(response.status() == 200, "unexpected page status");
+        let mut raw = Vec::new();
+        response
+            .into_body()
+            .into_reader()
+            .take(page.bytes as u64 + 1)
+            .read_to_end(&mut raw)?;
+        index.page(position, &raw)?;
+        atomic(&local, &raw, true)?;
+    }
+    let index = load_pages(index, dir)?;
+    if let Some(old) = prior {
+        index.check_releases(&old)?;
+    }
     let c = Cache {
         etag: watch.etag,
         signed: String::from_utf8(watch.bytes)?,
@@ -470,10 +604,9 @@ fn fetch_index(
     Ok(index)
 }
 fn sync_config(config: &Path, store: PathBuf, apply: bool) -> Result<()> {
-    let config: inventory::Config = serde_json::from_slice(&fs::read(config)?)?;
+    let config: sync::Config = serde_json::from_slice(&fs::read(config)?)?;
     ensure!(
-        (!config.indexes.is_empty() || !config.nodes.is_empty())
-            && !config.subscriptions.is_empty(),
+        !config.indexes.is_empty() && !config.subscriptions.is_empty(),
         "empty watch list"
     );
     let _guard = lock(&store)?;
@@ -511,46 +644,14 @@ fn sync_config(config: &Path, store: PathBuf, apply: bool) -> Result<()> {
     )
     .model_tag();
     let mut buf = vec![0; 64 * 1024];
-    let nodes = inventory::poll_nodes(&config.nodes, &agent, &disk.0);
     for sub in config.subscriptions {
         let selected = sub.select(&indexes)?;
-        let node = inventory::select(&sub, &indexes, &nodes)?;
-        let node = node.filter(|(_, _, statement)| {
-            selected.is_none_or(|(_, r)| r.generation <= statement.release.generation)
-        });
-        if let Some((i, proof, verified)) = node {
-            let r = &verified.release;
-            inventory::check_floor(&disk.0, &sub, r)?;
-            let pending = sync::needed(&mut disk, &sub, r, &model)?;
-            println!(
-                "{} generation={} bytes={} update={pending}",
-                r.id, r.generation, r.bytes
-            );
-            inventory::retain(&disk.0, &sub, &proof)?;
-            if pending && apply {
-                let mut remote = Http {
-                    agent: &agent,
-                    base: &config.nodes[i].url,
-                    body: None,
-                };
-                embassy_futures::block_on(sync::install_statement(
-                    &mut disk,
-                    &mut remote,
-                    &sub,
-                    &verified,
-                    &model,
-                    &mut buf,
-                ))?;
-                println!("activated {} {}", r.id, r.sha256);
-            }
-            continue;
-        }
         let Some((i, r)) = selected else {
             eprintln!("{} not advertised", sub.id);
             failed = true;
             continue;
         };
-        inventory::check_floor(&disk.0, &sub, r)?;
+        inventory::retain(&disk.0, &sub, r)?;
         let pending = sync::needed(&mut disk, &sub, r, &model)?;
         println!(
             "{} generation={} bytes={} update={pending}",
@@ -581,13 +682,23 @@ fn sync_config(config: &Path, store: PathBuf, apply: bool) -> Result<()> {
 pub fn run(options: Options) -> Result<()> {
     match options.action {
         Action::Mirror { store, root, key } => inventory::mirror(&store, &root, &key),
+        Action::Inspect { input } => {
+            let mut file = File::open(input)?;
+            let (id, summary, _) = inspect(&mut file, None)?;
+            println!(
+                "{}",
+                serde_json::json!({"id":id,"bytes":file.metadata()?.len(),"summary":summary})
+            );
+            Ok(())
+        }
         Action::Stage {
             root,
             key,
             id,
             input,
             terrarium,
-        } => stage(&root, &key, id, &input, terrarium),
+            manifest,
+        } => stage(&root, &key, id, &input, terrarium, manifest),
         Action::Sync {
             config,
             store,

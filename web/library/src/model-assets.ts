@@ -1,12 +1,9 @@
 // The local Q4 export uses the identical tokenizer and query prompt as the bundle.
-export const modelPath = '/model/embeddinggemma2-q4-daa72c51';
+// Cache Storage key only; never used as a network endpoint.
+export const modelPath = '/inference-cache/embeddinggemma2-q4-daa72c51';
 export const modelRevision = 'daa72c51243991dfcaf9f9137d2c573d8f7790c0';
 const repository = 'https://huggingface.co/onnx-community/embeddinggemma-2-ONNX';
 export const modelOrigin = `${repository}/tree/${modelRevision}`;
-const upstream = `${repository}/resolve/${modelRevision}`;
-export function modelDownload(name: ModelFile) {
-  return `${upstream}${name.startsWith('model_') ? '/onnx' : ''}/${name}`;
-}
 export const modelFiles = {
   'model_q4.onnx_data': { bytes: 174028800, sha256: 'c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49' },
   'tokenizer.json': { bytes: 32170510, sha256: '4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4' },
@@ -17,8 +14,9 @@ export const modelFiles = {
 export const modelBytes = 206_200_909;
 export type ModelFile = keyof typeof modelFiles;
 
+export const chatFolder = 'omnipotent-models';
 export const modelCache = 'omnipotent-embeddinggemma2-q4-daa72c51';
-export type Request = { kind: 'load'; offline: boolean; source: string; port?: MessagePort } | { kind: 'embed'; text: string };
+export type Request = { kind: 'load'; source: string; port?: MessagePort } | { kind: 'embed'; text: string };
 export type Reply =
   | { kind: 'progress'; loaded: number; total: number }
   | { kind: 'ready'; backend: 'WebGPU' | 'WebAssembly' }

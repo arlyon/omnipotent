@@ -38,6 +38,14 @@ pub struct Options {
 }
 
 #[derive(Deserialize)]
+struct Repository {
+    #[serde(flatten)]
+    snapshot: Snapshot,
+    #[serde(rename = "cardData", default)]
+    card: serde_json::Value,
+    pipeline_tag: Option<String>,
+}
+#[derive(Deserialize)]
 struct Snapshot {
     sha: String,
     siblings: Vec<Entry>,
@@ -77,7 +85,11 @@ fn run_at(options: Options, origin: &str) -> Result<()> {
         options.repo,
         encode(&options.revision)
     );
-    let snapshot: Snapshot = ureq::get(&url).call()?.body_mut().read_json()?;
+    let Repository {
+        snapshot,
+        card,
+        pipeline_tag,
+    } = ureq::get(&url).call()?.body_mut().read_json()?;
     validate_snapshot(&snapshot)?;
     let files = select(&snapshot.siblings, &options.include, &options.exclude)?;
     let total = files.iter().try_fold(0u64, |n, f| {
@@ -98,7 +110,25 @@ fn run_at(options: Options, origin: &str) -> Result<()> {
     let output = options
         .output
         .context("--output is required unless --dry-run")?;
+    // Preserve the repository's declaration verbatim, not a guessed SPDX
+    // mapping. Retained LICENSE files remain available as offline resources.
+    let declared = &card["license"];
+    let licenses = declared
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(core::slice::from_ref(declared))
+        .iter()
+        .filter_map(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(|id| omnipotent_format::License {
+            identifier: id.into(),
+            name: card["license_name"].as_str().map(String::from),
+            url: card["license_link"].as_str().map(String::from),
+            attribution: None,
+        })
+        .collect();
     let provenance = Provenance {
+        licenses,
         origin_uri: Some(format!(
             "https://huggingface.co/{}/tree/{}",
             options.repo, snapshot.sha
@@ -140,14 +170,16 @@ fn run_at(options: Options, origin: &str) -> Result<()> {
     Manifest {
         id: options.id,
         title: options.repo.clone(),
-        description: None,
+        description: Some(format!("Model snapshot · {} files", files.len())),
         kind: "model".into(),
         creator: options
             .repo
             .split_once('/')
             .map(|(owner, _)| owner.to_owned()),
         provenance,
-        tags: vec!["huggingface".into()],
+        tags: core::iter::once("huggingface".into())
+            .chain(pipeline_tag)
+            .collect(),
     }
     .write(&mut prefix)?;
     let parent = output

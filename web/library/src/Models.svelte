@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { deviceFetch, embedded } from '../../shared/device.ts';
+  import { deviceFetch } from '../../shared/device.ts';
   import Button from './ui/Button.svelte';
+  import SettingsPage from './ui/SettingsPage.svelte';
   import { preferences, change, inference } from './preferences.svelte.ts';
   import { modelFiles, modelCache, modelBytes, modelPath, modelRevision, type ModelFile } from './model-assets.ts';
   import { archiveKey, createModelLoader, supportsSearch, type InstalledModel } from './model-loader.ts';
   import { cacheKey, chatChoices, chatDirectory, chatSpec, installedModels, weights } from './model-library.ts';
 
-  let { snapshot, resetSearch, searchBackend, size, title }: {
+  let { snapshot, resetSearch, searchBackend, size, title, browse }: {
+    browse: () => void;
     snapshot?: string; resetSearch: () => void; searchBackend: string;
     size: (bytes: number) => string; title: (id: string) => string;
   } = $props();
@@ -18,6 +20,8 @@
   let discoveryError = $state(false);
   let checking = $state(true);
   let job = $state<Role>();
+  let picker = $state<Role>();
+  let draft = $state('');
   let progress = $state('');
   let controller: AbortController | undefined;
   let cached = $state({ embedding: false, chat: false });
@@ -30,8 +34,8 @@
     return `${name === m.collection ? name : `${name} · ${m.collection}`} · v${m.generation}`;
   }
   const choices = $derived({
-    embedding: search.map(m => ({ value: archiveKey(m), label: label(m) })),
-    chat: chat.map(c => ({ value: c.value, label: `${c.quantization} · ${label(c.model)}` })),
+    embedding: search.map(m => ({ value: archiveKey(m), label: label(m), bytes:modelBytes })),
+    chat: chat.map(c => ({ value: c.value, label: `${c.quantization} · ${label(c.model)}`, bytes:c.file.bytes })),
   });
   const spec = $derived.by(() => {
     try { return chatSpec(preferences.chat); } catch { return; }
@@ -99,8 +103,8 @@
         if (remove) await caches.delete(modelCache);
         else {
           const asset = createModelLoader({ origin: location.origin, source: preferences.embedding,
-            offline: preferences.offline, embedded, cache: await caches.open(modelCache),
-            request: (url, init) => (String(url).startsWith('/') ? deviceFetch : fetch)(url, { ...init, signal: request.signal }),
+            cache: await caches.open(modelCache),
+            request: (url, init) => deviceFetch(url, { ...init, signal: request.signal }),
             progress: (loaded, total) => progress = `Downloading · ${Math.floor(loaded / total * 100)}%`,
           });
           for (const name of names) await asset(name);
@@ -119,7 +123,8 @@
   }
 </script>
 
-<p>Choose models for this browser. Clearing the cache keeps the originals on the device.</p>
+<p>Choose installed models for this browser. Clearing the cache keeps the originals on the device.</p>
+<Button onclick={browse}>Browse models</Button>
 {#each roles as role}
   {const embedding = $derived(role === 'embedding')}
   {const selected = $derived(preferences[role])}
@@ -127,21 +132,29 @@
   {const installed = $derived(selected ? !missing : embedding ? search.length > 0 : chat.some(c => c.file.path === spec?.fileName))}
   {const backend = $derived(embedding ? searchBackend : inference.backend)}
   <div class="model">
-    <label for={`model-${role}`}>{embedding ? 'Search embeddings' : 'Summaries & chat'}</label>
-    <small>{embedding ? 'Only models compatible with the search index are listed.' : 'Used for AI overviews, article summaries and conversations.'}</small>
-    <select id={`model-${role}`} disabled={disabled || checking} value={selected} onchange={e => select(role, e.currentTarget.value)}>
-      <option value="">Automatic · {embedding ? 'EmbeddingGemma 2 · Q4' : 'LFM2.5 1.2B · Q4_K_M'}</option>
-      {#if missing}<option value={selected} disabled>{selected.split('/')[0]} · Not installed</option>{/if}
-      {#each choices[role] as choice}<option value={choice.value}>{choice.label}</option>{/each}
-    </select>
+    {const name=$derived(embedding ? 'Search embeddings' : 'Summaries & chat')}
+    <div class="info"><strong>{name}</strong>
+      <Button id={`model-${role}`} aria-label={`Change ${name}`} disabled={disabled || checking} onclick={()=>{picker=role;draft=selected}}>Change →</Button>
+    </div>
+    {#if picker===role}
+      <SettingsPage title={name} close={()=>picker=undefined}>
+        <p>{embedding ? 'Only models compatible with the search index are listed.' : 'Used for AI overviews, article summaries and conversations.'}</p>
+        <label><input type="radio" name={role} value="" bind:group={draft}/><span>Automatic<small>{embedding?'EmbeddingGemma 2 · Q4':'LFM2.5 1.2B · Q4_K_M'}</small></span></label>
+        {#each choices[role] as choice}
+          <label><input type="radio" name={role} value={choice.value} bind:group={draft}/><span>{choice.label}<small>On device · {size(choice.bytes)}</small></span></label>
+        {:else}<p>No other compatible models installed.</p>{/each}
+        <Button class="primary" disabled={disabled || checking || (!!draft&&!choices[role].some(c=>c.value===draft))} onclick={()=>{select(role,draft);picker=undefined}}>Use selected model</Button>
+      </SettingsPage>
+    {/if}
     <div class="info">
       <div>
+        {#if !selected}Automatic · {:else}{selected.split('/')[0]} · {/if}
         {#if embedding}EmbeddingGemma 2 · Q4 · {size(modelBytes)}{:else if spec}LFM2.5 1.2B · {spec.quantization} · {size(spec.size)}{/if}
         <small>{checking ? 'Checking device…' : installed ? 'Installed on device' : discoveryError ? 'Device unavailable' : 'Not installed'} · {cached[role] ? 'Saved in browser' : 'Not cached'}{backend ? ` · ${backend}` : ''}</small>
       </div>
       {#if job === role}<small role="status">{progress}</small><Button onclick={() => controller?.abort()}>Cancel</Button>
-      {:else if cached[role] || installed || (embedding && !selected && !preferences.offline)}
-        {const action = $derived(cached[role] ? 'Clear cache' : 'Download')}
+      {:else if cached[role] || installed}
+        {const action = $derived(cached[role] ? 'Clear cache' : 'Save in browser')}
         <Button aria-label={`${action} · ${embedding ? 'Search embeddings' : 'Summaries & chat'}`} disabled={disabled || checking} onclick={() => manage(role)}>{action}</Button>
       {/if}
     </div>
@@ -160,9 +173,10 @@
   p, small { color: var(--muted); }
   small { display: block; font-size: .88rem; margin-top: .2rem; overflow-wrap: anywhere; }
   .model { padding: 1rem 0 1.35rem; border-bottom: 1px solid var(--line); }
-  label, strong { display: block; font-weight: 600; }
-  strong { margin-top: 1rem; }
-  select { width: 100%; min-height: 2.85rem; font: inherit; padding: .5rem .6rem; border-radius: .55rem; border: 1px solid var(--line); background: var(--paper); color: var(--ink); margin: .85rem 0; text-overflow: ellipsis; }
+  label { display:flex; align-items:center; gap:.7rem; padding:1rem; border:1px solid var(--line); border-radius:.65rem; margin-bottom:.8rem; cursor:pointer }
+  label:has(:checked){ border-color:var(--accent); background:var(--selected) }
+  input { accent-color:var(--accent); flex:none; width:1.1rem; height:1.1rem }
+  .info { overflow-wrap:anywhere; margin-bottom:.6rem }
   .info { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; justify-content: space-between; font-size: .95rem; }
   [role=alert] { color: var(--accent); }
 </style>

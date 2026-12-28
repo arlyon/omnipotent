@@ -26,8 +26,14 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+// The device reads a complete signed response before authentication, while
+// keeping the last verified snapshot for rollback. The workbench transport
+// (web/workbench/registry.mjs) and S31 mirror share this 16 KiB receive
+// buffer contract. Enforce it before allocating a peer-supplied length. It
+// bounds a single transfer, not the number of releases in a catalogue: larger
+// indexes use authenticated content-addressed pages of the same size.
 pub const MAX_INDEX: usize = 16 * 1024;
-pub const MAX_COLLECTIONS: usize = 32;
+pub mod pages;
 pub const VERSION: u8 = 1;
 pub type Hash = [u8; 32];
 
@@ -79,30 +85,9 @@ pub fn sha256(data: &[u8]) -> Hash {
 }
 pub use omnipotent_format::valid_collection_id as valid_id;
 
-/// Short discovery fields only. The full manifest stays in the object's first page.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct CollectionSummary {
-    pub title: String,
-    pub kind: String,
-}
-
-impl CollectionSummary {
-    pub fn from_page(id: &str, page: &[u8]) -> Result<Option<Self>> {
-        let Some(manifest) = omnipotent_format::Manifest::read(page).map_err(|_| Error::Invalid)?
-        else {
-            return Ok(None);
-        };
-        if manifest.id != id {
-            return Err(Error::Conflict);
-        }
-        Ok(Some(Self {
-            title: manifest.title,
-            kind: manifest.kind,
-        }))
-    }
-}
+pub mod discovery;
+pub mod selection;
+pub use discovery::CollectionSummary;
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -116,6 +101,8 @@ pub struct Release {
     pub model_tag: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<CollectionSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<inventory::Proof>,
 }
 impl Release {
     fn compatible(&self, model: &[u8; 8]) -> bool {
@@ -140,7 +127,13 @@ impl Release {
             return Err(Error::Invalid);
         }
         if let Some(summary) = &self.summary {
-            if summary.title.trim().is_empty() || summary.kind.trim().is_empty() {
+            if summary.kind == "pack" {
+                discovery::check_members(&summary.members)?;
+            }
+            if summary.title.trim().is_empty()
+                || summary.kind.trim().is_empty()
+                || (summary.kind != "pack" && !summary.members.is_empty())
+            {
                 return Err(Error::Invalid);
             }
         }
@@ -159,6 +152,8 @@ pub struct Index {
     pub publisher: String,
     pub sequence: u64,
     pub collections: Vec<Release>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<pages::Page>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -182,14 +177,15 @@ impl Index {
     }
 
     fn canonical_bytes(&self) -> Result<Vec<u8>> {
-        if self.version != VERSION || self.sequence == 0 || self.collections.len() > MAX_COLLECTIONS
-        {
+        if self.version != VERSION || self.sequence == 0 {
             return Err(Error::Invalid);
         }
         decode::<32>(&self.publisher)?;
-        for (i, r) in self.collections.iter().enumerate() {
-            r.validate()?;
-            if self.collections[..i].iter().any(|old| old.id == r.id) {
+        self.validate_pages()?;
+        let mut ids = alloc::collections::BTreeSet::new();
+        for r in &self.collections {
+            r.authenticate(&self.publisher)?;
+            if !ids.insert((r.issuer(&self.publisher), &r.id)) {
                 return Err(Error::Conflict);
             }
         }
@@ -209,6 +205,24 @@ impl core::ops::Deref for Verified {
     }
 }
 impl Verified {
+    pub fn check_releases(&self, old: &Index) -> Result<()> {
+        let previous: alloc::collections::BTreeMap<_, _> = old
+            .collections
+            .iter()
+            .map(|r| ((r.issuer(&old.publisher), &r.id), r))
+            .collect();
+        for release in &self.collections {
+            if let Some(&prior) = previous.get(&(release.issuer(&self.publisher), &release.id)) {
+                if release.generation < prior.generation {
+                    return Err(Error::Rollback);
+                }
+                if release.generation == prior.generation && release != prior {
+                    return Err(Error::Conflict);
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn into_index(self) -> Index {
         self.0
     }
@@ -290,16 +304,7 @@ impl Watch {
             if next.sequence == old.sequence && *next != old {
                 return Err(Error::Conflict);
             }
-            for release in &next.collections {
-                if let Some(prior) = old.collections.iter().find(|x| x.id == release.id) {
-                    if release.generation < prior.generation {
-                        return Err(Error::Rollback);
-                    }
-                    if release.generation == prior.generation && release != prior {
-                        return Err(Error::Conflict);
-                    }
-                }
-            }
+            next.check_releases(&old)?;
         }
         self.etag = etag;
         self.bytes = bytes;
@@ -341,20 +346,17 @@ impl Subscription {
     pub fn select<'a>(&self, indexes: &'a [Verified]) -> Result<Option<(usize, &'a Release)>> {
         self.scope()?;
         let mut best: Option<(usize, &Release)> = None;
-        for (i, index) in indexes
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| v.publisher == self.publisher)
-        {
-            for r in index
-                .collections
-                .iter()
-                .filter(|r| r.id == self.id && self.pinned.is_none_or(|p| p == r.generation))
-            {
+        let mut seen = alloc::collections::BTreeMap::new();
+        for (i, index) in indexes.iter().enumerate() {
+            for r in index.collections.iter().filter(|r| {
+                r.issuer(&index.publisher) == self.publisher
+                    && r.id == self.id
+                    && self.pinned.is_none_or(|p| p == r.generation)
+            }) {
+                if seen.insert(r.generation, r).is_some_and(|prior| prior != r) {
+                    return Err(Error::Conflict);
+                }
                 if let Some((_, old)) = best {
-                    if old.generation == r.generation && old != r {
-                        return Err(Error::Conflict);
-                    }
                     if old.generation >= r.generation {
                         continue;
                     }
@@ -480,7 +482,18 @@ fn check_object(store: &mut impl Store, digest: &Hash, r: &Release, model: &[u8;
         Ok(())
     };
     let bytes = prefix(r.bytes, &mut read)?;
-    if CollectionSummary::from_page(&r.id, &bytes)? != r.summary {
+    let projected = CollectionSummary::inspect(&r.id, &bytes, r.bytes, &mut read)?;
+    // The shipped Central snapshot signed just title and kind. Compare exactly
+    // those claims when the optional resource projection is absent.
+    let matches_header = projected.as_ref().is_some_and(|s| {
+        r.summary.as_ref()
+            == Some(&CollectionSummary {
+                title: s.title.clone(),
+                kind: s.kind.clone(),
+                ..Default::default()
+            })
+    });
+    if !matches_header && projected != r.summary {
         return Err(Error::Conflict);
     }
     match Collection::parse(&bytes, r.bytes).map_err(|_| Error::Unsupported)? {
@@ -546,31 +559,6 @@ pub async fn install_controlled(
         .select(core::slice::from_ref(index))?
         .ok_or(Error::Invalid)?;
     install_release_controlled(store, remote, sub, r, model, buf, report).await
-}
-
-/// Install an explicitly pinned publisher statement through the same transaction
-/// used for publisher indexes. Distributor authentication alone is insufficient.
-pub async fn install_statement(
-    store: &mut impl Store,
-    remote: &mut impl Remote,
-    sub: &Subscription,
-    statement: &inventory::VerifiedRelease,
-    model: &[u8; 8],
-    buf: &mut [u8],
-) -> Result<bool> {
-    if statement.publisher != sub.publisher {
-        return Err(Error::Signature);
-    }
-    install_release_controlled(
-        store,
-        remote,
-        sub,
-        &statement.release,
-        model,
-        buf,
-        |_, _| Ok(()),
-    )
-    .await
 }
 
 async fn install_release_controlled(

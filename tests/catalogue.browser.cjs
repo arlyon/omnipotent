@@ -1,0 +1,117 @@
+// Run after compiling omnipotent-pack, library_preview and web/library. Exercises
+// real signed publishers and the production browser, not mocked release data.
+const assert = require('node:assert/strict');
+const {spawn, execFileSync} = require('node:child_process');
+const {generateKeyPairSync} = require('node:crypto');
+const {once} = require('node:events');
+const {createServer} = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const {chromium} = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const root = path.resolve(__dirname, '..');
+const bin = path.resolve(process.env.CARGO_TARGET_DIR || path.join(root,'target'),'debug');
+const tmp = fs.mkdtempSync(path.join(bin,'catalogue-'));
+const run = (...args) => execFileSync(path.join(bin,'omnipotent-pack'),args,{cwd:tmp});
+const write = (file,data) => fs.writeFileSync(path.join(tmp,file),Buffer.isBuffer(data)?data:JSON.stringify(data));
+const read = file => JSON.parse(fs.readFileSync(path.join(tmp,file)));
+const metadata = (id,title,kind) => ({id,title,kind,creator:'Field survey',description:'Coastal reference',tags:['coast'],provenance:{language:'en',licenses:[{identifier:'CC0-1.0',attribution:'Fixture survey'}],extra:{}}});
+const requests=[];
+const host=createServer((req,res)=>{
+  if(!/^\/(atlas|curator)\/(index.json|objects\/sha256\/[0-9a-f]{2}\/[0-9a-f]{64}|pages\/[0-9a-f]{64}.json)$/.test(req.url)){res.writeHead(404).end();return;}
+  requests.push(req.url);res.end(fs.readFileSync(path.join(tmp,req.url)));
+});
+function publish(source,id,bytes,meta){
+  write('input',bytes);write('metadata',meta);
+  run('registry','stage','--root',source,'--key',source+'.der','--id',id,'--input','input','--manifest','metadata');
+  return {publisher:read(source+'/index.json').index.publisher,id};
+}
+async function test(){
+  let browser,device,site;
+  try {
+    for(const name of ['atlas','curator'])write(name+'.der',generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}));
+    const native=Buffer.alloc(512);native.write('PMTiles\x03');
+    [127,5,132,2,134,0,134,378].forEach((n,i)=>native.writeBigUInt64LE(BigInt(n),8+i*8));
+    native.set([1,1,1,0,1],97);native.set([1,0,1,1,1],127);native.write('{}',132);
+    const west=publish('atlas','west',native,metadata('west','Western shore','map'));
+    const east=publish('atlas','east',native,metadata('east','Eastern shore','map'));
+    function pack(id,title,members){
+      const manifest=metadata(id,title,'pack');write('pack.json',{manifest,members});
+      run('pack','--input','pack.json','--output',id+'.omnibin');
+      return publish('curator',id,fs.readFileSync(path.join(tmp,id+'.omnibin')),manifest);
+    }
+    const coast=pack('coast','Coastal maps',[west,east]);
+    const trip=pack('trip','Expedition',[coast,west]);
+    // Force real paged publication and retrieval, including a membership
+    // resource larger than both the first page and the HTTP input buffer.
+    const world=pack('world','World',Array.from({length:250},(_,i)=>({publisher:west.publisher,id:`region-${i}`})));
+    assert.ok(read('curator/index.json').index.pages.length>1);
+    fs.mkdirSync(path.join(tmp,'store'));write('store/library.json',{sources:[],installed:[],hidden:false});
+    host.listen(0,'127.0.0.1');await once(host,'listening');
+    device=spawn(path.join(bin,'examples/library_preview'),['--registry','0','store'],{cwd:tmp,stdio:['ignore','pipe','inherit']});
+    const origin=(await once(device.stdout,'data'))[0].toString().trim();
+    const request=async(route,data)=>{
+      const reply=await fetch(origin+route,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});
+      assert.equal(reply.status,200,route);return reply.json();
+    };
+    const rpc=async(name,args)=>(await request('/mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})).result.structuredContent;
+    for(const name of ['curator','atlas']){
+      let state=await request('/library',{action:'add',url:`http://127.0.0.1:${host.address().port}/${name}`});
+      while(state.busy){await new Promise(resolve=>setTimeout(resolve,50));state=await request('/library');}
+      assert.equal(state.error,null);
+      if(name==='curator')assert.equal((await rpc('resolve_pack',trip)).missing.length,2);
+    }
+    assert.equal((await rpc('list_pack_members',world)).members.length,250);
+    const plan=await rpc('resolve_pack',trip);
+    assert.deepEqual(plan.leaves.map(l=>l.id),['west','east']);
+    assert.deepEqual(plan,await request('/library/plan',[trip]));
+    assert.equal((await rpc('search_catalog',{query:'shore',language:'en'})).collections.length,2);
+    assert.equal((await rpc('get_collection',west)).release.summary.provenance.licenses[0].identifier,'CC0-1.0');
+    process.env.OMNIPOTENT_DEVICE=origin;
+    process.chdir(path.join(root,'web/library'));
+    const {preview}=await import('../web/library/node_modules/vite/dist/node/index.js');
+    site=await preview({preview:{host:'127.0.0.1',port:0}});
+    browser=await chromium.launch({chromiumSandbox:true,executablePath:process.env.CHROMIUM_PATH});
+    const page=await browser.newPage({viewport:{width:375,height:800},acceptDownloads:true});
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(site.resolvedUrls.local[0]+'settings#collections');
+    const button=name=>page.getByRole('button',{name,exact:true});
+    await button('Filters').click();
+    const sources=page.getByLabel('Source',{exact:true});
+    await sources.selectOption(`http://127.0.0.1:${host.address().port}/atlas`);
+    await page.getByLabel('Capability',{exact:true}).selectOption('search.geo');
+    await page.getByLabel('Language',{exact:true}).selectOption('en');
+    await button('Show results').click();
+    await page.getByLabel('Search collections').fill('shore');
+    await page.getByText('2 available',{exact:true}).waitFor();
+    await page.locator('#offers .record').first().click();
+    await page.getByText(/Fixture survey/).first().waitFor();
+    await button('Close').click();
+    await button('Select').click();
+    await page.getByLabel('Select Western shore').check();
+    await button('Create pack').click();
+    await page.getByLabel('Pack name').fill('My tour');await page.getByLabel('Collection ID').fill('my-tour');
+    const saving=page.waitForEvent('download');await button('Export OMNIBIN').click();
+    const download=await saving;await download.saveAs(path.join(tmp,'personal.omnibin'));
+    const inspected=JSON.parse(run('registry','inspect','--input','personal.omnibin'));
+    assert.equal(inspected.id,'my-tour');assert.deepEqual(inspected.summary.members,[west]);
+    run('registry','stage','--root','curator','--key','curator.der','--id','my-tour','--input','personal.omnibin');
+    const entries=read('curator/index.json').index.pages.flatMap(p=>read(`curator/pages/${p.digest}.json`));
+    assert.deepEqual(entries.find(r=>r.id==='my-tour').summary.members,[west]);
+    await button('Cancel').click();await button('Clear filters').click();
+    await page.getByLabel('Search collections').fill('Expedition');
+    await page.getByText('1 available',{exact:true}).waitFor();
+    await page.locator('#offers .record').click();
+    await button('Review pack').click();await button('Download remaining').click();
+    await button('Installed · 2').click();
+    await page.locator('#collections .entry').filter({hasText:'Western shore'}).waitFor();
+    assert.equal(requests.filter(url=>url.includes('/objects/')).length,2);
+    assert.equal((await rpc('plan_install',{members:[trip]})).download,0);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    assert.deepEqual(errors,[]);
+    console.log('Cross-publisher search, export, re-publication, MCP and verified downloads passed.');
+  }finally{
+    await browser?.close();await site?.close();device?.kill();host.close();
+    fs.rmSync(tmp,{recursive:true,force:true});
+  }
+}
+test().catch(error=>{console.error(error);process.exitCode=1;});

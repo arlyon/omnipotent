@@ -1,4 +1,4 @@
-import { modelBytes, modelDownload, modelFiles, modelOrigin, modelPath, modelRevision, type ModelFile } from './model-assets.ts';
+import { modelBytes, modelFiles, modelOrigin, modelPath, modelRevision, type ModelFile } from './model-assets.ts';
 
 export type InstalledModel = {
   collection: string;
@@ -8,11 +8,6 @@ export type InstalledModel = {
   files: { id: number; path: string; bytes: number }[];
 };
 const localRequest = { mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store' } as const;
-
-async function verified(data: Uint8Array<ArrayBuffer>, hash: string) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
-  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('') === hash;
-}
 
 // Read each response with a hard bound, including servers that omit Content-Length.
 async function read(response: Response, data: Uint8Array<ArrayBuffer> | FileSystemWritableFileStream, start: number, bytes: number, progress: (bytes: number) => void) {
@@ -93,15 +88,13 @@ export function supportsSearch(m: InstalledModel) {
 export function createModelLoader(options: {
   origin: string;
   source?: string;
-  offline: boolean;
-  embedded?: boolean;
   cache?: Pick<Cache, 'match' | 'delete' | 'put'>;
   request?: typeof fetch;
   progress: (loaded: number, total: number) => void;
 }) {
   const request = options.request ?? fetch;
   let loaded = 0;
-  let source: Promise<InstalledModel | boolean> | undefined;
+  let source: Promise<InstalledModel> | undefined;
   let reported = 0;
   function progress(bytes: number) {
     loaded += bytes;
@@ -110,7 +103,7 @@ export function createModelLoader(options: {
       reported = loaded;
     }
   }
-  async function discover(): Promise<InstalledModel | boolean> {
+  async function discover(): Promise<InstalledModel> {
     const response = await request('/models', localRequest);
     if (response.ok && response.headers.get('Content-Type')?.startsWith('application/json')) {
       const models: unknown = await response.json();
@@ -120,11 +113,7 @@ export function createModelLoader(options: {
       if (model) return model;
     } else if (!response.ok && response.status !== 404) throw new Error('The model host is unavailable.');
     if (options.source) throw new Error('The selected search model is unavailable. Choose another in Settings → Models.');
-    if (options.embedded) return false;
-    const legacy = await request(`${modelPath}/manifest.json`, localRequest);
-    if (!legacy.ok && legacy.status !== 404) throw new Error('The model host is unavailable.');
-    return legacy.ok && legacy.headers.get('Content-Type')?.startsWith('application/json')
-      ? (await legacy.json()).hosted === true : false;
+    throw new Error('Search needs an installed model. Open Settings → Models to browse collections.');
   }
   return async function asset(name: ModelFile): Promise<Uint8Array<ArrayBuffer>> {
     const expected = modelFiles[name];
@@ -140,23 +129,10 @@ export function createModelLoader(options: {
       await options.cache?.delete(url);
     }
     const selected = await (source ??= discover());
-    let data: Uint8Array<ArrayBuffer>;
-    if (typeof selected !== 'boolean') {
-      const file = embeddingFile(selected, name);
-      if (!file) throw new Error(`The installed model is missing a matching ${embeddingPath(name)}.`);
-      // Manifest paths are identities, never URLs. Only resource IDs reach the transport.
-      data = await readModel(`/models/${encodeURIComponent(selected.collection)}/${selected.generation}/${file.id}`, expected.bytes, request, progress);
-    } else {
-      if (options.offline && !selected) throw new Error('Search is not cached. Turn off Offline only in Settings to download it.');
-      const response = selected
-        ? await request(options.offline ? `${url.href}?cached` : url, localRequest)
-        : await request(modelDownload(name), { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
-      if (!response.ok) throw new Error('The host has not made the browser model available.');
-      data = new Uint8Array(expected.bytes);
-      await read(response, data, 0, expected.bytes, progress);
-      // Direct downloads bypass the device's signed installation transaction.
-      if (!selected && !await verified(data, expected.sha256)) throw new Error('The browser model failed its integrity check.');
-    }
+    const file = embeddingFile(selected, name);
+    if (!file) throw new Error(`The installed model is missing a matching ${embeddingPath(name)}.`);
+    // Manifest paths are identities, never URLs. Only resource IDs reach the transport.
+    const data = await readModel(`/models/${archiveKey(selected)}/${file.id}`, expected.bytes, request, progress);
     if (options.cache) await options.cache.put(url, new Response(data)).catch(() => console.warn('Search model could not be cached.'));
     return data;
   };

@@ -63,8 +63,20 @@ struct Partition<'a> {
     upper: Option<HighBank>,
     total: usize,
     firmware: usize,
+    image_hash: Option<[u8; 32]>,
 }
 impl Flash for Partition<'_> {
+    fn device_info(&self) -> Option<omnipotent_sync::api::DeviceInfo> {
+        Some(omnipotent_sync::api::DeviceInfo {
+            platform: "ESP32-S31",
+            software: env!("CARGO_PKG_NAME"),
+            version: env!("CARGO_PKG_VERSION"),
+            image_sha256: self
+                .image_hash
+                .as_ref()
+                .map(|bytes| omnipotent_sync::hex(bytes)),
+        })
+    }
     fn chip_and_firmware_bytes(&self) -> Option<(usize, usize)> {
         Some((self.total, self.firmware))
     }
@@ -108,7 +120,11 @@ impl Flash for Partition<'_> {
 }
 // ESP image format: 24-byte header, length-prefixed segments, checksum
 // including padding to a 16-byte boundary, and optional appended SHA-256.
-fn image_size(storage: &mut FlashStorage<'static>, start: u32, limit: u32) -> Result<usize> {
+fn image_info(
+    storage: &mut FlashStorage<'static>,
+    start: u32,
+    limit: u32,
+) -> Result<(usize, Option<[u8; 32]>)> {
     let mut header = [0u32; 6];
     if start != 0x10000 || limit > BASE - start || limit < 24 {
         return Err(Error::Invalid);
@@ -137,7 +153,21 @@ fn image_size(storage: &mut FlashStorage<'static>, start: u32, limit: u32) -> Re
     if length > limit {
         return Err(Error::Invalid);
     }
-    Ok(length as usize)
+    // The optional ESP image trailer identifies this build; it is not a signature.
+    let digest = if hash == 1 {
+        let mut words = [0u32; 8];
+        storage
+            .read(start + length - 32, &mut words)
+            .map_err(|_| Error::Io)?;
+        let mut bytes = [0u8; 32];
+        for (part, word) in bytes.chunks_exact_mut(4).zip(words) {
+            part.copy_from_slice(&word.to_le_bytes());
+        }
+        Some(bytes)
+    } else {
+        None
+    };
+    Ok((length as usize, digest))
 }
 fn partition<'a>(storage: &'a mut FlashStorage<'static>) -> Result<Partition<'a>> {
     if storage.capacity() < END as usize {
@@ -172,7 +202,7 @@ fn partition<'a>(storage: &'a mut FlashStorage<'static>) -> Result<Partition<'a>
         .iter()
         .find(|e| e.raw_type() == 0 && e.raw_subtype() == 0)
         .ok_or(Error::Invalid)?;
-    let firmware = image_size(storage, factory.offset(), factory.len())?;
+    let (firmware, image_hash) = image_info(storage, factory.offset(), factory.len())?;
     let total = storage.capacity();
     let upper = if END > high_bank::START {
         // SAFETY: there is one FLASH owner, on core 0. No other task or core
@@ -189,6 +219,7 @@ fn partition<'a>(storage: &'a mut FlashStorage<'static>) -> Result<Partition<'a>
         upper,
         total,
         firmware,
+        image_hash,
     })
 }
 
@@ -197,13 +228,28 @@ pub async fn run(stack: Stack<'static>, flash: FLASH<'static>) -> Result<()> {
     #[cfg(feature = "https-library")]
     let tls = crate::https::init();
     let mut storage = FlashStorage::new(flash, Default::default()).map_err(|_| Error::Io)?;
-    let device = Device::open(
+    let mut device = Device::open(
         partition(&mut storage)?,
+        || {
+            // Wi-Fi is already running (stack.wait_config_up above), providing
+            // the RF entropy source required by the ESP hardware RNG.
+            let rng = esp_hal::rng::Rng::new();
+            let mut seed = [0; 32];
+            for part in seed.chunks_exact_mut(4) {
+                part.copy_from_slice(&rng.random().to_le_bytes());
+            }
+            Ok(seed)
+        },
         [164, 20, 90, 10, 230, 157, 169, 55],
         status,
     )?;
+    device.seed_catalog(
+        omnipotent_sync::catalog::ORIGIN,
+        omnipotent_sync::catalog::CENTRAL_PUBLISHER,
+        include_bytes!("../../../bins/omnipotent-browser/central.json"),
+    )?;
     let worker = async {
-        let mut rx = vec![0; 16384];
+        let mut rx = vec![0; omnipotent_sync::MAX_INDEX];
         let mut net = Mirror {
             stack,
             rx: &mut rx,

@@ -95,6 +95,7 @@ fn firmware_does_not_install_superseded_text_layouts() {
         format: "omnibin-v2".into(),
         model_tag: Some(hex(&model)),
         summary: None,
+        proof: None,
     };
     let mut card = Card {
         free: release.bytes,
@@ -130,6 +131,7 @@ fn embedded_http_to_pointer() {
     let object = wrapped;
     let size = object.len();
     let mut index = Index {
+        pages: vec![],
         version: 1,
         publisher: hex(&pin),
         sequence: 1,
@@ -140,7 +142,8 @@ fn embedded_http_to_pointer() {
             sha256: hex(&sha256(&object)),
             format: "pmtiles-v3".into(),
             model_tag: None,
-            summary: omnipotent_sync::CollectionSummary::from_page("map", &object).unwrap(),
+            proof: None,
+            summary: omnipotent_sync::CollectionSummary::from_object("map", &object).unwrap(),
         }],
     };
     assert_eq!(index.message(), Err(Error::Unsupported));

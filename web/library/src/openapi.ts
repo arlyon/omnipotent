@@ -9,6 +9,25 @@ export default {
             "properties": {
               "action": {
                 "enum": [
+                  "sharing"
+                ],
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
                   "add"
                 ],
                 "type": "string"
@@ -777,6 +796,9 @@ export default {
             "minimum": 0,
             "type": "integer"
           },
+          "source": {
+            "type": "string"
+          },
           "staged": {
             "anyOf": [
               {
@@ -792,6 +814,7 @@ export default {
           }
         },
         "required": [
+          "source",
           "publisher",
           "release",
           "compatible",
@@ -949,9 +972,6 @@ export default {
           "catalog": {
             "$ref": "#/components/schemas/LibraryState"
           },
-          "hosting": {
-            "$ref": "#/components/schemas/Hosting"
-          },
           "preview": {
             "$ref": "#/components/schemas/Capabilities"
           },
@@ -962,8 +982,7 @@ export default {
         "required": [
           "preview",
           "status",
-          "catalog",
-          "hosting"
+          "catalog"
         ],
         "type": "object"
       },
@@ -1068,13 +1087,27 @@ export default {
           "publisher": {
             "type": "string"
           },
+          "sequence": {
+            "anyOf": [
+              {
+                "description": "Present only for a locally authenticated snapshot, not just a key pin.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "url": {
             "type": "string"
           }
         },
         "required": [
           "url",
-          "publisher"
+          "publisher",
+          "sequence"
         ],
         "type": "object"
       },
@@ -1124,10 +1157,69 @@ export default {
       },
       "CollectionSummary": {
         "additionalProperties": false,
-        "description": "Short discovery fields only. The full manifest stays in the object's first page.",
         "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "contents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "count": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "creator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "type": "string"
+          },
+          "maps": {
+            "items": {
+              "$ref": "#/components/schemas/Coverage"
+            },
+            "type": "array"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "type": "array"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "title": {
             "type": "string"
@@ -1139,6 +1231,39 @@ export default {
         ],
         "type": "object"
       },
+      "Coverage": {
+        "additionalProperties": false,
+        "properties": {
+          "bounds_e7": {
+            "description": "West, south, east, north in ten-millionths of a degree, as in PMTiles.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "max_zoom": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "min_zoom": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bounds_e7",
+          "min_zoom",
+          "max_zoom"
+        ],
+        "type": "object"
+      },
       "Current": {
         "properties": {
           "current": {
@@ -1147,6 +1272,36 @@ export default {
         },
         "required": [
           "current"
+        ],
+        "type": "object"
+      },
+      "DeviceInfo": {
+        "properties": {
+          "image_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "platform": {
+            "type": "string"
+          },
+          "software": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "software",
+          "version",
+          "image_sha256"
         ],
         "type": "object"
       },
@@ -1163,6 +1318,50 @@ export default {
           "wifi",
           "battery"
         ],
+        "type": "object"
+      },
+      "Filter": {
+        "additionalProperties": false,
+        "properties": {
+          "capability": {
+            "default": "",
+            "type": "string"
+          },
+          "fits": {
+            "default": false,
+            "type": "boolean"
+          },
+          "kind": {
+            "default": "",
+            "type": "string"
+          },
+          "language": {
+            "default": "",
+            "type": "string"
+          },
+          "page": {
+            "default": 0,
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "publisher": {
+            "default": "",
+            "type": "string"
+          },
+          "query": {
+            "default": "",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "type": "string"
+          },
+          "tag": {
+            "default": "",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "FragmentTarget": {
@@ -1243,27 +1442,6 @@ export default {
             "type": "object"
           }
         ]
-      },
-      "Hosting": {
-        "properties": {
-          "bytes": {
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "configurable": {
-            "type": "boolean"
-          },
-          "hosted": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "hosted",
-          "configurable",
-          "bytes"
-        ],
-        "type": "object"
       },
       "Indexed": {
         "properties": {
@@ -1508,6 +1686,51 @@ export default {
         ],
         "type": "string"
       },
+      "Leaf": {
+        "properties": {
+          "blocked": {
+            "type": "boolean"
+          },
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "generation": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "publisher": {
+            "type": "string"
+          },
+          "required": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "publisher",
+          "id",
+          "generation",
+          "sha256",
+          "bytes",
+          "required",
+          "installed",
+          "blocked"
+        ],
+        "type": "object"
+      },
       "LibraryState": {
         "properties": {
           "available": {
@@ -1567,10 +1790,21 @@ export default {
             "minimum": 0,
             "type": "integer"
           },
+          "native": {
+            "$ref": "#/components/schemas/CatalogSource"
+          },
+          "pages": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "partial": {
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
+          },
+          "sharing": {
+            "type": "boolean"
           },
           "sources": {
             "items": {
@@ -1593,6 +1827,9 @@ export default {
           }
         },
         "required": [
+          "sharing",
+          "native",
+          "pages",
           "flash",
           "visible",
           "sources",
@@ -1625,6 +1862,22 @@ export default {
             "minimum": 0,
             "type": "integer"
           },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeviceInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format_version": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
           "workspace_bytes": {
             "format": "uint",
             "minimum": 0,
@@ -1632,6 +1885,8 @@ export default {
           }
         },
         "required": [
+          "device",
+          "format_version",
           "workspace_bytes",
           "cache_bytes",
           "decoder_bytes",
@@ -1952,6 +2207,22 @@ export default {
           "bounds",
           "min_zoom",
           "max_zoom"
+        ],
+        "type": "object"
+      },
+      "Member": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "publisher": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "publisher",
+          "id"
         ],
         "type": "object"
       },
@@ -2339,6 +2610,39 @@ export default {
           }
         ]
       },
+      "PersonalPack": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "members"
+        ],
+        "type": "object"
+      },
       "Phase": {
         "enum": [
           "queued",
@@ -2372,6 +2676,43 @@ export default {
           "total",
           "firmware",
           "reserved"
+        ],
+        "type": "object"
+      },
+      "Plan": {
+        "properties": {
+          "download": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fits": {
+            "type": "boolean"
+          },
+          "leaves": {
+            "items": {
+              "$ref": "#/components/schemas/Leaf"
+            },
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "type": "array"
+          },
+          "required": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "leaves",
+          "missing",
+          "download",
+          "required",
+          "fits"
         ],
         "type": "object"
       },
@@ -2432,6 +2773,26 @@ export default {
         },
         "required": [
           "publisher"
+        ],
+        "type": "object"
+      },
+      "Proof": {
+        "additionalProperties": false,
+        "properties": {
+          "publisher": {
+            "type": "string"
+          },
+          "redistributable": {
+            "type": "boolean"
+          },
+          "signature": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "publisher",
+          "redistributable",
+          "signature"
         ],
         "type": "object"
       },
@@ -2566,6 +2927,16 @@ export default {
             "anyOf": [
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Proof"
               },
               {
                 "type": "null"
@@ -3274,6 +3645,31 @@ export default {
         }
       }
     },
+    "/index.json": {
+      "get": {
+        "operationId": "Registry",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        }
+      }
+    },
     "/indexes": {
       "get": {
         "operationId": "Indexes",
@@ -3818,6 +4214,162 @@ export default {
         }
       }
     },
+    "/library/pack": {
+      "post": {
+        "operationId": "ExportPack",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonalPack"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/library/pages/{position}": {
+      "get": {
+        "operationId": "Page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "position",
+            "required": true,
+            "schema": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryState"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/library/plan": {
+      "post": {
+        "operationId": "Plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/Member"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/library/search": {
+      "post": {
+        "operationId": "Discover",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Filter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Member"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        }
+      }
+    },
     "/library/usage": {
       "get": {
         "operationId": "Usage",
@@ -4038,6 +4590,142 @@ export default {
                 }
               }
             }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/objects/sha256/{prefix}/{digest}": {
+      "get": {
+        "operationId": "Object",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "prefix",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional single byte range, including open-ended and suffix ranges.",
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "206": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "Content-Range": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          },
+          "416": {
+            "description": "Unsatisfiable byte range; empty body",
+            "headers": {
+              "Content-Range": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/pages/{file}": {
+      "get": {
+        "operationId": "RegistryPage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Success"
           },
           "default": {
             "content": {

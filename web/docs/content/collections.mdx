@@ -13,19 +13,31 @@ Start with **Settings → Sources**. If the source you need is already listed, s
 2. Turn off **Offline only** while you connect. Select **+ Add source**, enter the index URL and select **Add**.
 3. Look for **Signature verified** under the address.
 
-On the first successful fetch, Omnipotent remembers the key supplied by the index. Future refreshes must match it. This checks continuity, not the identity of whoever gave you the URL. If the key changes unexpectedly, [investigate before continuing](/docs/recovery/#the-publisher-key-changed).
+**Omnipotent Central** is built in. Its expected publisher key is supplied with the device, not learned from the server. You can disable or re-enable it without deleting downloads. A custom source's **Signature verified** message is not an endorsement. Open source options to compare its fingerprint with one obtained independently. A source can distribute releases from several publishers. Check each publisher separately.
+
+**Settings → Sources → Share collections** is on by default. Anyone who can reach the device can use its `/index.json` as a source, even without internet access. It lists only installed releases with signed permission to redistribute. Turning sharing off stops new registry requests, including direct object downloads, and survives restart. It does not disable local reading, revoke existing copies or restrict access to the library interface.
+
+For a custom source, on the first successful fetch Omnipotent remembers the key supplied by the index. Future refreshes must match it. This checks continuity, not the identity of whoever gave you the URL. If the key changes unexpectedly, [investigate before continuing](/docs/recovery/#the-publisher-key-changed).
 
 ## Install a collection
 
-Open **Settings → Collections → + Browse**. Compare the title, kind, generation and size. For [maps](/docs/maps/), start with the vector map rather than terrain. For [search](/docs/reading/), choose an article collection.
+Open **Settings → Collections → Browse** and select a title. Compare the title, kind, generation and size. For [maps](/docs/maps/), start with the vector map rather than terrain. For [search](/docs/reading/), choose an article collection.
 
 Choose **Download**. The device downloads the object, verifies it against the signed release and activates it. Wait for **Ready to use** and check **Installed**. A partial download is not an installed collection.
 
 On the S31 flash library, a download occupies [onboard storage](/docs/device/). It is not stored in the browser, and the current firmware cannot move it to an SD card.
 
+## Browse and share packs
+
+Select a source name to browse just that source, or filter by subject, language, content type, capability or publisher. **Details & licences** shows the publisher, original source, recorded rights and coverage where provided. Unknown rights are not permission to redistribute. The catalogue can be browsed without the internet while connected to the device, using its last verified snapshot.
+
+**Review pack** expands nested packs across configured indexes. A shared collection downloads once. Articles or map tiles inside different collections can overlap. Review missing publishers before proceeding: a reference never adds a trusted source. Deselect individual items to narrow a plan. Choose **Download remaining** and keep Settings open while it works through the queue. If interrupted, review the pack again; installed items stay installed. A pack is a selection, not an automatic subscription.
+
+To make your own pack, choose **Select**, mark collections or packs, including installed collections, then choose **Create pack**. Give it a name and a stable lowercase ID. **Export OMNIBIN** saves references only. Publish the exported file through your own signed index; recipients need access to the referenced publishers, but you don't need to host their files.
+
 ## Check available space
 
-Under **Storage**, expand **Storage breakdown**. Select a collection to see how much space its content and index take where that information is available. **Search memory** describes working buffers, not space you can free by deleting downloads.
+Under **Storage**, select a category, then a collection to inspect its size and manage the download. Browser copies appear separately. **Device information → Search memory** describes working buffers, not space you can free by deleting downloads.
 
 Updates need space for the replacement while the old copy is still active. A device can have enough free bytes in total but no single free area large enough for a download.
 

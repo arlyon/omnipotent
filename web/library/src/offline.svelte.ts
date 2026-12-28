@@ -2,13 +2,13 @@ import type { ArticleResponse } from './api.ts';
 import { articleUrl, parseArticlePath, type ArticleRoute } from './routes.ts';
 
 export const connection = $state({ unavailable: document.documentElement.hasAttribute('data-offline') });
-const name = 'omnipotent-articles-v1';
+export const articleCache = 'omnipotent-articles-v1';
 const limit = 20;
 
 // Separate from the worker's shell cache: the first article may open before
 // worker installation finishes. Only store structured, generation-scoped data.
 export async function remember(route: ArticleRoute, data: ArticleResponse, title: string) {
-  const cache = await caches.open(name);
+  const cache = await caches.open(articleCache);
   const path = articleUrl(route);
   await cache.put(path, new Response(JSON.stringify(data), {
     headers: { 'Content-Type': 'application/json', 'X-Article-Title': encodeURIComponent(title) },
@@ -18,12 +18,12 @@ export async function remember(route: ArticleRoute, data: ArticleResponse, title
 }
 
 export async function savedArticle(route: ArticleRoute): Promise<ArticleResponse | undefined> {
-  const response = await caches.match(articleUrl(route), { cacheName: name });
+  const response = await caches.match(articleUrl(route), { cacheName: articleCache });
   return response?.json();
 }
 
 export async function savedTitles() {
-  const cache = await caches.open(name);
+  const cache = await caches.open(articleCache);
   const items = [];
   for (const key of [...await cache.keys()].reverse()) {
     if (!key.url.startsWith(`${location.origin}/`)) continue;
@@ -37,4 +37,4 @@ export async function savedTitles() {
   return items;
 }
 
-export function clearArticles() { return caches.delete(name); }
+export function clearArticles() { return caches.delete(articleCache); }

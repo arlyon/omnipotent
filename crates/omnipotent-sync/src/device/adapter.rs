@@ -59,6 +59,11 @@ impl<F: Flash> Device<F> {
             return Err(Error::Conflict);
         }
         match action {
+            Action::Sharing { enabled } => {
+                let mut settings = self.volume.borrow().settings().clone();
+                settings.sharing_disabled = !enabled;
+                self.volume.borrow_mut().configure(settings)?;
+            }
             Action::Pause { .. } | Action::Cancel { .. } => return Err(Error::Conflict),
             Action::AutoUpdate {
                 publisher,
@@ -79,9 +84,6 @@ impl<F: Flash> Device<F> {
                     }
                     policy.auto = enabled;
                 } else if enabled {
-                    if cfg.subscriptions.len() >= super::MAX_BUNDLES {
-                        return Err(Error::Space);
-                    }
                     cfg.subscriptions.push(super::Policy {
                         id,
                         publisher,
@@ -99,7 +101,7 @@ impl<F: Flash> Device<F> {
                 if self.feeds.borrow().iter().any(|f| f.source.url == base) {
                     return Err(Error::Conflict);
                 }
-                self.queue(Kind::Discover, base)?;
+                self.queue(Kind::Discover, base, None)?;
             }
             Action::Refresh { ref url } | Action::Forget { ref url } => {
                 let source = self
@@ -110,13 +112,25 @@ impl<F: Flash> Device<F> {
                     .map(|f| f.source.clone())
                     .ok_or(Error::Invalid)?;
                 if matches!(action, Action::Refresh { .. }) {
-                    self.queue(Kind::Refresh, &source.id)?;
+                    self.queue(Kind::Refresh, &source.id, None)?;
                 } else {
                     self.forget(&source.id)?;
                 }
             }
             Action::Download { publisher, id } => {
-                let sub = self.subscription(&id)?;
+                let sub = self
+                    .volume
+                    .borrow()
+                    .settings()
+                    .subscriptions
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(super::Policy::subscription)
+                    .unwrap_or_else(|| crate::Subscription {
+                        publisher: publisher.clone(),
+                        id: id.clone(),
+                        pinned: None,
+                    });
                 if sub.publisher != publisher {
                     return Err(Error::Conflict);
                 }
@@ -131,7 +145,7 @@ impl<F: Flash> Device<F> {
                         return Err(Error::Space);
                     }
                     drop(volume);
-                    self.queue(Kind::Download, &id)?;
+                    self.queue(Kind::Download, &id, Some(&sub))?;
                 }
             }
             Action::Remove { publisher, id } => {
@@ -175,19 +189,45 @@ impl<F: Flash> Backend for &Device<F> {
         if let Some(a) = action {
             self.apply(a)?;
         }
-        let volume = self.volume.borrow();
+        self.catalog_page(0)
+    }
+    fn catalog_page(&mut self, page: usize) -> Result<LibraryState> {
+        let mut volume = self.volume.borrow_mut();
         let (free, largest) = volume.free()?;
+        let pages = self
+            .feeds
+            .borrow()
+            .iter()
+            .filter_map(|f| f.index.as_ref())
+            .map(|i| i.pages.len())
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        if page >= pages {
+            return Err(Error::NotFound);
+        }
         let mut available = Vec::new();
         for feed in self.feeds.borrow().iter() {
-            if let Some(index) = &feed.index {
+            if feed
+                .index
+                .as_ref()
+                .is_some_and(|root| page < root.pages.len().max(1))
+            {
+                let index = feed.page(&mut volume, page)?;
                 for r in &index.collections {
-                    let mut item = advertised(&index.publisher, r, &self.model, "");
+                    let mut item = advertised(
+                        &feed.source.url,
+                        r.issuer(&index.publisher),
+                        r,
+                        &self.model,
+                        "",
+                    );
                     item.required = r
                         .bytes
                         .checked_next_multiple_of(super::flash::SECTOR as u64)
                         .unwrap_or(u64::MAX);
                     if let Some((pending, bytes)) = volume.progress() {
-                        if pending.publisher == index.publisher && pending.release == *r {
+                        if pending.publisher == item.publisher && pending.release == *r {
                             item.staged = Some(bytes as u64);
                             item.required = 0;
                         } else {
@@ -202,15 +242,19 @@ impl<F: Flash> Backend for &Device<F> {
         let busy = jobs.iter().find(|j| j.busy()).map(|j| &j.target);
         let error = jobs.last().and_then(|j| j.error.as_ref());
         Ok(LibraryState {
+            sharing: !volume.settings().sharing_disabled,
+            native: crate::catalog::central(),
+            pages,
             flash: volume.physical()?,
             visible: false,
-            sources: volume
-                .settings()
-                .indexes
+            sources: self
+                .feeds
+                .borrow()
                 .iter()
-                .map(|s| CatalogSource {
-                    url: s.url.clone(),
-                    publisher: s.publisher.clone(),
+                .map(|feed| CatalogSource {
+                    url: feed.source.url.clone(),
+                    publisher: feed.source.publisher.clone(),
+                    sequence: feed.index.as_ref().map(|index| index.sequence),
                 })
                 .collect(),
             available,
@@ -235,6 +279,44 @@ impl<F: Flash> Backend for &Device<F> {
             error: error.cloned(),
             partial: volume.progress().map_or(0, |(_, bytes)| bytes as u64),
         })
+    }
+    fn registry(&self, page: Option<&str>) -> Result<Vec<u8>> {
+        let v = self.volume.borrow();
+        if v.settings().sharing_disabled {
+            return Err(Error::NotFound);
+        }
+        crate::inventory::snapshot(
+            v.settings().node_seed.as_ref().ok_or(Error::Integrity)?,
+            v.sequence(),
+            v.installed()
+                .iter()
+                .map(|i| (i.publisher.as_str(), &i.release)),
+            page,
+        )
+    }
+    fn shared_object(&self, digest: &str) -> Result<Mount<Self::Source<'_>>> {
+        let v = self.volume.borrow();
+        if v.settings().sharing_disabled {
+            return Err(Error::NotFound);
+        }
+        let item = v
+            .installed()
+            .iter()
+            .find(|i| i.release.sha256 == digest && i.release.shareable())
+            .ok_or(Error::NotFound)?;
+        item.release.verify_proof(&item.publisher)?;
+        Ok(Mount {
+            id: item.release.id.clone(),
+            generation: item.release.generation,
+            bytes: item.release.bytes,
+            source: Extent {
+                device: self,
+                item: item.clone(),
+            },
+        })
+    }
+    fn device_info(&self) -> Option<crate::api::DeviceInfo> {
+        self.volume.borrow().flash.device_info()
     }
     fn status(&self) -> DeviceStatus {
         (self.status)()

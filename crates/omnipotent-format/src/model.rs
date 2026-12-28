@@ -223,6 +223,7 @@ pub struct OpaqueData {
 /// A collection's immutable catalogue description, independent of its distributor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Manifest {
     pub id: String,
     pub title: String,

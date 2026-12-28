@@ -1,5 +1,5 @@
 //! CLI redistribution contract: publisher proofs survive offline, pinned HTTP hops.
-use omnipotent_sync::{SignedIndex, decode, hex, inventory::SignedInventory, sha256};
+use omnipotent_sync::{SignedIndex, decode, hex, sha256};
 use ring::{
     rand::SystemRandom,
     signature::{Ed25519KeyPair, KeyPair},
@@ -57,6 +57,7 @@ fn stage(dir: &Path, root: &str, value: u8) -> (String, Vec<u8>) {
     bytes[132..134].copy_from_slice(b"{}");
     bytes[134..].fill(value);
     fs::write(dir.join("map.pmtiles"), bytes).unwrap();
+    fs::write(dir.join("manifest.json"),br#"{"id":"city","title":"City","kind":"map","tags":[],"redistributable":true,"provenance":{"licenses":[{"identifier":"CC0-1.0"}],"extra":{}}}"#).unwrap();
     pack(
         dir,
         &[
@@ -67,6 +68,8 @@ fn stage(dir: &Path, root: &str, value: u8) -> (String, Vec<u8>) {
             "publisher.der",
             "--input",
             "map.pmtiles",
+            "--manifest",
+            "manifest.json",
             "--id",
             "city",
         ],
@@ -196,9 +199,9 @@ impl Drop for Server {
 }
 
 fn sync(dir: &Path, store: &str, nodes: &[(&Server, &str)], publisher: &str, success: bool) {
-    let nodes: Vec<_> = nodes.iter().map(|(server, distributor)| serde_json::json!({"url":server.url(), "distributor":distributor})).collect();
+    let indexes: Vec<_> = nodes.iter().map(|(server, distributor)| serde_json::json!({"url":server.url(), "publisher":distributor})).collect();
     let config = serde_json::json!({
-        "indexes": [], "nodes": nodes,
+        "indexes": indexes,
         "subscriptions": [{"publisher":publisher,"id":"city","pinned":null}]
     });
     fs::write(dir.join("watch.json"), serde_json::to_vec(&config).unwrap()).unwrap();
@@ -224,35 +227,28 @@ fn mirror(dir: &Path, store: &str, root: &str, key: &str) {
     );
 }
 
-fn inventory(root: &Path, distributor: &str) -> SignedInventory {
-    let bytes = fs::read(root.join("inventory.json")).unwrap();
-    SignedInventory::verify(&bytes, &decode(distributor).unwrap()).unwrap();
-    serde_json::from_slice(&bytes).unwrap()
+fn inventory(root: &Path, distributor: &str) -> omnipotent_sync::Verified {
+    let bytes = fs::read(root.join("index.json")).unwrap();
+    SignedIndex::verify(&bytes, &decode(distributor).unwrap()).unwrap()
 }
 
 fn assert_public(root: &Path, distributor: &str, publisher: &str, object: Option<(&str, &[u8])>) {
     let signed = inventory(root, distributor);
-    let verified = SignedInventory::verify(
-        &fs::read(root.join("inventory.json")).unwrap(),
-        &decode(distributor).unwrap(),
-    )
-    .unwrap();
     let mut expected = BTreeMap::new();
     expected.insert(
-        "inventory.json".into(),
-        fs::read(root.join("inventory.json")).unwrap(),
+        "index.json".into(),
+        fs::read(root.join("index.json")).unwrap(),
     );
     if let Some((hash, bytes)) = object {
-        assert_eq!(signed.inventory.statements.len(), 1);
-        let proof = verified
-            .verify_release(0, &decode(publisher).unwrap())
-            .unwrap();
-        assert_eq!(proof.release.sha256, hash);
-        expected.insert(proof.release.path().unwrap(), bytes.to_vec());
+        assert_eq!(signed.collections.len(), 1);
+        let r = &signed.collections[0];
+        r.verify_proof(publisher).unwrap();
+        assert_eq!(r.sha256, hash);
+        expected.insert(r.path().unwrap(), bytes.to_vec());
     } else {
-        assert!(signed.inventory.statements.is_empty());
+        assert!(signed.collections.is_empty());
     }
-    // Exact allowlist derived from verified proofs: no keys, index, partials,
+    // Exact set derived from verified proofs: no keys, partials,
     // unverified store files, or transport-specific upstream metadata.
     assert_eq!(files(root), expected);
 }
@@ -266,21 +262,21 @@ fn publisher_to_node_to_node_offline_and_cycle_are_idempotent() {
     let c = key(dir, "c.der");
     let (hash, bytes) = stage(dir, "origin", 10);
     let origin_inventory = inventory(&dir.join("origin"), &publisher);
-    assert_eq!(origin_inventory.inventory.statements.len(), 1);
-    let staged = fs::read(dir.join("origin/inventory.json")).unwrap();
+    assert_eq!(origin_inventory.collections.len(), 1);
+    let staged = fs::read(dir.join("origin/index.json")).unwrap();
     stage(dir, "origin", 10);
-    assert_eq!(fs::read(dir.join("origin/inventory.json")).unwrap(), staged);
+    assert_eq!(fs::read(dir.join("origin/index.json")).unwrap(), staged);
     {
         let origin = Server::new(&dir.join("origin"));
         sync(dir, "b-store", &[(&origin, &publisher)], &publisher, true);
-        assert_eq!(origin.requests(), ["/inventory.json", &object_url(&hash)]);
+        assert_eq!(origin.requests(), ["/index.json", &object_url(&hash)]);
     } // A is now offline; no live origin server remains.
     assert_eq!(fs::read(dir.join("b-store").join(&hash)).unwrap(), bytes);
     mirror(dir, "b-store", "b-public", "b.der");
     assert_public(&dir.join("b-public"), &b, &publisher, Some((&hash, &bytes)));
     assert_eq!(
-        inventory(&dir.join("b-public"), &b).inventory.statements,
-        origin_inventory.inventory.statements
+        inventory(&dir.join("b-public"), &b).collections,
+        origin_inventory.collections
     );
     let b_before = files(&dir.join("b-public"));
     mirror(dir, "b-store", "b-public", "b.der");
@@ -296,7 +292,7 @@ fn publisher_to_node_to_node_offline_and_cycle_are_idempotent() {
     let node_c = Server::new(&dir.join("c-public"));
     sync(dir, "b-store", &[(&node_c, &c)], &publisher, true);
     sync(dir, "b-store", &[(&node_c, &c)], &publisher, true);
-    assert_eq!(node_c.requests(), ["/inventory.json", "/inventory.json"]);
+    assert_eq!(node_c.requests(), ["/index.json", "/index.json"]);
     mirror(dir, "b-store", "b-public", "b.der");
     assert_eq!(files(&dir.join("b-public")), b_before);
 }
@@ -320,8 +316,8 @@ fn duplicate_peers_download_one_object() {
     let peers = [(&node_b, b.as_str()), (&node_c, c.as_str())];
     sync(dir, "receiver", &peers, &publisher, true);
     assert_eq!(node_b.downloads(&hash) + node_c.downloads(&hash), 1);
-    assert!(node_b.requests().contains(&"/inventory.json".into()));
-    assert!(node_c.requests().contains(&"/inventory.json".into()));
+    assert!(node_b.requests().contains(&"/index.json".into()));
+    assert!(node_c.requests().contains(&"/index.json".into()));
     assert_eq!(fs::read(dir.join("receiver").join(&hash)).unwrap(), bytes);
     sync(dir, "receiver", &peers, &publisher, true);
     assert_eq!(node_b.downloads(&hash) + node_c.downloads(&hash), 1);
@@ -343,7 +339,7 @@ fn distributor_and_publisher_pins_reject_before_download() {
         &wrong,
         false,
     );
-    assert_eq!(origin.requests(), ["/inventory.json", "/inventory.json"]);
+    assert_eq!(origin.requests(), ["/index.json", "/index.json"]);
     for store in ["wrong-node", "wrong-publisher"] {
         assert!(!dir.join(store).join(&hash).exists());
         mirror(dir, store, &format!("{store}-public"), "wrong.der");
@@ -367,10 +363,7 @@ fn conflicting_publisher_generation_is_rejected_without_installing() {
     let (second, _) = stage(dir, "second", 41);
     let a = inventory(&dir.join("first"), &publisher);
     let b = inventory(&dir.join("second"), &publisher);
-    assert_eq!(
-        a.inventory.statements[0].statement.release.generation,
-        b.inventory.statements[0].statement.release.generation
-    );
+    assert_eq!(a.collections[0].generation, b.collections[0].generation);
     assert_ne!(first, second);
     let other_node = key(dir, "other-node.der");
     {

@@ -7,6 +7,11 @@ use core::cell::RefCell;
 use serde::{Deserialize, Serialize};
 
 pub const SECTOR: usize = 4096;
+// OMF1 fixes the start of payload data at sector eight. Each atomic
+// metadata bank owns half that prefix so a torn write cannot destroy the
+// other epoch. Moving this boundary without relocating live extents could
+// overwrite installed content. Reject only an encoded bank that cannot fit;
+// there is deliberately no collection-count limit.
 const BANK: usize = SECTOR * 4;
 const DATA: usize = BANK * 2;
 const HEADER: usize = 48;
@@ -16,6 +21,9 @@ const CHECKPOINT: usize = SECTOR * 64;
 /// An exclusively reserved partition, not an absolute address space. `replace`
 /// must erase and durably program exactly one aligned sector before returning.
 pub trait Flash {
+    fn device_info(&self) -> Option<crate::api::DeviceInfo> {
+        None
+    }
     /// Whole chip and running application image sizes, if backed by physical NOR.
     fn chip_and_firmware_bytes(&self) -> Option<(usize, usize)>;
     fn capacity(&self) -> usize;
@@ -51,25 +59,38 @@ impl Root {
     fn gaps(&self, capacity: usize) -> Result<Vec<(usize, usize)>> {
         let mut cursor = DATA;
         let mut gaps = Vec::new();
-        let mut items = self
+        let mut extents = Vec::new();
+        for item in self
             .active
             .iter()
             .chain(self.pending.iter().map(|p| &p.item))
-            .collect::<Vec<_>>();
-        items.sort_unstable_by_key(|item| item.offset);
-        for item in items {
+        {
             item.release.validate()?;
             item.subscription().scope()?;
-            if item.slot > 1 || item.offset % SECTOR != 0 || item.offset < cursor {
+            if item.slot > 1 {
                 return Err(Error::Integrity);
             }
-            if item.offset > cursor {
-                gaps.push((cursor, item.offset - cursor));
+            extents.push((item.offset, occupied(item.release.bytes)?));
+        }
+        for c in &self.settings.cache {
+            if c.root == 0
+                || c.root > crate::MAX_INDEX
+                || c.length < c.root
+                || c.length % SECTOR != 0
+            {
+                return Err(Error::Integrity);
             }
-            cursor = item
-                .offset
-                .checked_add(occupied(item.release.bytes)?)
-                .ok_or(Error::Space)?;
+            extents.push((c.offset, c.length));
+        }
+        extents.sort_unstable();
+        for (offset, length) in extents {
+            if offset % SECTOR != 0 || offset < cursor {
+                return Err(Error::Integrity);
+            }
+            if offset > cursor {
+                gaps.push((cursor, offset - cursor));
+            }
+            cursor = offset.checked_add(length).ok_or(Error::Space)?;
             if cursor > capacity {
                 return Err(Error::Space);
             }
@@ -154,8 +175,33 @@ impl<F: Flash> Volume<F> {
     pub fn installed(&self) -> &[Installed] {
         &self.root.active
     }
+    pub(super) fn sequence(&self) -> u64 {
+        self.epoch
+    }
     pub fn settings(&self) -> &Settings {
         &self.root.settings
+    }
+    pub(super) fn reserve_cache(&self, length: usize) -> Result<usize> {
+        self.root
+            .gaps(self.flash.capacity())?
+            .into_iter()
+            // OPFS charges the logical high-water mark, even for sparse files.
+            // Use the lowest free extent rather than extending to card capacity.
+            .find(|(_, n)| *n >= length)
+            .map(|(start, _)| start)
+            .ok_or(Error::Space)
+    }
+    pub(super) fn stage_cache(&mut self, offset: usize, bytes: &[u8]) -> Result<()> {
+        if self.poisoned {
+            return Err(Error::Io);
+        }
+        let mut sector = Box::new([0xff; SECTOR]);
+        for (i, chunk) in bytes.chunks(SECTOR).enumerate() {
+            sector.fill(0xff);
+            sector[..chunk.len()].copy_from_slice(chunk);
+            self.flash.stage(offset + i * SECTOR, &sector)?;
+        }
+        Ok(())
     }
     pub fn free(&self) -> Result<(usize, usize)> {
         let gaps = self.root.gaps(self.flash.capacity())?;
@@ -222,7 +268,10 @@ impl<F: Flash> Volume<F> {
         self.poisoned = false;
         Ok(())
     }
-    pub fn configure(&mut self, settings: Settings) -> Result<()> {
+    pub fn configure(&mut self, mut settings: Settings) -> Result<()> {
+        settings
+            .cache
+            .retain(|c| settings.indexes.iter().any(|s| s.id == c.id));
         let mut next = self.root.clone();
         next.settings = settings;
         self.save(next)

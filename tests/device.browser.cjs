@@ -48,13 +48,21 @@ function registry(dir) {
       }else await page.click(name==='inspect'?'#inspect-hardware':'#edit-display');
     };
     const status=name=>page.waitForSelector(`#power-state[data-state=${name}]`);
+    // Reload recreates the WebGL scene and WASM worker, just like first load.
+    const boot=()=>page.waitForSelector('#power-state[data-state=online]',{timeout:45000});
     const part=async id=>{await page.click(`[data-id=${id}]`);await page.click('#toggle');};
     await page.goto(`${base}/build/device/#mode=device`);
-    // Cold software WebGL startup can delay even the first worker launch.
-    await page.waitForSelector('#power-state[data-state=online]',{timeout:45000});
-    await page.waitForSelector('#app #sources');
-    const central=page.getByText('Central',{exact:true});
+    await boot();
+    const section=name=>page.getByRole('link',{name,exact:true}).click();
+    const showInstalled=()=>page.getByRole('button',{name:/^Installed ·/}).click();
+    await section('Sources');
+    const central=page.getByRole('button',{name:'Omnipotent Central',exact:true});
     await central.waitFor();
+    await page.getByText('✓ Built-in · Verified publisher',{exact:true}).waitFor();
+    const sharing=checked=>page.getByRole('switch',{name:'Share collections',checked});
+    await sharing(true).click();await sharing(false).waitFor();
+    await page.reload();await boot();await section('Sources');
+    await sharing(false).click();await sharing(true).waitFor();
     const ink=text=>page.waitForFunction(text=>document.querySelector('#framebuffer canvas').ariaLabel.includes(text),text);
     await ink('BATTERY / 1 CLIENT');
     assert.equal(await page.locator('.drawer .media-choice').count(),0);
@@ -65,21 +73,24 @@ function registry(dir) {
     }
     await useVolume(1);
     // The UI rounds free space after subtracting two 16 KiB metadata banks.
-    const emptyCard=mib=>page.waitForFunction(expected=>{
+    const emptyCard=async mib=>{await section('Storage');return page.waitForFunction(expected=>{
       const match=document.querySelector('#storage')?.innerText.match(/([\d.]+) MiB free/);
       return match && Math.abs(Number(match[1])-expected)<0.05;
-    },mib-32/1024);
+    },mib-32/1024);};
     await emptyCard(512);
     await page.locator('.device-tools input').setInputFiles(files);
+    await section('Sources');
     await page.locator('#sources [data-row^="https://local.invalid"]').waitFor();
-    await page.getByText('+ Browse',{exact:true}).click();
-    await page.locator('#collections [data-row$=":city"]').getByRole('button',{name:'Download'}).click();
+    await section('Collections');
+    await page.locator('#collections [data-row$=":city"] .record').click();
+    await page.getByRole('button',{name:'Download',exact:true}).click();
+    await showInstalled();
     await page.getByRole('button',{name:/Options for city/i}).waitFor();
     await ink('1 COLLECTION ');
     await mode('inspect');await part('cap');await part('sled');await part('sdLid');await part('sdCard');
     await page.click('[data-id=sdCard]');
     assert.ok(await volume.locator('option').nth(1).isDisabled());
-    await mode('device');await central.waitFor();
+    await mode('device');await section('Sources');await central.waitFor();
     await page.locator('#app header a[href="/map"]').click();
     await page.getByText('No map collections installed.').waitFor();
     const nav=page.locator('.device-tools');
@@ -95,28 +106,32 @@ function registry(dir) {
     assert.equal(await page.getByRole('button',{name:/Options for city/i}).count(),0);
     await mode('inspect');await part('sdCard');await page.click('[data-id=sdCard]');
     await page.selectOption('#card-picker',{index:0});await page.click('#toggle');await page.click('#restore');
-    await useVolume(1);
+    await useVolume(1);await section('Collections');await showInstalled();
     await page.getByRole('button',{name:/Options for city/i}).waitFor();
-    await useVolume(0);await page.locator('#storage').getByText(/3 GiB free/).waitFor();
-    await page.getByText('+ Browse',{exact:true}).click();
+    await useVolume(0);await section('Storage');await page.locator('#storage').getByText(/3 GiB free/).waitFor();
+    await section('Collections');
+    await page.getByRole('button',{name:'Browse',exact:true}).click();
+    // The catalogue is virtualised: find releases by ID, not initial viewport position.
+    const catalogueSearch=page.getByLabel('Search collections',{exact:true});
+    await catalogueSearch.fill('wikipedia');
     await page.locator('#collections').getByText(/Wikipedia/i).first().waitFor();
-    assert.match(await page.locator('#storage').innerText(),/3 GiB free/);
-    const map=page.locator('#collections .row').filter({hasText:'United Kingdom · Map'});
-    assert.ok(await map.getByRole('button',{name:'Download'}).isEnabled());
-    for (const kind of ['Map','Terrain']) {
-      const row=page.locator('#collections .row').filter({hasText:`Edinburgh · ${kind}`});
-      assert.ok(await row.getByRole('button',{name:'Download'}).isEnabled());
+    for(const id of ['uk-map','edinburgh-map','edinburgh-terrain','embeddinggemma-2','lfm-chat']) {
+      await catalogueSearch.fill(id);
+      await page.locator(`#collections [data-row$=":${id}"] .record`).click();
+      assert.ok(await page.getByRole('button',{name:'Download',exact:true}).isEnabled());
+      await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
     }
-    await page.reload();await status('online');await central.waitFor();
+    await page.reload();await boot();await section('Sources');await central.waitFor();
     await page.locator('#sources button[aria-label^="Options for"]').click();
-    await page.getByRole('button',{name:'Remove source',exact:true}).click();
+    await page.getByRole('button',{name:'Disable source',exact:true}).click();
     await central.waitFor({state:'detached'});
-    await page.reload();await status('online');await page.getByText(/No sources yet/).waitFor();
+    await page.reload();await boot();await section('Sources');await page.getByText(/No sources yet/).waitFor();
     await page.locator('.device-tools input').setInputFiles(files);
     await page.getByText('Signature verified').waitFor();
-    await page.getByText('+ Browse',{exact:true}).click();
+    await section('Collections');
+    await page.locator('#collections [data-row$=":city"] .record').click();
     await page.getByRole('button',{name:'Download',exact:true}).click();
-    const installed=()=>page.getByRole('button',{name:/Options for city/i}).waitFor();
+    const installed=async()=>{await section('Collections');await showInstalled();await page.getByRole('button',{name:/Options for city/i}).waitFor();};
     await installed();
     const original=page.workers().find(worker=>worker.url().endsWith('/device.worker.mjs'));
     assert.ok(original);
@@ -149,7 +164,7 @@ function registry(dir) {
     await mode('inspect');await page.click('#restore');await status('online');
     await mode('scenarios');assert.ok(await page.isEnabled('#play'));
     await mode('device');await installed();
-    await page.reload();await status('online');await installed();
+    await page.reload();await boot();await installed();
     await mode('build');await page.click('[data-layer=battery]');await status('offline');
     await page.click('[data-stack=usb]');await status('online');await ink('USB / NO CLIENTS');
     await page.click('[data-layer=head]');await status('offline');

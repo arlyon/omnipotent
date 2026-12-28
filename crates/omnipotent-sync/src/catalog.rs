@@ -12,9 +12,10 @@ pub struct Collection {
     pub publisher: String,
     pub release: Release,
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Available {
+    pub source: String,
     pub publisher: String,
     pub release: Release,
     pub compatible: bool,
@@ -90,6 +91,8 @@ impl Transfer {
 pub struct CatalogSource {
     pub url: String,
     pub publisher: String,
+    /// Present only for a locally authenticated snapshot, not just a key pin.
+    pub sequence: Option<u64>,
 }
 #[derive(Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -101,6 +104,9 @@ pub struct PhysicalFlash {
 #[derive(Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LibraryState {
+    pub sharing: bool,
+    pub native: CatalogSource,
+    pub pages: usize,
     pub flash: Option<PhysicalFlash>,
     pub visible: bool,
     pub sources: Vec<CatalogSource>,
@@ -117,12 +123,28 @@ pub struct LibraryState {
     pub error: Option<String>,
 }
 
+/// Provisioned alongside the signed Central snapshot, never learned from a URL.
+pub const CENTRAL_PUBLISHER: &str =
+    "e5ce327e92c4999f6e1055351b01ae3b1721594be3fee634735bfd86ce41e1fe";
+pub fn central() -> CatalogSource {
+    CatalogSource {
+        url: ORIGIN.into(),
+        publisher: CENTRAL_PUBLISHER.into(),
+        sequence: None,
+    }
+}
+pub fn native_pin(url: &str) -> Option<&'static str> {
+    (url == ORIGIN).then_some(CENTRAL_PUBLISHER)
+}
 pub const ORIGIN: &str = "https://pub-421e77d4c3e34754b91e6573105c5198.r2.dev";
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Serialize, Debug)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
+    Sharing {
+        enabled: bool,
+    },
     Add {
         url: String,
     },
@@ -158,6 +180,7 @@ pub enum Action {
 }
 
 pub fn advertised(
+    source: &str,
     publisher: &str,
     release: &Release,
     model: &[u8; 8],
@@ -165,6 +188,7 @@ pub fn advertised(
 ) -> Available {
     let compatible = release.id != reserved && release.compatible(model);
     Available {
+        source: source.into(),
         publisher: publisher.into(),
         release: release.clone(),
         compatible,

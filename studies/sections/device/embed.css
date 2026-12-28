@@ -14,14 +14,8 @@ html[data-embed] {scrollbar-gutter:auto;scroll-behavior:auto;overflow:hidden}
 #workbench #device-scroll {scrollbar-width:thin}
 #workbench #app {padding-inline:clamp(14px,3vw,32px)}
 #workbench #app > header {padding-block:1rem;flex-wrap:wrap;gap:.6rem}
-#workbench #app .directory {margin-top:1rem;gap:2.25rem}
-#workbench #app .directory section+section {margin-top:1.15rem}
-#workbench #app .directory .meter {margin-block:.45rem}
-#workbench #app .directory nav {margin-block:.6rem}
-#workbench #app .directory .list {min-width:0}
 #workbench .device-tools button {width:2.4rem}
 #workbench .device-tools button:hover:not(:disabled) {background:var(--paper)}
-#workbench #app .directory a {scroll-margin:.4rem}
 #workbench :focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 #workbench #scene:focus-visible {outline-offset:-3px}
 #workbench [data-locate] {outline:2px dashed #ae2b11;outline-offset:3px}
@@ -48,11 +42,6 @@ html[data-embed=c] #workbench .stage {background:radial-gradient(ellipse at 48% 
   #workbench .address {justify-content:start;padding:.4rem;margin-inline:0;font-size:.78rem}
   #workbench .media-choice {padding:.45rem .8rem}
   #workbench .media-choice select {padding:.35rem}
-  #workbench #app .directory .row {gap:.45rem}
-  #workbench #app .directory h1 {font-size:1.7rem}
   #workbench #app > header {padding-block:.65rem;gap:.3rem 1rem}
   #workbench #app > header nav a {min-height:36px;display:inline-flex;align-items:center}
-  #workbench #app .directory nav a {font-size:.86rem;gap:.35rem;min-height:40px;padding:.45rem}
-  #workbench #app .directory nav {margin-inline:-.35rem}
-  #workbench #app .directory {margin-top:.65rem}
 }

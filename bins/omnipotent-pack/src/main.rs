@@ -31,6 +31,13 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Build a portable reference OMNIBIN from a JSON {manifest, members} document.
+    Pack {
+        #[arg(long)]
+        input: std::path::PathBuf,
+        #[arg(long)]
+        output: std::path::PathBuf,
+    },
     /// Package an immutable Hugging Face model snapshot as native OMNIBIN resources.
     Huggingface(huggingface::Options),
     /// Stage signed release indexes or check subscriptions against static origins.
@@ -256,6 +263,12 @@ fn main() -> Result<()> {
         Command::Huggingface(options) => huggingface::run(options)?,
         Command::Index(options) => embassy_futures::block_on(index::run(options))?,
         Command::Geo(options) => geography::run(options)?,
+        Command::Pack { input, output } => {
+            let pack: omnipotent_sync::discovery::Pack =
+                serde_json::from_reader(std::fs::File::open(input)?)?;
+            let bytes = omnipotent_sync::discovery::encode_pack(&pack.manifest, &pack.members)?;
+            std::io::Write::write_all(&mut std::fs::File::create_new(output)?, &bytes)?;
+        }
         Command::Registry(options) => registry::run(options)?,
         Command::Mediawiki {
             input,

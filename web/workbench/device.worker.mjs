@@ -21,6 +21,7 @@ queue.port1.onmessage=({data:slot})=>{
 };
 // WASM i32 imports arrive signed; flash offsets and lengths are Rust usize.
 const browser = {
+  random_seed(ptr) { crypto.getRandomValues(bytes(ptr,32)); },
   schedule(slot) {
     media[slot].scheduled=true;
     queue.port2.postMessage(slot);

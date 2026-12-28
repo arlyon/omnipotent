@@ -110,8 +110,18 @@ impl ModelRequest {
             return Err(Error::NotFound);
         }
         let file = directory.item(self.id).map_err(|_| Error::Integrity)?.range;
+        ModelStream::open(mount, prefix, file, self.range)
+    }
+}
+impl<R: ReadAt> ModelStream<R> {
+    pub(crate) fn open(
+        mount: Mount<R>,
+        prefix: Vec<u8>,
+        file: Range<u64>,
+        requested: Option<String>,
+    ) -> Result<Self> {
         let size = file.end - file.start;
-        let (status, range, content_range) = match self.range {
+        let (status, range, content_range) = match requested {
             None => (200, 0..size, None),
             Some(value) => match byte_range(&value, size) {
                 Some(r) => (
@@ -159,7 +169,7 @@ impl<R: ReadAt> ModelStream<R> {
             self.mount
                 .source
                 .read_stream(self.at, dst)
-                .map_err(|_| nanofish::Error::FileError("model read failed"))?;
+                .map_err(|_| nanofish::Error::FileError("object read failed"))?;
             out.write(dst).await?;
             self.at += n as u64;
             self.length -= n;

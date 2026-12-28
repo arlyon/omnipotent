@@ -25,12 +25,19 @@ impl Source {
         }
     }
     fn index(&self, root: &Path) -> Result<sync::Verified> {
-        Ok(cached(&self.origin(), root)?.update(&decode(&self.publisher)?, None)?)
+        Ok(load_pages(
+            cached(&self.origin(), root)?.update(&decode(&self.publisher)?, None)?,
+            root,
+        )?)
     }
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Catalog {
+    #[serde(default)]
+    sharing_disabled: bool,
+    #[serde(default)]
+    sequence: u64,
     sources: Vec<Source>,
     installed: Vec<Entry>,
     hidden: bool,
@@ -44,6 +51,7 @@ struct Job {
 }
 
 pub struct Desktop {
+    node_seed: Hash,
     root: PathBuf,
     _lock: File,
     catalog: Catalog,
@@ -137,7 +145,21 @@ impl Desktop {
         } else {
             Catalog::default()
         };
+        let identity = root.join("distributor.seed");
+        if !identity.try_exists()? {
+            use ring::rand::{SecureRandom, SystemRandom};
+            let mut bytes = [0u8; 32];
+            SystemRandom::new()
+                .fill(&mut bytes)
+                .map_err(|_| anyhow::anyhow!("No secure random source"))?;
+            // atomic() uses a private NamedTempFile and refuses to replace an identity.
+            atomic(&identity, &bytes, false)?;
+        }
+        let node_seed = fs::read(identity)?
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("Invalid distributor key"))?;
         let mut store = Self {
+            node_seed,
             root,
             _lock: guard,
             catalog,
@@ -154,6 +176,37 @@ impl Desktop {
             })?;
         }
         Ok(store)
+    }
+    pub fn registry(&self, page: Option<&str>) -> sync::Result<Vec<u8>> {
+        if self.catalog.sharing_disabled {
+            return Err(Error::NotFound);
+        }
+        sync::inventory::snapshot(
+            &self.node_seed,
+            self.catalog.sequence.max(1),
+            self.catalog
+                .installed
+                .iter()
+                .map(|i| (i.publisher.as_str(), &i.release)),
+            page,
+        )
+    }
+    pub fn shared_object(&self, digest: &str) -> sync::Result<(&Release, File)> {
+        if self.catalog.sharing_disabled {
+            return Err(Error::NotFound);
+        }
+        let item = self
+            .catalog
+            .installed
+            .iter()
+            .find(|i| i.release.sha256 == digest && i.release.shareable())
+            .ok_or(Error::NotFound)?;
+        item.release.verify_proof(&item.publisher)?;
+        let file = File::open(Disk(self.root.clone()).object(&decode(digest)?)).map_err(io)?;
+        if file.metadata().map_err(io)?.len() != item.release.bytes {
+            return Err(Error::Integrity);
+        }
+        Ok((&item.release, file))
     }
     pub fn local_visible(&self) -> bool {
         !self.local.is_empty() && !self.catalog.hidden
@@ -195,12 +248,7 @@ impl Desktop {
             if Instant::now() >= self.next_poll {
                 self.next_poll = Instant::now() + Duration::from_secs(900);
                 for source in &self.catalog.sources {
-                    if self
-                        .catalog
-                        .installed
-                        .iter()
-                        .any(|item| item.auto && item.publisher == source.publisher)
-                    {
+                    if self.catalog.installed.iter().any(|item| item.auto) {
                         self.scheduled.push_back(Action::Refresh {
                             url: source.url.clone(),
                         });
@@ -244,11 +292,23 @@ impl Desktop {
     }
     pub fn status(&self) -> Result<LibraryState> {
         let mut available = Vec::new();
+        let mut sources = Vec::new();
         let disk = Disk(self.root.clone());
         for source in &self.catalog.sources {
             let index = source.index(&self.root)?;
+            sources.push(CatalogSource {
+                url: source.url.clone(),
+                publisher: source.publisher.clone(),
+                sequence: Some(index.sequence),
+            });
             for release in &index.collections {
-                let mut item = advertised(&source.publisher, release, &model(), &self.local);
+                let mut item = advertised(
+                    &source.url,
+                    release.issuer(&source.publisher),
+                    release,
+                    &model(),
+                    &self.local,
+                );
                 let key = decode(&release.sha256)?;
                 match fs::metadata(disk.partial(&key)) {
                     Ok(metadata) => {
@@ -266,17 +326,12 @@ impl Desktop {
             }
         }
         Ok(LibraryState {
+            sharing: !self.catalog.sharing_disabled,
+            native: sync::catalog::central(),
+            pages: 1,
             flash: None,
             visible: self.local_visible(),
-            sources: self
-                .catalog
-                .sources
-                .iter()
-                .map(|s| CatalogSource {
-                    url: s.url.clone(),
-                    publisher: s.publisher.clone(),
-                })
-                .collect(),
+            sources,
             available,
             installed: self.catalog.installed.clone(),
             free: fs2::available_space(&self.root)?,
@@ -305,6 +360,7 @@ impl Desktop {
         }
         ensure!(self.job.is_none(), "Library busy");
         let name = match &action {
+            Action::Sharing { .. } => "Updating registry sharing",
             Action::ClearPartial => "Clearing incomplete downloads",
             Action::Add { .. } => "Adding source",
             Action::Refresh { .. } => "Refreshing source",
@@ -340,6 +396,7 @@ impl Desktop {
                     .into();
                 let mut cleanup = None;
                 match action {
+                    Action::Sharing { enabled } => catalog.sharing_disabled = !enabled,
                     Action::Pause { .. } | Action::Cancel { .. } => bail!("No active transfer"),
                     Action::AutoUpdate {
                         publisher,
@@ -479,6 +536,11 @@ impl Desktop {
                         cleanup = Some((scope, decode::<32>(&removed.release.sha256)?));
                     }
                 }
+                catalog.sequence = catalog
+                    .sequence
+                    .max(1)
+                    .checked_add(1)
+                    .context("sequence overflow")?;
                 atomic(
                     &root.join("library.json"),
                     &serde_json::to_vec(&catalog)?,

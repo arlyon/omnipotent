@@ -1,3 +1,4 @@
+import { chatFolder } from './model-assets.ts';
 import { deviceFetch } from '../../shared/device.ts';
 import { archiveKey, readModel, streamModel, validArchive, type InstalledModel } from './model-loader.ts';
 
@@ -41,7 +42,7 @@ export async function installedModels(signal?: AbortSignal): Promise<InstalledMo
 
 export async function chatDirectory(create = false) {
   const root = await navigator.storage?.getDirectory?.().catch(() => undefined);
-  try { return await root?.getDirectoryHandle('omnipotent-models', { create }); }
+  try { return await root?.getDirectoryHandle(chatFolder, { create }); }
   catch (e) { if (e instanceof DOMException && e.name === 'NotFoundError') return; throw e; }
 }
 

@@ -13,12 +13,12 @@ export function nextFit({batteries,usb,closed}, target) {
 // from the configurator (which describes a different, proposed capacity).
 export function readings(doc) {
   const picker = doc.querySelector('.media-choice select');
-  const storage = doc.querySelector('#storage-breakdown:not([hidden]) dd:last-child');
-  const offers = doc.querySelector('#collections [data-shift="offers"] span');
+  const storage = doc.querySelector('#storage:not([hidden]) > dl:last-of-type dd:last-child');
+  const offers = doc.querySelector('#collections:not([hidden]) #offers:not([hidden]) .count small');
   return [
     picker?.selectedIndex === 1 ? picker.selectedOptions[0].textContent : null,
     storage ? `${storage.textContent} total` : null,
-    offers ? `${offers.textContent} in catalogue` : null,
+    offers?.textContent ?? null,
   ];
 }
 

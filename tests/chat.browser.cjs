@@ -34,17 +34,23 @@ async function exercise(browser) {
     }
   });
   await page.goto(`${origin}/settings#model`);
-  const searchChoice = page.getByLabel('Search embeddings', { exact: true });
-  const chatChoice = page.getByLabel('Summaries & chat', { exact: true });
-  await page.locator('#model-chat:enabled').waitFor({timeout:15000});
-  const [searchKey] = await searchChoice.selectOption({index:1}, {timeout:5000});
-  const gguf = await chatChoice.locator('option').evaluateAll(options => options.find(o => o.value.includes('Q4_K_M.gguf/'))?.value);
+  async function choose(role,selector){
+    await page.locator(`#model-${role}:enabled`).click({timeout:15000});
+    const option=page.locator(`dialog input[type=radio]${selector}`).first();
+    await option.check();
+    const value=await option.inputValue();
+    await page.getByRole('button',{name:'Use selected model'}).click();
+    return value;
+  }
+  const searchKey=await choose('embedding',':not([value=""])');
+  const gguf=await choose('chat','[value*="Q4_K_M.gguf/"]');
   assert.ok(searchKey && gguf);
-  await chatChoice.selectOption(gguf);
   await page.reload();
-  await page.locator('#model-chat:enabled').waitFor({timeout:15000});
-  assert.equal(await searchChoice.inputValue(), searchKey);
-  assert.equal(await chatChoice.inputValue(), gguf);
+  for(const [role,key] of [['embedding',searchKey],['chat',gguf]]){
+    await page.locator(`#model-${role}:enabled`).click({timeout:15000});
+    assert.equal(await page.locator('dialog input:checked').inputValue(),key);
+    await page.keyboard.press('Escape');
+  }
   assert.equal(transfers.length, 0, 'Choosing a model should not download weights');
   await page.goto(origin);
   assert.equal(await page.evaluate(() => crossOriginIsolated), true, 'The preview must enable isolated worker memory');
