@@ -5,6 +5,7 @@ from math import radians, tan
 from pathlib import Path
 
 import cadquery as cq
+from rails import guides, relief
 
 sled = json.loads((Path(__file__).resolve().parents[2] /
                    "docs/cad/battery-sled/parameters.json").read_text())
@@ -24,6 +25,19 @@ def taper(bottom, top, radius, slope):
     return cq.Workplane(obj=cq.Solid.makeLoft(wires, ruled=True))
 
 
+def spacer():
+    return (capsule(pcb_r, 0).extrude(pcb_t).cut(relief(pitch, pcb_t))
+            .cut(cq.Workplane("XY").center(-29, 0).circle(5.5).extrude(pcb_t)))
+
+
+def rim(height):
+    # Leave a continuous web inside both rail notches.
+    return (capsule(14.4, 0).extrude(height).edges(">Z").chamfer(.85)
+            .cut(capsule(11.4, -1).extrude(height+2))
+            .cut(relief(pitch, height))
+            .cut(cq.Workplane("XY").center(-29, 0).circle(5.5).extrude(height)))
+
+
 def build(slots=2, packs=1, unit=6, draft=1, gap=0.5):
     if slots < 0 or packs < 1 or unit < 4 or not 0 <= draft <= 3 or gap < 0.2:
         raise ValueError("Check slot count, pack count, pitch, draft and clearance")
@@ -35,37 +49,43 @@ def build(slots=2, packs=1, unit=6, draft=1, gap=0.5):
     # Matched crown radii preserve wall thickness around the turn.
     core = taper(-heel-1, top, bore, slope).edges(">Z").fillet(1)
     outside = taper(-heel, top+wall, bore+wall+wall*slope, slope)
-    blank = outside.edges(">Z").fillet(1+wall).cut(core)
+    cuts = relief(pitch, top)
+    ribs = guides(pitch, -heel-1, top+1, mouth+wall)
+    blank = outside.edges(">Z").fillet(1+wall).cut(core.cut(ribs))
 
     # Secondary operations, so the mould has a single axial draw.
     window = (cq.Workplane("XY").box(50, 2*mouth, 50*128/296)
               .edges("|Y").fillet(2).translate((2, -mouth, stack-17)))
     sma = cq.Workplane("XY", origin=(-29, 0, top-1)).circle(3.35).extrude(wall+2)
-    pins = (cq.Workplane("XZ").pushPoints([(-25, -3.5), (25, -3.5)])
+    pins = (cq.Workplane("XZ").pushPoints([(-18, -3.5), (18, -3.5)])
             .circle(1.15).extrude(mouth+wall+1, both=True))
     shell = blank.cut(window).cut(sma).cut(pins)
 
     # Slip-in rim and two removable transverse pins below the battery plane.
     lip = capsule(mouth+wall, -heel-wall).extrude(wall).edges("<Z").fillet(1.5)
     plug = taper(-heel, 0, mouth-heel*slope-0.35, slope)
-    cap = lip.union(plug).cut(capsule(mouth-3.5, -heel).extrude(heel+1)).cut(pins)
+    cap = lip.union(plug).cut(capsule(mouth-3.5, -heel).extrude(heel+1)).cut(pins).cut(cuts)
 
-    parts = dict(blank=blank, shell=shell, cap=cap)
+    parts = dict(blank=blank, shell=shell, cap=cap, riser1=rim(unit-pcb_t),
+                 riser2=rim(2*unit-pcb_t))
     for name, part in parts.items():
         assert len(part.solids().vals()) == 1 and part.val().isValid(), name
     assert shell.intersect(cap).val().Volume() < 1e-6
-    sweep = capsule(sled["outer_radius"], -heel).extrude(stack+heel)
+    sweep = capsule(sled["outer_radius"], -heel).extrude(stack+heel).cut(cuts)
     assert blank.intersect(sweep).val().Volume() < 1e-6
     assembly = cq.Assembly()
     for name, part, color in [('shell', shell, 'gold'), ('cap', cap, 'black'),
                               ('sled_envelope', capsule(sled['outer_radius'], 0)
-                               .extrude(stack), 'gray'),
+                               .extrude(stack).cut(cuts), 'gray'),
                               ('host_envelope', capsule(pcb_r, stack+1)
-                               .extrude(pcb_t), 'green')]:
+                               .extrude(pcb_t).cut(cuts), 'green')]:
         assembly.add(part, name=name, color=cq.Color(color))
     for i in range(slots):
-        board = (capsule(pcb_r, stack+16+i*unit).extrude(pcb_t)
-                 .cut(cq.Workplane("XY").center(-29, 0).circle(5.5).extrude(top)))
+        z = stack+16+i*unit
+        board = spacer().translate((0, 0, z))
+        ring = parts["riser1"].translate((0, 0, z+pcb_t))
+        assert blank.intersect(ring).val().Volume() < 1e-6
+        assembly.add(ring, name=f"rim_{i+1}", color=cq.Color("orange"))
         assert board.intersect(sma.translate((0, 0, -unit*(slots-i)+1))).val().Volume() < 1e-6
         assert blank.intersect(board).val().Volume() < 1e-6
         assembly.add(board, name=f"slot_{i+1}", color=cq.Color('black'))

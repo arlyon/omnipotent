@@ -1,5 +1,6 @@
 """Emit the editable KiCad coupon. Coordinates local to the host drill origin."""
 from pathlib import Path
+from shell import spacer
 
 lines = ['''(kicad_pcb (version 20221018) (generator blank1u)
 (general (thickness 1.6)) (paper "A4")
@@ -33,11 +34,17 @@ def label(value, x, y, size=.8, side="F"):
          f'(justify {mirror})))')
 
 
-for sign in (1, -1):
-    x = sign*22.6
-    stroke((-22.6, sign*14), (22.6, sign*14), "Edge.Cuts", .05)
-    emit(f'(gr_arc (start {xy(x,-14)}) (mid {xy(sign*36.6,0)}) '
-         f'(end {xy(x,14)}) (layer "Edge.Cuts") (width .05))')
+# Use the same perimeter as the STEP assembly, including both rail slots.
+def drawing_point(edge, fraction):
+    point = edge.positionAt(fraction)
+    return xy(point.x, -point.y)
+
+
+for edge in spacer().faces(">Z").val().outerWire().Edges():
+    start, mid, end = [drawing_point(edge, u) for u in (0, .5, 1)]
+    kind = "line" if edge.geomType() == "LINE" else "arc"
+    via = "" if kind == "line" else f"(mid {mid})"
+    emit(f'(gr_{kind} (start {start}) {via} (end {end}) (layer "Edge.Cuts") (width .05))')
 # Keep the axial SMA path clear through every spacer.
 emit(f'(gr_circle (center 71 100) (end 76.5 100) (layer "Edge.Cuts") (width .05))')
 for n in range(1, 41):
