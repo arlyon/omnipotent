@@ -1,4 +1,6 @@
 # Omnipotent hardware — A2 mainboard and radio, A1 display
+[Blank-1U and the parametric shell](blank-1u/README.md) explore a future expansion interface. The coupon does not plug into A2.
+
 
 Open each `.kicad_pro` in **KiCad 10** with `lib/` beside the project directories. The A2 mainboard and A0 direct power base are routed electrical studies. The inverted S31 does not clear the host in the provisional assembly. Both peripheral carriers are unrouted. **Do not fabricate or power them.** Disconnect power before changing modules. The A0 24-way display interface is incompatible with A1.
 
