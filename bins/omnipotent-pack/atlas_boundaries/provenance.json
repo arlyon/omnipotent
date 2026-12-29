@@ -1,0 +1,23 @@
+{
+  "boundary_revision": "ca96624a56bd078437bca8184e78163e5039ad19",
+  "boundary_repository": "https://github.com/nvkelso/natural-earth-vector",
+  "boundary_licence": "public-domain",
+  "boundary_licence_url": "https://www.naturalearthdata.com/about/terms-of-use/",
+  "historical_sizes_sha256": "b9997d9c4e74fbee80eb08a82562182c8844995f55e03b3247c2b61d7a22b85d",
+  "historical_regions_sha256": "bf1cd3ab3bcf97415678a2b5f40a25e82fb3ad6ad271cc5b83feb823d4f9e15a",
+  "historical_vector": {
+    "planning_report_sha256": "c8075f31ad8855943f25fd109838d1a75a9e96ae0a26088fc9c3188d05b42f4b",
+    "url": "https://build.protomaps.com/20261225.pmtiles",
+    "etag": "\"0fbab8c6e15461e192b647c6e85b067e-524\"",
+    "source_bytes": 140569829230,
+    "zoom": [0, 15]
+  },
+  "historical_terrain": {
+    "planning_report_sha256": "ccdfdcf703d98aaf7c25e6a19f41981c4ec94ef3845020016d730769d5e7952d",
+    "url": "https://download.mapterhorn.com/planet.pmtiles",
+    "etag": "\"fa356a37f6efbb757fe00d1767bddf01-2650\"",
+    "source_bytes": 355579263191,
+    "zoom": [0, 12]
+  },
+  "warning": "Historical directory-only planning evidence reused read-only from maps-vertical/target/maps. These are tile payload bytes for superseded polygons, not wrapped output sizes, current-source verification, rights clearance or permission to transfer payloads. The recorded date is inherited provenance, not a freshness claim."
+}
