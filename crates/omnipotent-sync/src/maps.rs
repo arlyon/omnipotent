@@ -90,7 +90,12 @@ impl<R: ReadAt> ReadAt for Payload<'_, R> {
 impl<B: Backend> App<'_, B> {
     fn visit_maps<T>(
         &self,
-        mut visit: impl FnMut(Mount<Payload<'_, B::Source<'_>>>, &'static str) -> Result<Option<T>>,
+        mut visit: impl FnMut(
+            Mount<Payload<'_, B::Source<'_>>>,
+            &'static str,
+            &[u8],
+            u32,
+        ) -> Result<Option<T>>,
     ) -> Result<Option<T>> {
         for parent in self.backend.mounts("omnibin")? {
             let Some(prefix) = parent.resource_prefix()? else {
@@ -114,7 +119,7 @@ impl<B: Backend> App<'_, B> {
                     bytes: item.range.end - item.range.start,
                     source: Payload(&parent, item.range.start),
                 };
-                if let Some(value) = visit(map, format)? {
+                if let Some(value) = visit(map, format, &prefix, index)? {
                     return Ok(Some(value));
                 }
             }
@@ -123,9 +128,28 @@ impl<B: Backend> App<'_, B> {
     }
     pub(crate) fn maps(&self) -> Result<Vec<MapArchive>> {
         let mut archives = Vec::new();
-        self.visit_maps::<()>(|map, format| {
+        self.visit_maps::<()>(|map, format, prefix, index| {
             let h = header(&map, format)?;
+            let directory = resources::Directory::parse(prefix, map.source.0.bytes)
+                .map_err(|_| Error::Integrity)?;
+            let resource = directory.resource(index).map_err(|_| Error::Integrity)?;
+            let mut title = resource.title;
+            let mut licenses = resource.provenance.licenses;
+            if let Some(manifest) =
+                omnipotent_format::Manifest::read(prefix).map_err(|_| Error::Integrity)?
+            {
+                if directory.count() == 1 {
+                    title = manifest.title;
+                }
+                for license in manifest.provenance.licenses {
+                    if !licenses.contains(&license) {
+                        licenses.push(license);
+                    }
+                }
+            }
             archives.push(MapArchive {
+                title,
+                licenses,
                 terrarium: format == pmtiles::TERRARIUM,
                 id: map.id,
                 generation: map.generation,
@@ -139,7 +163,7 @@ impl<B: Backend> App<'_, B> {
     }
     pub(crate) fn tile(&self, id: &str, generation: u64, z: u8, x: u32, y: u32) -> Result<Tile> {
         let target = pmtiles::tile_id(z, x, y).map_err(|_| Error::NotFound)?;
-        self.visit_maps(|map, format| {
+        self.visit_maps(|map, format, _, _| {
             if map.id != id || map.generation != generation {
                 return Ok(None);
             }

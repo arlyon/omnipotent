@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 const dist = process.env.MAP_DIST || path.resolve(__dirname,'../web/library/dist');
-const archive = (id,bounds,max_zoom=6,terrarium=false) => ({id,bounds,max_zoom,min_zoom:0,generation:1,terrarium});
+const archive = (id,bounds,max_zoom=6,terrarium=false) => ({id,title:id,licenses:[{identifier:terrarium?'Elevation data':'ODbL-1.0',attribution:terrarium?'Local elevation producers':'© OpenStreetMap contributors',url:'https://example.org/terms'}],bounds,max_zoom,min_zoom:0,generation:1,terrarium});
 
 // A valid tiny MVT landcover polygon, made locally rather than fetched from a map provider.
 function varint(value) { const out=[]; do { let byte=value%128;value=Math.floor(value/128);out.push(byte+(value?128:0)); } while(value);return Buffer.from(out); }
@@ -47,6 +47,12 @@ async function exercise(browser,width,terrainOnly=false) {
   await page.waitForFunction(()=>!document.querySelector('[role=alert]'));
   assert.ok(requests.some(x=>x.includes(terrainOnly?'/dem/':'/west/')));
   await page.locator('.maplibregl-canvas').evaluate(canvas=>canvas.dataset.identity='original');
+  const credits=page.getByRole('button',{name:'Sources',exact:true});
+  if(width<600)await credits.tap();else await credits.click();
+  const dialog=page.getByRole('dialog',{name:'Map sources'});
+  await dialog.getByText('Local elevation producers',{exact:true}).waitFor();
+  assert.equal((await dialog.innerText()).includes('OpenStreetMap'),!terrainOnly);
+  await dialog.getByRole('button',{name:'Close'}).click();
   const tilt=page.getByRole('button',{name:'Tilt map',exact:true});
   if(width<600)await tilt.tap();else await tilt.click();await page.waitForFunction(()=>document.querySelector('[aria-label="Tilt map"]').getAttribute('aria-pressed')==='true');
   await page.locator('.maplibregl-canvas').focus();
@@ -77,7 +83,7 @@ async function exercise(browser,width,terrainOnly=false) {
     assert.ok(requests.some(x=>x.includes('/a-west-sparse/')));
     assert.ok(requests.some(x=>x.includes('/dem/')));
     assert.equal(await page.locator('.maplibregl-canvas').getAttribute('data-identity'),'original');
-    await page.screenshot({path:`/tmp/atlas-viewer-${width}-seam.png`});
+    await page.screenshot({path:path.resolve(__dirname,`../target/atlas-viewer-${width}-seam.png`)});
     if(width<600)await tilt.tap();else await tilt.click();
     // Wrapped coverage can be visited from either side without a maxBounds trap.
     await pin('55, 179');await pin('55, -179');
@@ -91,7 +97,7 @@ async function exercise(browser,width,terrainOnly=false) {
   assert.deepEqual(errors,[]);
   assert.equal(await page.locator('details,summary').count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  const screenshot=`/tmp/atlas-viewer-${width}-${terrainOnly?'terrain':'map'}.png`;
+  const screenshot=path.resolve(__dirname,`../target/atlas-viewer-${width}-${terrainOnly?'terrain':'map'}.png`);
   await page.screenshot({path:screenshot});
   console.log(JSON.stringify({width,hasTouch:width<600,terrainOnly,leaves:installed.length,tileRequests:requests.length,tileBytes,elapsedMs:Date.now()-started,screenshot,heap:await page.evaluate(()=>performance.memory?.usedJSHeapSize)}));
   await context.close();

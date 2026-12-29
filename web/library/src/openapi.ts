@@ -2337,6 +2337,12 @@ export default {
           "id": {
             "type": "string"
           },
+          "licenses": {
+            "items": {
+              "$ref": "#/components/schemas/License"
+            },
+            "type": "array"
+          },
           "max_zoom": {
             "format": "uint8",
             "maximum": 255,
@@ -2351,9 +2357,14 @@ export default {
           },
           "terrarium": {
             "type": "boolean"
+          },
+          "title": {
+            "type": "string"
           }
         },
         "required": [
+          "title",
+          "licenses",
           "terrarium",
           "id",
           "generation",

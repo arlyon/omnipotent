@@ -4,7 +4,7 @@ import { covered, coverageBounds, coverageCenter, ranked, resolveTile, terrainIm
 import { mapStyle, type Archive } from './map-style.ts';
 
 const archive = (id: string, bounds: number[] = [-180,-85,180,85], max_zoom = 15, generation = 1): Archive =>
-  ({id,bounds,max_zoom,generation,min_zoom:0,terrarium:false});
+  ({id,title:id,licenses:[],bounds,max_zoom,generation,min_zoom:0,terrarium:false});
 const signal = new AbortController().signal;
 const origin = 'http://offline.test';
 

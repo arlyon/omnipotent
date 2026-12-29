@@ -24,6 +24,8 @@ pub struct ModelFile {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub struct MapArchive {
+    pub title: String,
+    pub licenses: Vec<omnipotent_format::License>,
     pub terrarium: bool,
     pub id: String,
     pub generation: u64,

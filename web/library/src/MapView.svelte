@@ -9,6 +9,7 @@
   import { contains, coordinates, geoUri, normalize, type Position } from './geo.ts';
   import { covered, coverageBounds, coverageCenter, longitude, ranked, resolveTile, terrainImage, vectorTiers } from './map-tiles.ts';
   import Button from './ui/Button.svelte';
+  import SettingsPage from './ui/SettingsPage.svelte';
 
   let { archives, terrain, searchLibrary }: { archives: Archive[]; terrain: Archive[]; searchLibrary: (name: string) => void } = $props();
   type Place = { title: string; kind: string; point: Position; aliases: string; distance: number; rank: number };
@@ -18,7 +19,10 @@
   let marker: Marker | undefined;
   let archive = $state<Archive>();
   let coverage = $state('');
-  let credits = $state('');
+  let visibleSources = $state<Archive[]>([]);
+  let showCredits = $state(false);
+  const credits = $derived([...new Map(visibleSources.flatMap(a => a.licenses.map(l => [JSON.stringify(l), l] as const))).values()]);
+  const creditLine = $derived([...new Set(credits.map(l => l.attribution?.split('. ')[0] || l.name || l.identifier))].join(' · '));
   const installed = () => [...archives,...terrain];
   const motion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
   let selected = $state<Place>();
@@ -40,7 +44,7 @@
   let moved = $state(false);
   let timer: ReturnType<typeof setTimeout>;
   let candidates: Place[] | undefined;
-  const label = (id:string) => id === 'uk-map' ? 'United Kingdom' : id.replaceAll('-', ' ').replace(/\b\w/g, c => c.toUpperCase());
+  const label = (a:Archive) => a.title || a.id;
   const position = ([lon,lat]: Position) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
   const pin = (point: Position): Place => ({title:'Dropped pin',kind:'Coordinates',point,aliases:'',distance:0,rank:0});
   const distance = (meters:number) => meters < 1000 ? `${Math.round(meters)} m` : `${(meters/1000).toFixed(1)} km`;
@@ -136,12 +140,9 @@
           const shift = 360*Math.round((bounds.getCenter().lng-(w+e)/2)/360);
           return n >= bounds.getSouth() && s <= bounds.getNorth() && e+shift >= bounds.getWest() && w+shift <= bounds.getEast();
         });
-        const vector = visible.some(a => !a.terrarium), dem = visible.some(a => a.terrarium);
+        visibleSources = visible;
         coverage = !archives.length ? 'Terrain only installed · no streets or places' : !covered(archives,[instance.getCenter().lng,instance.getCenter().lat]) ? 'Map centre outside installed map bounds' : !covered(terrain,[instance.getCenter().lng,instance.getCenter().lat]) ? 'No installed terrain at map centre' : '';
-        credits = [
-          ...(vector ? ['© <a href="https://www.openstreetmap.org/copyright" rel="noreferrer" target="_blank">OpenStreetMap contributors</a>'] : []),
-          ...(dem ? ['<a href="https://mapterhorn.com/attribution" rel="noreferrer" target="_blank">Mapterhorn · elevation sources</a>'] : []),
-        ].join(' · ');
+
       }
       updateCoverage();
       instance.addControl(new NavigationControl({visualizePitch:true}), 'bottom-right');
@@ -203,7 +204,20 @@
 
 <div class="atlas" role="region" aria-label="Offline map">
   <div class="canvas" bind:this={canvas}></div>
-  <aside class="credits" aria-label="Map sources">{@html credits}</aside>
+  <aside class="credits" aria-label="Map sources">
+    <span>{creditLine}</span><button onclick={()=>showCredits=true}>Sources</button>
+  </aside>
+  {#if showCredits}
+    <SettingsPage title="Map sources" close={()=>showCredits=false}>
+        <p>Installed coverage intersecting this view: {visibleSources.map(label).join(', ') || 'None'}.</p>
+        {#each credits as l}
+          <h3>{l.name || l.identifier}</h3>
+          {#if l.attribution}<p>{l.attribution}</p>{/if}
+          {#if l.url?.startsWith('https://')}<a href={l.url} target="_blank" rel="noreferrer">{l.url}</a>{/if}
+        {/each}
+        {#each visibleSources.filter(a=>!a.licenses.length) as a}<p>{label(a)}: no licence supplied. No reuse rights assumed.</p>{/each}
+    </SettingsPage>
+  {/if}
   <div class="tools">
     <div class="finder" onfocusout={e=>{if (!e.currentTarget.contains(e.relatedTarget as Node | null)) focused=false;}}>
       <form onsubmit={event=>{event.preventDefault();lookUp();if(results[0])select(results[0]);}}>
@@ -225,9 +239,9 @@
       <div class="actions">
         {#if installed().length > 1}
           <select aria-label="Go to installed coverage" value={archive.id} onchange={e=>{const source=installed().find(a=>a.id===e.currentTarget.value);if(source)open(source);}}>
-            {#each installed() as a}<option value={a.id}>{label(a.id)}</option>{/each}
+            {#each installed() as a}<option value={a.id}>{label(a)}</option>{/each}
           </select>
-        {:else}<button onclick={fit} title="Fit map to coverage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg>{label(archive.id)}</button>{/if}
+        {:else}<button onclick={fit} title="Fit map to coverage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg>{label(archive)}</button>{/if}
         <button aria-label="Tilt map" aria-pressed={tilted} onclick={()=>map?.easeTo({pitch:tilted?0:48,duration:500*motion()})}>{tilted?'2D':'3D'}</button>
         {#if moved && installed().length > 1}<button onclick={fit}>Fit map</button>{/if}
       </div>
@@ -255,7 +269,9 @@
   :global(#app:has(.atlas) > header) { padding-inline:clamp(1rem,4vw,3rem); min-height:4.4rem; flex-shrink:0; }
   .atlas { position:relative; flex:1; min-height:0; isolation:isolate; background:#f2efe8; --shadow:0 2px 5px #3a322817,0 8px 24px #3a322814; }
   .canvas { position:absolute; inset:0; }
-  .credits { position:absolute; right:0; bottom:0; max-width:100%; padding:0 .4rem; background:#fffdf5df; color:var(--ink); font-size:.72rem; text-align:right; }
+  .credits { position:absolute; right:0; bottom:0; max-width:100%; display:flex; align-items:center; padding-left:.4rem; background:#fffdf5ed; color:var(--ink); font-size:.72rem; }
+  .credits span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .credits button { font:inherit; text-decoration:underline; color:inherit; border:0; background:none; cursor:pointer; padding:.4rem .55rem; }
   .canvas :global(.maplibregl-ctrl-bottom-right) { bottom:1.4rem; }
   .tools,.sheet { position:absolute; left:1.25rem; width:min(24rem, calc(100% - 2.5rem)); }
   .tools { top:1.25rem; z-index:2; pointer-events:none; }
