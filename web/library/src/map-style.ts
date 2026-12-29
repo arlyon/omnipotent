@@ -1,5 +1,6 @@
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification, RasterDEMSourceSpecification } from 'maplibre-gl';
 import type { readMaps } from './api.ts';
+import { vectorTiers } from './map-tiles.ts';
 
 export type Archive = Awaited<ReturnType<typeof readMaps>>[number];
 const kind: ExpressionSpecification = ['coalesce', ['get','kind'], ['get','pmap:kind'], ''];
@@ -34,15 +35,13 @@ function roads(kinds: string[], width: number, casing: boolean, color: string): 
   };
 }
 
-export function mapStyle(archive: Archive, terrain?: Archive): StyleSpecification {
-  const {id,generation,min_zoom,max_zoom,bounds} = archive;
-  const dem: RasterDEMSourceSpecification | undefined = terrain && {
+export function mapStyle(archives: Archive[], terrain: Archive[]): StyleSpecification {
+  const tiers = vectorTiers(archives);
+  const dem: RasterDEMSourceSpecification | undefined = terrain.length ? {
     type:'raster-dem', encoding:'terrarium', tileSize:512,
-    tiles:[`${location.origin}/tiles/${encodeURIComponent(terrain.id)}/${terrain.generation}/{z}/{x}/{y}`],
-    minzoom:terrain.min_zoom, maxzoom:terrain.max_zoom,
-    bounds:[terrain.bounds[0],terrain.bounds[1],terrain.bounds[2],terrain.bounds[3]],
-    attribution:'<a href="https://mapterhorn.com/attribution" rel="noreferrer" target="_blank">Mapterhorn · elevation sources</a>',
-  };
+    tiles:['atlas://terrain/{z}/{x}/{y}'],
+    minzoom:Math.min(...terrain.map(a => a.min_zoom)), maxzoom:Math.max(...terrain.map(a => a.max_zoom)),
+  } : undefined;
   // MapLibre needs separate tile managers for the mesh and the hillshade.
   const shade: LayerSpecification[] = dem ? [{id:'shade',type:'hillshade',source:'shade',
     paint:{'hillshade-exaggeration':.34,'hillshade-shadow-color':'#564b3b','hillshade-highlight-color':'#fffef4'}}] : [];
@@ -51,11 +50,11 @@ export function mapStyle(archive: Archive, terrain?: Archive): StyleSpecificatio
     roads(['medium_road'],22,edge,'#fffefa'),
     roads(['major_road','highway'],29,edge,'#ffefc8'),
   ]);
-  return {
+  const style: StyleSpecification = {
     version:8,
-    sources:{...(dem ? {elevation:dem,shade:{...dem}} : {}),local:{type:'vector', tiles:[`${location.origin}/tiles/${encodeURIComponent(id)}/${generation}/{z}/{x}/{y}`],
-      bounds:[bounds[0],bounds[1],bounds[2],bounds[3]], minzoom:min_zoom, maxzoom:max_zoom,
-      attribution:'© <a href="https://www.openstreetmap.org/copyright" rel="noreferrer" target="_blank">OpenStreetMap contributors</a>'}},
+    sources:{...(dem ? {elevation:dem,shade:{...dem}} : {}), ...Object.fromEntries(tiers.map(tier => [tier.id, {
+      type:'vector', tiles:[`atlas://vector/${tier.max}/{z}/{x}/{y}`], minzoom:tier.min, maxzoom:tier.max,
+    }]))},
     layers:[
       {id:'paper',type:'background',paint:{'background-color':'#f2efe8'}},
       {id:'cover',type:'fill',source:'local','source-layer':'landcover',paint:{'fill-color':['match',kind,['forest','wood','grassland'],'#c4d9be','#ede9dd']}},
@@ -86,4 +85,11 @@ export function mapStyle(archive: Archive, terrain?: Archive): StyleSpecificatio
       {id:'streets',type:'symbol',source:'local','source-layer':'roads',minzoom:13,filter:['has','name'],layout:{'symbol-placement':'line','text-field':['get','name'],'text-font':font,'text-size':zoom(10,13,13,18),'text-max-angle':25,'symbol-spacing':290},paint:{'text-color':'#6d6963','text-halo-width':1.55,'text-halo-color':'#fffefa'}},
     ],
   };
+  style.layers = style.layers.flatMap(layer => {
+    if (!('source' in layer) || layer.source !== 'local') return [layer];
+    // Paint coarse geometry first, but let the finest labels win collisions.
+    const order = layer.type === 'symbol' ? [...tiers].reverse() : tiers;
+    return order.map(tier => ({...layer, id:`${layer.id}-${tier.max}`, source:tier.id}));
+  });
+  return style;
 }

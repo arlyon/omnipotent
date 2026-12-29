@@ -198,7 +198,7 @@
       try {
         const installed = await readMaps();
         if (request !== articleRequest) return;
-        if (installed.some(item => !item.terrarium)) MapView = (await import('./MapView.svelte')).default;
+        if (installed.length) MapView = (await import('./MapView.svelte')).default;
         if (request === articleRequest) archives = installed;
       } catch (cause) { if (request === articleRequest) mapError = message(cause); }
       return;
@@ -280,8 +280,8 @@
   </section>
 {:else if page === 'map'}
   {#if mapError}<section><p role="alert">{mapError}</p><Button onclick={() => showRoute()}>Retry</Button></section>
-  {:else if archives?.some(item => !item.terrarium) && MapView}<MapView archives={archives.filter(item => !item.terrarium)} terrain={archives.filter(item => item.terrarium)} {searchLibrary} />
-  {:else if archives}<section><h1>Offline maps</h1><p>{archives.length ? 'Terrain is installed. Add a vector map to view it.' : 'No map collections installed.'}</p>{#if directory}<a href="/settings#collections" onclick={navigate}>Browse collections</a>{/if}</section>
+  {:else if archives?.length && MapView}<MapView archives={archives.filter(item => !item.terrarium)} terrain={archives.filter(item => item.terrarium)} {searchLibrary} />
+  {:else if archives}<section><h1>Offline maps</h1><p>No map collections installed.</p>{#if directory}<a href="/settings#collections" onclick={navigate}>Browse collections</a>{/if}</section>
   {:else}<section><p role="status">Opening maps…</p></section>{/if}
 {:else if page === 'article'}
   <section class="article-page" aria-label="Article">

@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { navigation, embedded, deviceFetch } from '../../shared/device.ts';
+  import { navigation, deviceFetch } from '../../shared/device.ts';
   const {location, history} = navigation();
   import { addProtocol, removeProtocol, Map as Atlas, Marker, GeolocateControl, NavigationControl, ScaleControl, LngLat, setWorkerUrl, type GeoJSONFeature } from 'maplibre-gl';
   import worker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
   import 'maplibre-gl/dist/maplibre-gl.css';
   import { landmarkIcon, mapStyle, type Archive } from './map-style.ts';
   import { contains, coordinates, geoUri, normalize, type Position } from './geo.ts';
+  import { covered, coverageBounds, coverageCenter, longitude, ranked, resolveTile, terrainImage, vectorTiers } from './map-tiles.ts';
   import Button from './ui/Button.svelte';
 
   let { archives, terrain, searchLibrary }: { archives: Archive[]; terrain: Archive[]; searchLibrary: (name: string) => void } = $props();
@@ -16,6 +17,10 @@
   let map: Atlas | undefined;
   let marker: Marker | undefined;
   let archive = $state<Archive>();
+  let coverage = $state('');
+  let credits = $state('');
+  const installed = () => [...archives,...terrain];
+  const motion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
   let selected = $state<Place>();
   let copyStatus = $state('');
   async function copyPin(item: Place) {
@@ -49,7 +54,7 @@
     const line = g.type === 'LineString' ? g.coordinates : g.type === 'MultiLineString' ? g.coordinates[0] : undefined;
     const xy = g.type === 'Point' ? g.coordinates : line?.[Math.floor(line.length/2)];
     if (!xy) return;
-    const point: Position = [xy[0],xy[1]];
+    const point: Position = [longitude(xy[0]),xy[1]];
     const kind = String(p.kind || p['pmap:kind'] || 'place').replaceAll('_',' ');
     const rank = Number(p.min_zoom ?? p['pmap:min_zoom'] ?? 17);
     return { title, point, kind, aliases: normalize(`${title} ${p.name || ''} ${kind}`),
@@ -66,9 +71,11 @@
       const unique = new Map<string,Place>();
       const bounds = map.getBounds();
       for (const sourceLayer of ['places','pois','roads']) {
-        for (const feature of map.querySourceFeatures('local', {sourceLayer})) {
+        for (const feature of vectorTiers(archives).flatMap(tier => map!.querySourceFeatures(tier.id, {sourceLayer}))) {
           const item = place(feature);
-          if (!item || !bounds.contains(item.point)) continue;
+          if (!item) continue;
+          const visiblePoint: Position = [item.point[0] + 360*Math.round((map.getCenter().lng-item.point[0])/360),item.point[1]];
+          if (!bounds.contains(visiblePoint)) continue;
           const key = `${item.title}:${item.kind}`;
           if (item.distance < (unique.get(key)?.distance ?? Infinity)) unique.set(key,item);
         }
@@ -93,9 +100,9 @@
   }
   function select(item: Place, fly = true) {
     dismiss();
-    const source = archive && contains(archive.bounds,item.point) ? archive : archives.find(a => contains(a.bounds,item.point));
-    if (!source) { error = 'Outside the installed maps. Try another location.'; return; }
-    if (source.id !== archive?.id) open(source);
+    item = {...item, point:[longitude(item.point[0]),item.point[1]]};
+    const source = ranked(installed()).find(a => contains(a.bounds,item.point));
+    if (!source) { error = 'Outside the installed coverage. Try another location.'; return; }
     if (!map) return;
     error = ''; selected = item; query = ''; copyStatus = '';
     marker?.remove();
@@ -103,27 +110,40 @@
     element.className='map-pin';
     marker = new Marker({element,anchor:'bottom'}).setLngLat(item.point).addTo(map);
     history.replaceState({},'',`/map?archive=${encodeURIComponent(source.id)}&at=${geoUri(item.point).slice(4)}`);
-    if (fly) map.flyTo({center:item.point, zoom:Math.max(map.getZoom(),Math.min(16,source.max_zoom+1)), duration:700, offset:offset()});
+    if (fly) map.flyTo({center:item.point, zoom:Math.max(map.getZoom(),Math.min(16,source.max_zoom+1)), duration:700*motion(), offset:offset()});
   }
   function offset(): Position { return canvas.clientWidth > 800 ? [80,0] : [0,-45]; }
   function fit() {
     if (!map || !archive) return;
-    const [w,s,e,n] = archive.bounds;
-    map.fitBounds([[w,s],[e,n]],{padding:28,duration:600,bearing:0,pitch:0});
+    map.fitBounds(coverageBounds(archive),{padding:28,duration:600*motion(),bearing:map.getBearing(),pitch:map.getPitch()});
   }
   function open(source: Archive) {
-    marker?.remove(); map?.remove(); map=undefined; candidates=undefined;
-    archive=source; selected=undefined; moved=false; tilted=false; error=''; loading=true;
+    archive=source;
+    if (map) { fit(); return; }
+    candidates=undefined; error=''; loading=true;
     const [w,s,e,n] = source.bounds;
-    const dem = terrain.find(item => item.bounds.every((value,i) => value === source.bounds[i]));
     const regional = e-w > 1 || n-s > 1;
     try {
-      const instance = new Atlas({ container:canvas, style:mapStyle(source,dem),
-        transformRequest: url => ({url: embedded && url.startsWith(`${location.origin}/tiles/`) ? url.replace(location.origin,'device://local') : url}),
-        center:source.id === 'uk-map' ? [-2.5,54.5] : [(w+e)/2,(s+n)/2],
-        maxBounds:[[w,s],[e,n]], zoom:Math.min(regional ? 6 : 14.6,source.max_zoom), minZoom:source.min_zoom, maxZoom:Math.min(22,source.max_zoom+4),
-        attributionControl:{compact:true}, renderWorldCopies:false, maxPitch:58, fadeDuration:220 });
+      const instance = new Atlas({ container:canvas, style:mapStyle(archives,terrain),
+        center:coverageCenter(source),
+        zoom:Math.min(regional ? 6 : 14.6,source.max_zoom), minZoom:0, maxZoom:22,
+        attributionControl:false, renderWorldCopies:true, maxPitch:58, fadeDuration:220*motion() });
       map = instance;
+      function updateCoverage() {
+        const bounds = instance.getBounds();
+        const visible = installed().filter(a => {
+          const [[w,s],[e,n]] = coverageBounds(a);
+          const shift = 360*Math.round((bounds.getCenter().lng-(w+e)/2)/360);
+          return n >= bounds.getSouth() && s <= bounds.getNorth() && e+shift >= bounds.getWest() && w+shift <= bounds.getEast();
+        });
+        const vector = visible.some(a => !a.terrarium), dem = visible.some(a => a.terrarium);
+        coverage = !archives.length ? 'Terrain only installed · no streets or places' : !covered(archives,[instance.getCenter().lng,instance.getCenter().lat]) ? 'Map centre outside installed map bounds' : !covered(terrain,[instance.getCenter().lng,instance.getCenter().lat]) ? 'No installed terrain at map centre' : '';
+        credits = [
+          ...(vector ? ['© <a href="https://www.openstreetmap.org/copyright" rel="noreferrer" target="_blank">OpenStreetMap contributors</a>'] : []),
+          ...(dem ? ['<a href="https://mapterhorn.com/attribution" rel="noreferrer" target="_blank">Mapterhorn · elevation sources</a>'] : []),
+        ].join(' · ');
+      }
+      updateCoverage();
       instance.addControl(new NavigationControl({visualizePitch:true}), 'bottom-right');
       const locate = new GeolocateControl({trackUserLocation:true,showAccuracyCircle:true});
       locate.on('outofmaxbounds',()=>error='Your location is outside this map.');
@@ -135,48 +155,55 @@
       });
       instance.on('load',()=>{loading=false;lookUp();});
       instance.on('pitchend',()=>{
-        if (dem && instance.getSource('elevation')) {
+        if (terrain.length && instance.getSource('elevation')) {
           const active = instance.getPitch() > 5;
           if (active !== !!instance.getTerrain()) instance.setTerrain(active ? {source:'elevation',exaggeration:1} : null);
         }
-        if (instance.getLayer('relief')) instance.setPaintProperty('relief','fill-extrusion-opacity',instance.getPitch() > 5 ? .93 : 0);
+        for (const tier of vectorTiers(archives)) instance.setPaintProperty(`relief-${tier.max}`,'fill-extrusion-opacity',instance.getPitch() > 5 ? .93 : 0);
       });
       instance.on('error', e=>{console.warn('Local map:',e.error.message);loading=false;error='Some map data could not be displayed.';});
       instance.on('movestart',()=>{dismiss();moved=true;});
-      instance.on('moveend',()=>{candidates=undefined; tilted=instance.getPitch()>5;});
+      instance.on('moveend',()=>{candidates=undefined; tilted=instance.getPitch()>5;updateCoverage();});
       instance.on('idle',()=>{candidates=undefined;lookUp();});
       instance.on('click',e=>{
         if (focused) {dismiss();return;}
-        const features=instance.queryRenderedFeatures(e.point,{layers:['points','landmarks','districts','streets']});
+        const features=instance.queryRenderedFeatures(e.point,{layers:vectorTiers(archives).flatMap(tier => ['points','landmarks','districts','streets'].map(id => `${id}-${tier.max}`))});
         const match=features.map(place).find(item=>item!==undefined);
         const point: Position = [e.lngLat.lng,e.lngLat.lat];
         const item = match && match.kind.endsWith('road') ? {...match,point} : match ?? pin(point);
         select(item,false);
-        instance.easeTo({center:item.point,duration:420,offset:offset()});
+        instance.easeTo({center:item.point,duration:420*motion(),offset:offset()});
       });
     } catch (cause) {
       console.warn(cause); loading=false; error='Map rendering unavailable. This view requires WebGL 2.';
     }
   }
   onMount(()=>{
-    if (embedded) addProtocol('device',async ({url},controller)=>{
-      const res=await deviceFetch(url.replace('device://local',location.origin),{signal:controller.signal});
-      if (!res.ok) throw Error(`Tile unavailable (${res.status})`);
-      return {data:await res.arrayBuffer()};
+    addProtocol('atlas',async ({url},controller)=>{
+      const address = new URL(url);
+      const parts = address.pathname.split('/').filter(Boolean).map(Number);
+      const dem = address.hostname === 'terrain';
+      if ((!dem && address.hostname !== 'vector') || parts.length !== (dem ? 3 : 4)) throw Error('Invalid atlas tile URL');
+      const [z,x,y] = parts.slice(dem ? 0 : 1);
+      const tile = {z,x,y};
+      const sources = dem ? terrain : archives.filter(a => a.max_zoom === parts[0]);
+      const resolved = await resolveTile(sources,tile,deviceFetch,location.origin,controller.signal,dem);
+      return {data:dem ? await terrainImage(tile,resolved) : resolved?.data ?? new ArrayBuffer(0)};
     });
     setWorkerUrl(new URL(worker,window.location.href).href);
     const at = coordinates(params.get('at') ?? '');
-    const source = archives.find(a=>a.id===params.get('archive')) ?? (at && archives.find(a=>contains(a.bounds,at))) ?? archives[0];
+    const source = installed().find(a=>a.id===params.get('archive')) ?? (at && installed().find(a=>contains(a.bounds,at))) ?? installed()[0];
     if (params.has('at') && !at) query = params.get('at') ?? '';
     open(source);
     if (at) select(pin(at));
     else if (params.has('at')) error='Use latitude, longitude in decimal degrees.';
-    return ()=>{clearTimeout(timer);marker?.remove();map?.remove();if (embedded) removeProtocol('device');};
+    return ()=>{clearTimeout(timer);marker?.remove();map?.remove();removeProtocol('atlas');};
   });
 </script>
 
 <div class="atlas" role="region" aria-label="Offline map">
   <div class="canvas" bind:this={canvas}></div>
+  <aside class="credits" aria-label="Map sources">{@html credits}</aside>
   <div class="tools">
     <div class="finder" onfocusout={e=>{if (!e.currentTarget.contains(e.relatedTarget as Node | null)) focused=false;}}>
       <form onsubmit={event=>{event.preventDefault();lookUp();if(results[0])select(results[0]);}}>
@@ -196,15 +223,16 @@
     </div>
     {#if !focused && archive}
       <div class="actions">
-        {#if archives.length > 1}
-          <select aria-label="Installed map" value={archive.id} onchange={e=>{const source=archives.find(a=>a.id===e.currentTarget.value);if(source){open(source);clear();}}}>
-            {#each archives as a}<option value={a.id}>{label(a.id)}</option>{/each}
+        {#if installed().length > 1}
+          <select aria-label="Go to installed coverage" value={archive.id} onchange={e=>{const source=installed().find(a=>a.id===e.currentTarget.value);if(source)open(source);}}>
+            {#each installed() as a}<option value={a.id}>{label(a.id)}</option>{/each}
           </select>
         {:else}<button onclick={fit} title="Fit map to coverage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg>{label(archive.id)}</button>{/if}
-        <button aria-label="Tilt map" aria-pressed={tilted} onclick={()=>map?.easeTo({pitch:tilted?0:48,duration:500})}>{tilted?'2D':'3D'}</button>
-        {#if moved && archives.length > 1}<button onclick={fit}>Fit map</button>{/if}
+        <button aria-label="Tilt map" aria-pressed={tilted} onclick={()=>map?.easeTo({pitch:tilted?0:48,duration:500*motion()})}>{tilted?'2D':'3D'}</button>
+        {#if moved && installed().length > 1}<button onclick={fit}>Fit map</button>{/if}
       </div>
     {/if}
+    {#if coverage && !error}<p class="message" role="status">{coverage}</p>{/if}
     {#if error}<p class="message" role="alert">{error}</p>{:else if loading}<p class="message" role="status">Drawing map…</p>{/if}
   </div>
   {#if selected && !focused}
@@ -227,6 +255,8 @@
   :global(#app:has(.atlas) > header) { padding-inline:clamp(1rem,4vw,3rem); min-height:4.4rem; flex-shrink:0; }
   .atlas { position:relative; flex:1; min-height:0; isolation:isolate; background:#f2efe8; --shadow:0 2px 5px #3a322817,0 8px 24px #3a322814; }
   .canvas { position:absolute; inset:0; }
+  .credits { position:absolute; right:0; bottom:0; max-width:100%; padding:0 .4rem; background:#fffdf5df; color:var(--ink); font-size:.72rem; text-align:right; }
+  .canvas :global(.maplibregl-ctrl-bottom-right) { bottom:1.4rem; }
   .tools,.sheet { position:absolute; left:1.25rem; width:min(24rem, calc(100% - 2.5rem)); }
   .tools { top:1.25rem; z-index:2; pointer-events:none; }
   .finder,.actions button,.actions select,.sheet,.message { background:var(--paper); color:var(--ink); border:1px solid #3932281c; border-radius:1.4rem; box-shadow:var(--shadow); pointer-events:auto; }
