@@ -762,6 +762,51 @@ fn enqueue_while_writing_preserves_durable_sector_and_active_transfer() {
     assert_eq!(d.installed().len(), 2);
 }
 #[test]
+fn external_queue_metadata_survives_torn_switch_growth_and_reclamation() {
+    use omnipotent_sync::device::{Settings, flash::Volume};
+    let settings = |count: usize| -> Settings {
+        let items: Vec<_> = (0..count).map(|i| json!({
+            "target":{"publisher":hex(&[42;32]),"id":format!("area-{i}"),"generation":1,"sha256":hex(&[5;32])},
+            "bytes":4096,"paused":false,"error":null
+        })).collect();
+        serde_json::from_value(json!({"indexes":[],"subscriptions":[],"observed":[],
+            "downloads":{"paused":true,"items":items}}))
+        .unwrap()
+    };
+    let mut v = Volume::open(Nor::blank()).unwrap();
+    let free = v.free().unwrap().0;
+    v.configure(settings(1284)).unwrap();
+    let remaining = v.free().unwrap().0;
+    assert!(free - remaining > 2 * 16384);
+    let mut v = Volume::open(v.into_flash()).unwrap();
+    assert_eq!(
+        serde_json::to_value(v.settings()).unwrap()["downloads"]["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1284
+    );
+    v.configure(settings(1283)).unwrap();
+    let nor = v.into_flash();
+    nor.tear.set(true);
+    let mut v = Volume::open(nor).unwrap();
+    assert_eq!(v.configure(settings(2000)), Err(Error::Io));
+    let mut v = Volume::open(v.into_flash()).unwrap();
+    assert_eq!(
+        serde_json::to_value(v.settings()).unwrap()["downloads"]["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1283
+    );
+    v.configure(settings(2000)).unwrap();
+    assert!(v.free().unwrap().0 < remaining);
+    v.configure(settings(1)).unwrap();
+    let v = Volume::open(v.into_flash()).unwrap();
+    assert_eq!(v.free().unwrap().0, free);
+}
+
+#[test]
 fn installation_and_subscriptions_are_limited_by_storage_not_count() {
     use omnipotent_sync::{catalog::Action, library::Backend};
     let (mut net, files) = areas(17, 4096);

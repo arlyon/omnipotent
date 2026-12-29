@@ -607,7 +607,7 @@ fn fetch_index(
     atomic(&path, &serde_json::to_vec(&c)?, true)?;
     Ok(index)
 }
-fn registry_agent() -> ureq::Agent {
+pub fn registry_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .max_redirects(0)
         .timeout_connect(Some(Duration::from_secs(15)))

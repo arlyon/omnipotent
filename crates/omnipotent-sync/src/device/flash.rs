@@ -10,12 +10,13 @@ pub const SECTOR: usize = 4096;
 // OMF1 fixes the start of payload data at sector eight. Each atomic
 // metadata bank owns half that prefix so a torn write cannot destroy the
 // other epoch. Moving this boundary without relocating live extents could
-// overwrite installed content. Reject only an encoded bank that cannot fit;
-// there is deliberately no collection-count limit.
+// overwrite installed content. Large roots use the same atomic banks as
+// pointers to two reserved, alternating copies in the allocation area.
 const BANK: usize = SECTOR * 4;
 const DATA: usize = BANK * 2;
 const HEADER: usize = 48;
 const MAGIC: &[u8; 4] = b"OMF1";
+const EXTERNAL: &[u8; 4] = b"OMF2";
 const CHECKPOINT: usize = SECTOR * 64;
 
 /// An exclusively reserved partition, not an absolute address space. `replace`
@@ -41,8 +42,39 @@ struct Pending {
     item: Installed,
     written: usize,
 }
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct External {
+    offset: usize,
+    slot: usize,
+    bytes: usize,
+    digest: Hash,
+}
+impl External {
+    fn extent(self, capacity: usize) -> Result<(usize, usize)> {
+        if self.slot % SECTOR != 0 || self.bytes == 0 || self.bytes > self.slot {
+            return Err(Error::Integrity);
+        }
+        let length = self.slot.checked_mul(2).ok_or(Error::Integrity)?;
+        if self.offset < DATA
+            || self.offset % SECTOR != 0
+            || self
+                .offset
+                .checked_add(length)
+                .is_none_or(|end| end > capacity)
+        {
+            return Err(Error::Integrity);
+        }
+        Ok((self.offset, length))
+    }
+    fn address(self, bank: usize, capacity: usize) -> Result<usize> {
+        let (offset, length) = self.extent(capacity)?;
+        Ok(offset + bank * (length / 2))
+    }
+}
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Root {
+    #[serde(skip)]
+    external: Option<External>,
     settings: Settings,
     active: Vec<Installed>,
     pending: Option<Pending>,
@@ -64,6 +96,9 @@ impl Root {
         let mut cursor = DATA;
         let mut gaps = Vec::new();
         let mut extents = Vec::new();
+        if let Some(external) = self.external {
+            extents.push(external.extent(capacity)?);
+        }
         for item in self
             .active
             .iter()
@@ -121,7 +156,7 @@ fn load<F: Flash>(flash: &mut F, bank: usize) -> Result<Option<(u64, Root)>> {
         return Ok(None);
     }
     let n = u32::from_le_bytes(head[12..16].try_into().unwrap()) as usize;
-    if &head[..4] != MAGIC || n > BANK - HEADER {
+    if (&head[..4] != MAGIC && &head[..4] != EXTERNAL) || n > BANK - HEADER {
         return Err(Error::Integrity);
     }
     let mut data = vec![0; 16 + n];
@@ -134,7 +169,24 @@ fn load<F: Flash>(flash: &mut F, bank: usize) -> Result<Option<(u64, Root)>> {
     if epoch == 0 || epoch as usize % 2 != bank {
         return Err(Error::Integrity);
     }
-    let root: Root = serde_json::from_slice(&data[16..]).map_err(|_| Error::Integrity)?;
+    let root: Root = if &head[..4] == EXTERNAL {
+        let pointer: External =
+            serde_json::from_slice(&data[16..]).map_err(|_| Error::Integrity)?;
+        let start = pointer.address(bank, flash.capacity())?;
+        let mut body = Vec::new();
+        body.try_reserve_exact(pointer.bytes)
+            .map_err(|_| Error::Space)?;
+        body.resize(pointer.bytes, 0);
+        flash.read(start, &mut body)?;
+        if sha256(&body) != pointer.digest {
+            return Err(Error::Integrity);
+        }
+        let mut root: Root = serde_json::from_slice(&body).map_err(|_| Error::Integrity)?;
+        root.external = Some(pointer);
+        root
+    } else {
+        serde_json::from_slice(&data[16..]).map_err(|_| Error::Integrity)?
+    };
     root.gaps(flash.capacity())?;
     for p in root.pending.iter().chain(&root.parked) {
         if p.written as u64 > p.item.release.bytes
@@ -304,11 +356,60 @@ impl<F: Flash> Volume<F> {
         if let (Some(p), Some(n)) = (&mut next.pending, live) {
             p.written = n;
         }
-        if body.len() > BANK - HEADER {
-            return Err(Error::Space);
-        }
+        let bank = epoch as usize % 2;
+        let capacity = self.flash.capacity();
+        let (magic, body) = if body.len() > BANK - HEADER {
+            let slot = occupied(body.len() as u64)?;
+            let pair = slot.checked_mul(2).ok_or(Error::Space)?;
+            let (offset, slot) = match self.root.external {
+                // Keep the previous stride when shrinking, so removal on a full
+                // volume never needs an extra extent or overwrites the live copy.
+                Some(old) if old.slot >= slot => (old.offset, old.slot),
+                _ => {
+                    // A removed payload is still owned by the previous epoch until
+                    // the final bank switch. Use space free in BOTH snapshots.
+                    let old = self.root.gaps(capacity)?;
+                    let new = next.gaps(capacity)?;
+                    let mut i = 0;
+                    let offset = new
+                        .into_iter()
+                        .find_map(|(start, length)| {
+                            while i < old.len() && old[i].0 < start + length {
+                                let (a, n) = old[i];
+                                let at = start.max(a);
+                                if (a + n).min(start + length).saturating_sub(at) >= pair {
+                                    return Some(at);
+                                }
+                                if a + n > start + length {
+                                    break;
+                                }
+                                i += 1;
+                            }
+                            None
+                        })
+                        .ok_or(Error::Space)?;
+                    (offset, slot)
+                }
+            };
+            let pointer = External {
+                offset,
+                slot,
+                bytes: body.len(),
+                digest: sha256(&body),
+            };
+            next.external = Some(pointer);
+            next.gaps(capacity)?;
+            self.stage_cache(pointer.address(bank, capacity)?, &body)?;
+            (
+                EXTERNAL,
+                serde_json::to_vec(&pointer).map_err(|_| Error::Invalid)?,
+            )
+        } else {
+            next.external = None;
+            (MAGIC, body)
+        };
         let mut data = Vec::with_capacity(BANK);
-        data.extend(MAGIC);
+        data.extend(magic);
         data.extend(epoch.to_le_bytes());
         data.extend((body.len() as u32).to_le_bytes());
         data.extend(&body);
@@ -316,7 +417,6 @@ impl<F: Flash> Volume<F> {
         data.resize((HEADER + body.len()).next_multiple_of(SECTOR), 0xff);
         data.copy_within(16..16 + body.len(), HEADER);
         data[16..HEADER].copy_from_slice(&digest);
-        let bank = epoch as usize % 2;
         // Write header last. On ambiguous I/O failure only a remount can safely
         // decide which generation owns each extent.
         self.poisoned = true;

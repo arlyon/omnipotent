@@ -228,12 +228,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     )?;
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port.parse::<u16>()?)).await?;
     println!("http://{}", listener.local_addr()?);
-    let mut web = Web(ureq::Agent::config_builder()
-        .max_redirects(0)
-        .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_recv_body(Some(Duration::from_secs(60)))
-        .build()
-        .into());
+    let mut web = Web(omnipotent_pack::registry::registry_agent());
     let serve = async {
         let mut work = Box::new(Work::NEW);
         let mut cache = vec![0; 512 * 1024];
