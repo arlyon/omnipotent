@@ -25,7 +25,6 @@ impl Page {
             || self.first > self.last
             || self.bytes == 0
             || self.bytes > omnipotent_format::package::MAX_RECORD_BYTES
-            || (self.bytes > MAX_INDEX && self.first != self.last)
         {
             return Err(Error::Invalid);
         }
@@ -90,40 +89,70 @@ impl Index {
             return Ok(root);
         }
         root.collections.clear();
-        let mut rows = self.collections.as_slice();
-        while !rows.is_empty() {
-            let mut n = 0;
-            let mut bytes = 2;
-            for r in rows {
-                let len =
-                    serde_json::to_vec(r).map_err(|_| Error::Invalid)?.len() + usize::from(n > 0);
-                // A single long membership list is one OMNIBIN record. It
-                // may exceed the normal page target, but cannot be split
-                // across independently selectable catalogue entries.
-                if n > 0 && rows[n - 1].id != r.id && bytes + len > MAX_INDEX {
-                    break;
-                }
-                n += 1;
-                bytes += len;
+        // The root has to fit the discovery buffer. Page bodies, unlike the
+        // root, use the ordinary streaming object path. Grow their target only
+        // when the range directory would overflow. Plan before invoking write:
+        // a failed fit must not publish orphan pages or consume flash space.
+        let rows = &self.collections;
+        let mut groups = Vec::new();
+        let mut start = 0;
+        while start < rows.len() {
+            let mut end = start + 1;
+            while end < rows.len() && rows[end].id == rows[start].id {
+                end += 1;
             }
-            if n == 0 {
+            let bytes = serde_json::to_vec(&rows[start..end])
+                .map_err(|_| Error::Invalid)?
+                .len();
+            if bytes > omnipotent_format::package::MAX_RECORD_BYTES {
                 return Err(Error::TooLarge);
             }
-            let data = serde_json::to_vec(&rows[..n]).map_err(|_| Error::Invalid)?;
-            let page = Page {
-                first: rows[0].id.clone(),
-                last: rows[n - 1].id.clone(),
-                digest: hex(&sha256(&data)),
-                bytes: data.len(),
-            };
-            page.parse(&self.publisher, &data)?;
-            write(&page, &data)?;
-            root.pages.push(page);
-            rows = &rows[n..];
+            groups.push((end, bytes));
+            start = end;
+        }
+        let mut target = MAX_INDEX;
+        let mut ends = Vec::new();
+        loop {
+            ends.clear();
+            root.pages.clear();
+            let mut start = 0;
+            let mut next = groups.iter().copied().peekable();
+            while let Some((mut end, mut bytes)) = next.next() {
+                // Adjacent arrays share one comma in place of their ][.
+                while let Some(&(after, size)) = next.peek() {
+                    if bytes + size - 1 > target {
+                        break;
+                    }
+                    bytes += size - 1;
+                    end = after;
+                    next.next();
+                }
+                root.pages.push(Page {
+                    first: rows[start].id.clone(),
+                    last: rows[end - 1].id.clone(),
+                    digest: "0".repeat(64),
+                    bytes,
+                });
+                ends.push(end);
+                start = end;
+            }
+            if fits(&root)? {
+                break;
+            }
+            let limit = omnipotent_format::package::MAX_RECORD_BYTES;
+            if target == limit {
+                return Err(Error::TooLarge);
+            }
+            target = (target * 2).min(limit);
         }
         root.validate_pages()?;
-        if !fits(&root)? {
-            return Err(Error::TooLarge);
+        let mut start = 0;
+        for (page, end) in root.pages.iter_mut().zip(ends) {
+            let data = serde_json::to_vec(&rows[start..end]).map_err(|_| Error::Invalid)?;
+            page.digest = hex(&sha256(&data));
+            page.parse(&self.publisher, &data)?;
+            write(page, &data)?;
+            start = end;
         }
         Ok(root)
     }

@@ -193,6 +193,52 @@ impl Network for Net {
     }
 }
 #[test]
+fn catalogue_pages_scale_beyond_the_flat_directory_ceiling() {
+    use omnipotent_sync::MAX_INDEX;
+    let net = Net::new(1, 4096);
+    let mut index = serde_json::from_slice::<SignedIndex>(&net.root)
+        .unwrap()
+        .index;
+    let example = index.collections.pop().unwrap();
+    let key = SigningKey::from_bytes(&[73; 32]);
+    for count in [100, 1000, 10_000, 20_000] {
+        index.collections = (0..count)
+            .map(|i| Release {
+                id: format!("region-{i:05}-terrain"),
+                ..example.clone()
+            })
+            .collect();
+        let mut pages = std::collections::BTreeMap::new();
+        let signed = index
+            .publish(
+                |page, bytes| {
+                    assert!(pages.insert(page.path(), bytes.to_vec()).is_none());
+                    Ok(())
+                },
+                |message| key.sign(message).to_bytes(),
+            )
+            .unwrap();
+        let root = SignedIndex::verify(&signed, key.verifying_key().as_bytes()).unwrap();
+        assert!(signed.len() <= MAX_INDEX);
+        assert_eq!(root.pages.len(), pages.len());
+        let largest = pages.values().map(Vec::len).max().unwrap_or(0);
+        eprintln!(
+            "{count} rows: {} root bytes, {} pages, {largest} largest page",
+            signed.len(),
+            pages.len()
+        );
+        if count == 20_000 {
+            assert!(largest > MAX_INDEX);
+        }
+        let restored = root
+            .hydrate(|page| pages.remove(&page.path()).ok_or(Error::NotFound))
+            .unwrap();
+        assert_eq!(restored.collections, index.collections);
+        assert!(pages.is_empty());
+    }
+}
+
+#[test]
 fn paged_catalogue_survives_reboot_without_materialising_the_entire_index() {
     use omnipotent_sync::{MAX_INDEX, discovery::Member, library::Backend};
     let mut net = Net::new(1, 4096);
