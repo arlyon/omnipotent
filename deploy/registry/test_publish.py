@@ -1,0 +1,167 @@
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from botocore.exceptions import ClientError
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+
+import publish
+
+PACK = os.getenv('PACK', 'target/debug/omnipotent-pack')
+
+
+class Bucket:
+    """Exercise the real Origin against conditional single-part S3 operations."""
+    def __init__(self):
+        self.data = {}
+        self.writes = []
+        self.interrupt = None
+
+    def head_object(self, Key, **kwargs):
+        if Key not in self.data:
+            raise ClientError({'Error': {'Code': 'NoSuchKey'},
+                               'ResponseMetadata': {'HTTPStatusCode': 404}}, 'HeadObject')
+        data = self.data[Key]
+        return {'ETag': '"' + hashlib.md5(data).hexdigest() + '"', 'ContentLength': len(data)}
+
+    def get_object(self, Key, **kwargs):
+        if Key.startswith('chunks/'):
+            raise AssertionError('publisher downloaded a payload')
+        return {**self.head_object(Key), 'Body': io.BytesIO(self.data[Key])}
+
+    def put_object(self, Key, Body, **kwargs):
+        if self.interrupt == Key:
+            raise ConnectionError(Key)
+        if Key in self.data:
+            if kwargs.get('IfMatch') != self.head_object(Key)['ETag']:
+                raise ClientError({'Error': {'Code': 'PreconditionFailed'},
+                                   'ResponseMetadata': {'HTTPStatusCode': 412}}, 'PutObject')
+        else:
+            assert kwargs['IfNoneMatch'] == '*'
+        self.writes.append(Key)
+        self.data[Key] = Body.read()
+
+
+def stage(root, name, fill):
+    native = bytearray(512)
+    native[:8] = b'PMTiles\x03'
+    struct.pack_into('<8Q', native, 8, 127, 5, 132, 2, 134, 0, 134, 378)
+    native[97:102] = bytes([1, 1, 1, 0, 1])
+    native[127:134] = bytes([1, 0, 1, 1, 1]) + b'{}'
+    native[134:] = bytes([fill])*378
+    source = root.parent / 'test.pmtiles'
+    source.write_bytes(native)
+    subprocess.run([PACK, 'registry', 'stage', '--root', root, '--id', name,
+                    '--key', root.parent/'key.der', '--input', source],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
+class Publication(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.root = self.base / 'public'
+        key = Ed25519PrivateKey.generate()
+        self.pin = key.public_key().public_bytes_raw().hex()
+        (self.base/'key.der').write_bytes(key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, NoEncryption()))
+        self.bucket = Bucket()
+        with patch.object(publish.boto3, 'client', return_value=self.bucket):
+            self.origin = publish.Origin('test')
+        self.enterContext(patch.object(publish, 'CHUNK', 1024))
+        self.enterContext(patch('builtins.print'))
+
+    def deploy(self, command='push'):
+        publish.run(command, self.root, self.pin, self.origin)
+
+    def test_paged_sparse_checkout_diff_and_noop(self):
+        for i in range(40):
+            stage(self.root, f'c{i}', i)
+        self.deploy()
+        self.root = self.base / 'sparse'
+        self.root.mkdir()
+        self.deploy('pull')
+        page = next(self.root.glob('pages/*.json'))
+        original = page.read_bytes()
+        page.write_bytes(b'[]')
+        with self.assertRaisesRegex(ValueError, 'bad pages/'):
+            self.deploy('diff')
+        page.write_bytes(original)
+        self.assertFalse((self.root/'objects').exists())
+        stage(self.root, 'c0', 123)
+        self.bucket.writes.clear()
+        self.deploy('diff')
+        self.assertEqual(self.bucket.writes, [])
+        self.deploy()
+        self.assertEqual(self.bucket.writes[-1], 'index.json')
+        self.assertEqual(sum(k.startswith('objects/') for k in self.bucket.writes), 1)
+        self.assertIn('collections/c0/releases/2.json', self.bucket.writes)
+        self.bucket.writes.clear()
+        self.deploy()
+        self.assertEqual(self.bucket.writes, [])
+        with self.assertRaises(ValueError):
+            self.deploy('pull')
+
+    def test_only_index_then_stage_and_resume(self):
+        stage(self.root, 'first', 1)
+        self.deploy()
+        before = self.bucket.data['index.json']
+        self.root = self.base / 'delta'
+        self.root.mkdir()
+        (self.root/'index.json').write_bytes(before)
+        stage(self.root, 'second', 2)
+        stage(self.root, 'second', 3)
+        self.bucket.interrupt = 'collections/second/releases/2.json'
+        with self.assertRaises(ConnectionError):
+            self.deploy()
+        self.assertEqual(before, self.bucket.data['index.json'])
+        self.bucket.interrupt = None
+        self.bucket.writes.clear()
+        self.deploy()
+        self.assertEqual(self.bucket.writes, ['collections/second/releases/2.json', 'index.json'])
+        for path in self.root.glob('objects/sha256/*/*'):
+            manifest = json.loads(self.bucket.data[f'{path.relative_to(self.root)}.json'])
+            data = b''.join(self.bucket.data[f'chunks/{part}'] for part in manifest['chunks'])
+            self.assertEqual(data, path.read_bytes())
+
+    def test_bad_signature_or_missing_payload_does_not_publish(self):
+        stage(self.root, 'city', 1)
+        index = self.root/'index.json'
+        signed = index.read_bytes()
+        index.write_bytes(signed.replace(b'"sequence":1', b'"sequence":2'))
+        with self.assertRaises(InvalidSignature):
+            self.deploy()
+        index.write_bytes(signed)
+        obj = next(self.root.glob('objects/sha256/*/*'))
+        obj.rename(self.base/'removed')
+        with self.assertRaises(FileNotFoundError):
+            self.deploy()
+        self.assertEqual(self.bucket.writes, [])
+
+    def test_stale_writer_and_corruption(self):
+        stage(self.root, 'first', 1)
+        self.deploy()
+        before = self.bucket.data['index.json']
+        stage(self.root, 'first', 2)
+        stage(self.base/'other', 'other', 3)
+        with self.assertRaises(ValueError):
+            publish.run('push', self.base/'other', self.pin, self.origin)
+        row = json.loads((self.root/'index.json').read_bytes())['index']['collections'][0]
+        sha = row['sha256']
+        obj = self.root/'objects'/'sha256'/sha[:2]/sha
+        obj.write_bytes(bytes(row['bytes']))
+        with self.assertRaisesRegex(ValueError, 'bad object'):
+            self.deploy()
+        self.assertEqual(before, self.bucket.data['index.json'])
+        with self.assertRaises(ClientError):
+            self.origin.put('index.json', io.BytesIO(b'bad'), 'stale-etag')
+        self.assertEqual(before, self.bucket.data['index.json'])
