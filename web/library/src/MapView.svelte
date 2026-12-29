@@ -39,6 +39,7 @@
   let focused = $state(false);
   let results = $state<Place[]>([]);
   let loading = $state(true);
+  let drawing = $state(true);
   let error = $state('');
   let tilted = $state(false);
   let moved = $state(false);
@@ -105,9 +106,10 @@
   function select(item: Place, fly = true) {
     dismiss();
     item = {...item, point:[longitude(item.point[0]),item.point[1]]};
-    const source = ranked(installed()).find(a => contains(a.bounds,item.point));
+    const source = [...ranked(archives), ...ranked(terrain)].find(a => contains(a.bounds,item.point));
     if (!source) { error = 'Outside the installed coverage. Try another location.'; return; }
     if (!map) return;
+    archive = source;
     error = ''; selected = item; query = ''; copyStatus = '';
     marker?.remove();
     const element = document.createElement('div');
@@ -163,9 +165,9 @@
         for (const tier of vectorTiers(archives)) instance.setPaintProperty(`relief-${tier.max}`,'fill-extrusion-opacity',instance.getPitch() > 5 ? .93 : 0);
       });
       instance.on('error', e=>{console.warn('Local map:',e.error.message);loading=false;error='Some map data could not be displayed.';});
-      instance.on('movestart',()=>{dismiss();moved=true;});
+      instance.on('movestart',()=>{dismiss();moved=true;drawing=true;});
       instance.on('moveend',()=>{candidates=undefined; tilted=instance.getPitch()>5;updateCoverage();});
-      instance.on('idle',()=>{candidates=undefined;lookUp();});
+      instance.on('idle',()=>{drawing=false;candidates=undefined;lookUp();});
       instance.on('click',e=>{
         if (focused) {dismiss();return;}
         const features=instance.queryRenderedFeatures(e.point,{layers:vectorTiers(archives).flatMap(tier => ['points','landmarks','districts','streets'].map(id => `${id}-${tier.max}`))});
@@ -203,7 +205,7 @@
 </script>
 
 <div class="atlas" role="region" aria-label="Offline map">
-  <div class="canvas" bind:this={canvas}></div>
+  <div class="canvas" aria-busy={drawing} bind:this={canvas}></div>
   <aside class="credits" aria-label="Map sources">
     <span>{creditLine}</span><button onclick={()=>showCredits=true}>Sources</button>
   </aside>
@@ -272,7 +274,7 @@
   .credits { position:absolute; right:0; bottom:0; max-width:100%; display:flex; align-items:center; padding-left:.4rem; background:#fffdf5ed; color:var(--ink); font-size:.72rem; }
   .credits span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .credits button { font:inherit; text-decoration:underline; color:inherit; border:0; background:none; cursor:pointer; padding:.4rem .55rem; }
-  .canvas :global(.maplibregl-ctrl-bottom-right) { bottom:1.4rem; }
+  .canvas :global(.maplibregl-ctrl-bottom-right), .canvas :global(.maplibregl-ctrl-bottom-left) { bottom:2rem; }
   .tools,.sheet { position:absolute; left:1.25rem; width:min(24rem, calc(100% - 2.5rem)); }
   .tools { top:1.25rem; z-index:2; pointer-events:none; }
   .finder,.actions button,.actions select,.sheet,.message { background:var(--paper); color:var(--ink); border:1px solid #3932281c; border-radius:1.4rem; box-shadow:var(--shadow); pointer-events:auto; }
@@ -294,7 +296,7 @@
   small { display:block; color:var(--muted); font-size:.83rem; }
   .matches button > small { flex:none; }
   .message { padding:.65rem 1rem; width:fit-content; font-size:.9rem; }
-  .sheet { bottom:3.1rem; padding:1.1rem 1.3rem; border-radius:1rem; overflow-wrap:anywhere; }
+  .sheet { bottom:4.5rem; padding:1.1rem 1.3rem; border-radius:1rem; overflow-wrap:anywhere; }
   .sheet h1 { margin:.2rem 0; font-size:1.4rem; line-height:1.16; letter-spacing:-.035em; }
   .sheet small { text-transform:capitalize; }
   .coordinates { padding:0; min-height:44px; color:var(--muted); font-variant-numeric:tabular-nums; flex-wrap:wrap; }
@@ -325,7 +327,7 @@
     :global(#app:has(.atlas) > header .brand svg) { width:1.3rem; margin-right:.25rem; }
     .tools,.sheet { left:.7rem; width:calc(100% - 1.4rem); }
     .tools { top:.7rem; }
-    .sheet { width:calc(100% - 5rem); bottom:2.6rem; }
+    .sheet { width:calc(100% - 5rem); }
     form { padding:0 .8rem; }
   }
 </style>
