@@ -563,13 +563,18 @@ fn fetch_index(
         &discovered
     };
     let path = watch_path(source, dir);
+    let mut historical = None;
     let prior = if watch.bytes.is_empty() {
         None
     } else {
-        Some(load_pages(
-            watch.observe(Some(&source.publisher), None)?,
-            dir,
-        )?)
+        match watch.observe(Some(&source.publisher), None) {
+            Ok(index) => Some(load_pages(index, dir)?),
+            Err(Error::Invalid) => {
+                historical = Some(std::mem::take(&mut watch.bytes));
+                None
+            }
+            Err(e) => return Err(e.into()),
+        }
     };
     let index = watch.observe(publisher.or(Some(&source.publisher)), Some((etag, bytes)))?;
     for (position, page) in index.pages.iter().enumerate() {
@@ -589,6 +594,9 @@ fn fetch_index(
         atomic(&local, &raw, true)?;
     }
     let index = load_pages(index, dir)?;
+    if let Some(raw) = historical {
+        sync::migration::check_floor(&raw, &decode(&source.publisher)?, &index)?;
+    }
     if let Some(old) = prior {
         index.check_releases(&old)?;
     }

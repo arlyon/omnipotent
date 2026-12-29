@@ -10,6 +10,7 @@ pub mod catalog;
 pub mod device;
 pub mod downloads;
 pub mod inventory;
+pub mod migration;
 pub mod lan;
 #[cfg(feature = "library")]
 pub mod library;

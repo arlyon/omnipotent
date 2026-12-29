@@ -29,30 +29,51 @@ fn proof_path(store: &Path, sub: &sync::Subscription, generation: u64) -> Result
 fn floor_path(store: &Path, sub: &sync::Subscription) -> Result<PathBuf> {
     Ok(store.join(format!("proof-floor-{}.json", hex(&sub.scope()?))))
 }
-fn proof(path: &Path) -> Result<Release> {
+enum StoredProof {
+    Current(Release),
+    Historical(String, String, u64),
+}
+fn proof(path: &Path) -> Result<StoredProof> {
     let file = File::open(path)?;
     ensure!(
         file.metadata()?.len() <= MAX_RECORD_BYTES as u64,
         "oversize proof"
     );
-    let r: Release = serde_json::from_reader(file)?;
-    r.verify_proof(r.issuer(""))?;
-    Ok(r)
+    let mut raw = Vec::new();
+    file.take(MAX_RECORD_BYTES as u64 + 1)
+        .read_to_end(&mut raw)?;
+    ensure!(raw.len() <= MAX_RECORD_BYTES, "oversize proof");
+    if let Ok(r) = serde_json::from_slice::<Release>(&raw) {
+        r.verify_proof(r.issuer(""))?;
+        Ok(StoredProof::Current(r))
+    } else {
+        let (publisher, id, generation) = sync::migration::proof_floor(&raw)?;
+        Ok(StoredProof::Historical(publisher, id, generation))
+    }
 }
 /// Keep a publisher floor independent of the distributor's index sequence.
 pub(super) fn retain(store: &Path, sub: &sync::Subscription, r: &Release) -> Result<()> {
     let floor = floor_path(store, sub)?;
     if floor.try_exists()? {
-        let old = proof(&floor)?;
-        old.verify_proof(&sub.publisher)?;
-        ensure!(
-            old.id == sub.id && old.generation <= r.generation,
-            "publisher generation rollback"
-        );
-        ensure!(
-            old.generation != r.generation || old == *r,
-            "publisher release conflict"
-        );
+        match proof(&floor)? {
+            StoredProof::Current(old) => {
+                old.verify_proof(&sub.publisher)?;
+                ensure!(
+                    old.id == sub.id && old.generation <= r.generation,
+                    "publisher generation rollback"
+                );
+                ensure!(
+                    old.generation != r.generation || old == *r,
+                    "publisher release conflict"
+                );
+            }
+            StoredProof::Historical(publisher, id, generation) => {
+                ensure!(
+                    publisher == sub.publisher && id == sub.id && generation < r.generation,
+                    "historical publisher generation rollback"
+                );
+            }
+        }
     }
     if r.proof.is_none() {
         return Ok(());
@@ -62,7 +83,10 @@ pub(super) fn retain(store: &Path, sub: &sync::Subscription, r: &Release) -> Res
     let path = proof_path(store, sub, r.generation)?;
     let bytes = serde_json::to_vec(r)?;
     if path.try_exists()? {
-        ensure!(proof(&path)? == *r, "publisher equivocation");
+        ensure!(
+            matches!(proof(&path)?, StoredProof::Current(old) if old == *r),
+            "publisher equivocation"
+        );
     } else {
         atomic(&path, &bytes, false)?;
     }
@@ -102,7 +126,9 @@ pub(super) fn mirror(store: &Path, root: &Path, key: &Path) -> Result<()> {
         {
             continue;
         }
-        let r = proof(&entry.path())?;
+        let StoredProof::Current(r) = proof(&entry.path())? else {
+            continue; // Historical permission does not authenticate the new release schema.
+        };
         let sub = sync::Subscription {
             publisher: r.issuer("").into(),
             id: r.id.clone(),

@@ -526,6 +526,42 @@ fn download(d: &Device<Nor>, net: &mut Net) {
     http(d, "POST /bundles/world/download", Value::Null, 202);
     assert!(block_on(d.work(net)));
 }
+#[test]
+fn historical_installation_survives_reboot_and_upgrade_without_relaying_old_proofs() {
+    let mut net = Net::new(1, 8192);
+    let d = net.device(Nor::blank());
+    register(&d, &net);
+    refresh(&d, &mut net);
+    download(&d, &mut net);
+    let mut nor = d.into_flash();
+    let mut converted = 0;
+    for bank in nor.data[..32768].chunks_exact_mut(16384) {
+        let n = u32::from_le_bytes(bank[12..16].try_into().unwrap()) as usize;
+        let mut root: Value = serde_json::from_slice(&bank[48..48 + n]).unwrap();
+        for item in root["active"].as_array_mut().unwrap() {
+            item["release"]["model_tag"] = Value::Null;
+            converted += 1;
+        }
+        let body = serde_json::to_vec(&root).unwrap();
+        bank[12..16].copy_from_slice(&(body.len() as u32).to_le_bytes());
+        bank[48..48 + body.len()].copy_from_slice(&body);
+        let digest = sha256(&[&bank[..16], &body].concat());
+        bank[16..48].copy_from_slice(&digest);
+    }
+    assert!(converted > 0);
+    let d = net.device(nor);
+    assert_eq!(d.installed()[0].release.generation, 1);
+    assert!(!d.installed()[0].release.shareable());
+    let mut next = Net::new(2, 8192);
+    refresh(&d, &mut next);
+    download(&d, &mut next);
+    assert_eq!(
+        next.device(d.into_flash()).installed()[0]
+            .release
+            .generation,
+        2
+    );
+}
 fn areas(count: usize, size: usize) -> (Net, Vec<Rc<Vec<u8>>>) {
     use omnipotent_sync::CollectionSummary;
     let mut net = Net::new(1, size);

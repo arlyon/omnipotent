@@ -44,6 +44,65 @@ fn sign(n: u8, i: &Index) -> Vec<u8> {
 fn verify(n: u8, bytes: &[u8]) -> Verified {
     SignedIndex::verify(bytes, key(n).verifying_key().as_bytes()).unwrap()
 }
+#[test]
+fn historical_signatures_only_authenticate_rollback_floors() {
+    use omnipotent_sync::migration::{check_floor, proof_floor};
+    let publisher = id(1);
+    let pin = key(1).verifying_key().to_bytes();
+    let sha = hex(&[3; 32]);
+    let row = format!(
+        r#"{{"id":"city","generation":2,"bytes":4096,"sha256":"{sha}","format":"omnibin","model_tag":null}}"#
+    );
+    let mut msg = b"omnipotent-release-v1\n".to_vec();
+    msg.extend(pin);
+    msg.push(1);
+    msg.extend(row.as_bytes());
+    let proof = Proof {
+        publisher: publisher.clone(),
+        redistributable: true,
+        signature: hex(&key(1).sign(&msg).to_bytes()),
+    };
+    let proven = format!(
+        "{},\"proof\":{}}}",
+        row.strip_suffix('}').unwrap(),
+        serde_json::to_string(&proof).unwrap()
+    );
+    assert_eq!(
+        proof_floor(proven.as_bytes()).unwrap(),
+        (publisher.clone(), "city".into(), 2)
+    );
+    assert_eq!(
+        proof_floor(proven.replace("city", "port").as_bytes()),
+        Err(Error::Signature)
+    );
+    let index = format!(
+        r#"{{"version":1,"publisher":"{publisher}","sequence":9,"collections":[{proven}]}}"#
+    );
+    let signature = hex(&key(1)
+        .sign(format!("omnipotent-index-v1\n{index}").as_bytes())
+        .to_bytes());
+    let raw = format!(r#"{{"index":{index},"signature":"{signature}"}}"#);
+    let next = |seq, generation| {
+        verify(
+            1,
+            &sign(1, &root(1, seq, vec![signed(1, generation, 4, true)])),
+        )
+    };
+    assert!(SignedIndex::verify(raw.as_bytes(), &pin).is_err());
+    assert_eq!(check_floor(raw.as_bytes(), &pin, &next(10, 3)), Ok(()));
+    assert_eq!(
+        check_floor(raw.as_bytes(), &pin, &next(9, 3)),
+        Err(Error::Rollback)
+    );
+    assert_eq!(
+        check_floor(raw.as_bytes(), &pin, &next(10, 2)),
+        Err(Error::Rollback)
+    );
+    assert_eq!(
+        check_floor(raw.replace("city", "port").as_bytes(), &pin, &next(10, 3)),
+        Err(Error::Signature)
+    );
+}
 fn sub(n: u8) -> Subscription {
     Subscription {
         publisher: id(n),

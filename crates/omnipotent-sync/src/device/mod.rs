@@ -108,6 +108,8 @@ impl Policy {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Installed {
     pub publisher: String,
+    #[serde(deserialize_with = "crate::migration::installed")]
+    #[cfg_attr(feature = "schema", schemars(with = "Release"))]
     pub release: Release,
     pub offset: usize,
     slot: usize,

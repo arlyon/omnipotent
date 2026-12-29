@@ -10,6 +10,8 @@ pub struct Collection {
     #[serde(default)]
     pub auto: bool,
     pub publisher: String,
+    #[serde(deserialize_with = "crate::migration::installed")]
+    #[cfg_attr(feature = "schema", schemars(with = "Release"))]
     pub release: Release,
 }
 #[derive(Clone, Serialize)]
