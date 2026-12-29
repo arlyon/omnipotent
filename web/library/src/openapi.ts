@@ -1472,6 +1472,10 @@ export default {
             "default": false,
             "type": "boolean"
           },
+          "geography": {
+            "default": "",
+            "type": "string"
+          },
           "kind": {
             "default": "",
             "type": "string"
@@ -1495,6 +1499,10 @@ export default {
             "type": "string"
           },
           "source": {
+            "default": "",
+            "type": "string"
+          },
+          "subject": {
             "default": "",
             "type": "string"
           },

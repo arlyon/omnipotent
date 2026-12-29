@@ -84,6 +84,7 @@
   const directory = $derived(!!preview?.management);
   let article = $state<Awaited<ReturnType<typeof readArticle>>>();
   let hits = $state<Hits>();
+  let omitted = $state<string[]>([]);
   onMount(() => {
     const update = () => { if (currentPath !== location.pathname) void showRoute(); };
     window.addEventListener('popstate', update);
@@ -156,7 +157,9 @@
   }
   async function fetchResults(embedding: number[]) {
     try {
-      hits = (await search(embedding)).hits;
+      const result = await search(embedding);
+      hits = result.hits;
+      omitted = result.omitted.map(item => item.bundle);
       if (!hits.length) warmup?.abort();
     }
     catch (cause) { warmup?.abort(); searchError = message(cause); }
@@ -313,8 +316,9 @@
     {#if !destination && searchError}<p role="alert">{searchError}</p>{/if}
     {#if hits}
       {#if Chat && hits.length}<Chat.Overview {hits} {started} question={submitted} bind:summary follow={value => sidebar?.follow(value)} {navigate} />{/if}
-      <h2 aria-live="polite">{hits.length ? `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}` : 'No matches in this library'}</h2>
-      {#if !hits.length}<p>Try a broader topic or a different name.</p>{/if}
+      <h2 aria-live="polite">{hits.length ? `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}` : omitted.length ? 'No matches in compatible collections' : 'No matches in this library'}</h2>
+      {#if omitted.length}<p role="status">Skipped {omitted.join(', ')} because the search model doesn’t match. You can still read these collections.</p>
+      {:else if !hits.length}<p>Try a broader topic or a different name.</p>{/if}
       {#if hits.length}
         <ol class="rows results">
           {#each hits as hit (`${hit.bundle}:${hit.generation}:${hit.row}`)}

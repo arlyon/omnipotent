@@ -43,7 +43,7 @@
   $effect(()=>{ void query; void sort; void source; void tag; void kind; void language; void capability; void publisher; void fits; if(viewport) viewport.scrollTop=0; });
   const snapshot=$derived(JSON.stringify(choices.map(o=>[o.publisher,o.release.sha256,o.required])));
   $effect(()=>{
-    const filter={query,kind,language,tag,publisher,source,capability,fits};
+    const filter={query,kind,language,subject:tag,tag:'',geography:'',publisher,source,capability,fits};
     void snapshot;
     const pages=catalog.pages;
     error=''; matches=undefined; loading=false;
@@ -201,6 +201,7 @@
         <dl>
           {#if s?.creator}<dt>Creator</dt><dd>{s.creator}</dd>{/if}
           {#if s?.provenance?.language}<dt>Language</dt><dd>{s.provenance.language}</dd>{/if}
+          {#if s?.search}<dt>Semantic search</dt><dd>{s.search.embedding_model} · {s.search.revision}. You can install and read this collection without the encoder.</dd>{/if}
           {#if s}<dt>Subjects</dt><dd>{(summaryOf(item)?.subjects??[]).join(', ') || 'Not supplied'}</dd>{/if}
           {#if summaryOf(item)?.geography?.length}<dt>Geography</dt><dd>{summaryOf(item)?.geography?.join(' · ')}</dd>{/if}
           {#if s?.contents?.length}<dt>Contents</dt><dd>{s.count} · {s.contents.join(', ')}</dd>{/if}

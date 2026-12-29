@@ -147,6 +147,18 @@ fn nested_cross_publisher_packs_share_leaves_but_not_similarly_named_content() {
     let found = s.search_catalog(&filter).unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].release.id, "europe");
+    let summary = s.available[1].release.summary.as_mut().unwrap();
+    summary.subjects.push("Navigation".into());
+    summary.geography.push("Mediterranean".into());
+    let mut scoped = Filter {
+        query: "mediter".into(),
+        subject: "Navigation".into(),
+        geography: "Mediterranean".into(),
+        ..Default::default()
+    };
+    assert_eq!(s.search_catalog(&scoped).unwrap().len(), 1);
+    scoped.subject = "sailing".into(); // Tags do not grant subject membership.
+    assert!(s.search_catalog(&scoped).unwrap().is_empty());
 }
 #[test]
 fn cycles_and_conflicting_mirrors_fail_closed() {

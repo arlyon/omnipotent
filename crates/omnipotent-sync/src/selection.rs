@@ -23,6 +23,8 @@ pub struct Filter {
     pub kind: String,
     pub capability: String,
     pub tag: String,
+    pub subject: String,
+    pub geography: String,
     pub fits: bool,
 }
 
@@ -142,12 +144,14 @@ impl LibraryState {
                         || summary
                             .is_some_and(|s| s.kind == f.kind || s.contents.contains(&f.kind)))
                     && (f.tag.is_empty() || summary.is_some_and(|s| s.tags.contains(&f.tag)))
+                    && (f.subject.is_empty() || summary.is_some_and(|s| s.subjects.contains(&f.subject)))
+                    && (f.geography.is_empty() || summary.is_some_and(|s| s.geography.contains(&f.geography)))
                     && (f.capability.is_empty()
                         || summary.is_some_and(|s| s.capabilities.contains(&f.capability)))
                     && (contains(&r.id)
                         || summary.is_some_and(|s| {
                             contains(&s.title)
-                                || s.tags.iter().any(|t| contains(t))
+                                || s.tags.iter().chain(&s.subjects).chain(&s.geography).any(|t| contains(t))
                                 || s.description.as_deref().is_some_and(contains)
                                 || s.creator.as_deref().is_some_and(contains)
                         }))

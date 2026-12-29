@@ -37,6 +37,8 @@ fn tools() -> Value {
         "publisher",
         "language",
         "tag",
+        "subject",
+        "geography",
         "capability",
     ] {
         filter["properties"][field] = json!({"type":"string"});
