@@ -126,7 +126,10 @@ class AtlasBoundariesSourceTests(unittest.TestCase):
         self.assertTrue(all(f['properties']['status'] == 'needs-directory-measurement' for f in self.candidates['features']))
         self.assertIn('country-germany', self.ledger['groups']['europe']['members'])
         self.assertNotIn('country-france', self.ledger['groups']['europe']['members'])
-        self.assertIn('french-guiana', self.ledger['groups']['eu27']['resolved_leaves'])
+        eu = set(self.ledger['groups']['eu27']['resolved_leaves'])
+        self.assertTrue({'french-guiana', 'guadeloupe', 'martinique', 'reunion', 'mayotte',
+                         'saint-martin', 'azores', 'madeira', 'spain'} <= eu)
+        self.assertTrue(eu.isdisjoint({'greenland', 'sint-maarten', 'saint-barthelemy'}))
         self.assertNotIn('caribbean-netherlands', self.ledger['groups']['eu27']['resolved_leaves'])
         self.assertEqual(self.features['greenland']['properties']['country'], 'greenland')
         self.assertEqual(self.features['greenland']['properties']['sovereign'], 'denmark')

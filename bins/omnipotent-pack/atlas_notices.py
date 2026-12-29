@@ -7,6 +7,11 @@ from pathlib import Path
 import json
 
 SOURCES = Path(__file__).resolve().parents[2] / 'docs/atlas-extraction'
+# Last-Modified on a pinned 206 response, not the survey date of each source.
+MODIFIED = {
+    '0fbab8c6e15461e192b647c6e85b067e-524': '2026-12-25T09:06:49Z',
+    'fa356a37f6efbb757fe00d1767bddf01-2650': '2026-09-11T14:58:22Z',
+}
 TERRAIN = (
     'Elevation data via Mapterhorn. Regional extract of converted, combined and resampled sources. '
     'Keep these notices and the embedded PMTiles credits (producers, datasets, dates, source and licence links) '
@@ -43,5 +48,6 @@ def provenance(kind):
         notice = dict(identifier='ODbL-1.0', name='Open Database Licence 1.0',
                       url='https://opendatacommons.org/licenses/odbl/1-0/',
                       attribution=source['attribution']['attribution']+'. Regional extract; includes Natural Earth.')
-    return dict(origin_uri=source['url'], language=None, revision=dict(id=source['etag'].strip('"'), modified=None),
+    revision = source['etag'].strip('"')
+    return dict(origin_uri=source['url'], language=None, revision=dict(id=revision, modified=MODIFIED.get(revision)),
                 licenses=[notice], extra={})

@@ -25,7 +25,9 @@ COUNTRIES = {'USA': 'united-states', 'CAN': 'canada', 'MEX': 'mexico', 'RUS': 'r
 RUSSIA_EUROPE = set('PSK KDA KC KB SE IN CE DA MUR KR LEN KGD SMO BRY KRS BEL VOR ROS ORE SAR AST VGG NEN SPE ARK KL BA CHE SVE KGN KHM YAN LIP TAM TA ULY PNZ ORL MO KLU KOS YAR VLA RYA IVA NIZ TUL CU VLG NGR TVE MOW MOS ME KIR UD KO PER SAM STA AD'.split())
 KAZAKHSTAN_EUROPE = {'KZ-ZAP', 'KZ-ATY', 'KZ-AKT'}
 EXTRA_UNITS = set('PAZ PMD CYP CYN ESB WSB CNM GUF REU MYT CLP GUM ASM MNP'.split())
-EU_OVERSEAS = {'GUF', 'GLP', 'MTQ', 'REU', 'MYT', 'PAZ', 'PMD'}
+# Saint-Martin is a French outermost region with its own ADM0_A3; the
+# Canaries are part of the Spain map unit. Other Caribbean OCTs are not EU.
+EU_OVERSEAS = {'GUF', 'GLP', 'MTQ', 'REU', 'MYT', 'MAF', 'PAZ', 'PMD'}
 
 
 def digest(data):
@@ -174,7 +176,7 @@ def generate(sources):
         name = p['GEOUNIT']
         identifier = slug(name)
         continent = 'europe' if p['CONTINENT'] == 'Europe' or code in ('TUR', 'GEO', 'ARM', 'AZE', 'CYP', 'CYN', 'ESB', 'WSB', 'CNM') or unit in ('PAZ', 'PMD') else slug(p['CONTINENT'])
-        eu = unit in ('ALD', 'CYN', 'CNM') or code in EU27 and (p['CONTINENT'] == 'Europe' or unit in EU_OVERSEAS or unit == 'CYP')
+        eu = unit in EU_OVERSEAS or unit in ('ALD', 'CYN', 'CNM') or code in EU27 and (p['CONTINENT'] == 'Europe' or unit == 'CYP')
         added = add(identifier, name, shape(f['geometry']), country, continent, [unit], eu=eu)
         added['properties']['sovereign'] = sovereign or country
         added['properties']['source_sovereign_code'] = p['SOV_A3']

@@ -79,7 +79,9 @@ freeze/reconciliation step; candidates are not final installation promises.
 ## Geographic policy
 
 - EU27 includes all 27 states, Åland and the covered outermost regions, including
-  French Guiana, Réunion, Mayotte, Martinique and Guadeloupe. Netherlands OCTs
+  French Guiana, Réunion, Mayotte, Martinique, Guadeloupe and Saint-Martin.
+  The Azores, Madeira and Canaries complete the [nine outermost regions](https://www.europarl.europa.eu/factsheets/en/sheet/100/outermost-regions-ors-).
+  Sint Maarten, Saint Barthélemy, Netherlands OCTs
   and Greenland are not EU territory. Northern Cyprus and the UN buffer retain
   separate source polygons and are included geographically in EU territory;
   the acquis is suspended in the north. UK sovereign bases are separate and
