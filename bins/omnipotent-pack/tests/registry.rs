@@ -281,6 +281,66 @@ fn stage(dir: &Path, bytes: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn batch_commits_one_snapshot_only_after_every_input_verifies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let key = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+    fs::write(dir.join("key.der"), key.as_ref()).unwrap();
+    let sources = dir.join("sources");
+    fs::create_dir(&sources).unwrap();
+    let write_map = |name: &str, value| {
+        let bytes = map(value);
+        fs::write(sources.join(name), &bytes[bytes.len() - 512..]).unwrap();
+    };
+    let batch = sources.join("batch.json");
+    let args = [
+        "stage",
+        "--root",
+        "public",
+        "--key",
+        "key.der",
+        "--batch",
+        "sources/batch.json",
+    ];
+    let root = dir.join("public/index.json");
+    write_map("a", 1);
+    fs::write(
+        &batch,
+        br#"[{"id":"city","input":"a"},{"id":"town","input":"b"}]"#,
+    )
+    .unwrap();
+    pack(dir, &args, false);
+    assert!(!root.exists());
+    assert!(!dir.join("public/collections").exists());
+    write_map("b", 2);
+    pack(dir, &args, true);
+    let first = fs::read(&root).unwrap();
+    for id in ["city", "town"] {
+        assert_eq!(
+            fs::read(dir.join(format!("public/collections/{id}/releases/1.json"))).unwrap(),
+            first
+        );
+    }
+    pack(dir, &args, true);
+    assert_eq!(fs::read(&root).unwrap(), first);
+    write_map("a", 3);
+    pack(dir, &args, true);
+    let second = fs::read(&root).unwrap();
+    let signed: SignedIndex = serde_json::from_slice(&second).unwrap();
+    assert_eq!(signed.index.sequence, 2);
+    assert_eq!(signed.index.collections[0].generation, 2);
+    assert_eq!(signed.index.collections[1].generation, 1);
+    assert!(!dir.join("public/collections/town/releases/2.json").exists());
+    fs::write(
+        &batch,
+        br#"[{"id":"city","input":"a"},{"id":"city","input":"b"}]"#,
+    )
+    .unwrap();
+    pack(dir, &args, false);
+    assert_eq!(fs::read(&root).unwrap(), second);
+}
+
+#[test]
 fn desktop_pause_resume_cancel_and_unattended_update() {
     use omnipotent_pack::registry::desktop::Desktop;
     use omnipotent_sync::catalog::{Action, LibraryState};

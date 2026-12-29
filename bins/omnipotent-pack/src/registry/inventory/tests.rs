@@ -49,8 +49,15 @@ fn retained_proofs_reject_rollback_conflict_and_preserve_snapshot() {
     ] {
         assert!(retain(dir, &sub, &bad).is_err());
     }
-    assert_eq!(proof(&floor_path(dir, &sub).unwrap()).unwrap(), r);
-    assert_eq!(proof(&proof_path(dir, &sub, 2).unwrap()).unwrap(), r);
+    for file in [
+        floor_path(dir, &sub).unwrap(),
+        proof_path(dir, &sub, 2).unwrap(),
+    ] {
+        let StoredProof::Current(saved) = proof(&file).unwrap() else {
+            panic!("newly retained release was treated as historical");
+        };
+        assert_eq!(saved, r);
+    }
 }
 #[test]
 fn mirror_rejects_key_inside_public_tree() {

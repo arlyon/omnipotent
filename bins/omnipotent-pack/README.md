@@ -133,11 +133,22 @@ A pack is an OMNIBIN with a single reference-list resource. To publish a persona
 "$pack" registry stage --root ./public --key "$SIGNING_KEY" --id expedition --input expedition.omnibin
 ```
 
-The curator signs membership, not the referenced objects. A member is a publisher key plus stable ID, never a URL, dependency or generation constraint. Members can themselves be packs from other configured sources. No member payloads are copied. Serve `objects/` and `pages/` before updating `index.json`; page names are content-addressed and authenticated by the signed root. Retain pages used by snapshots you still serve. Small indexes are inline. Each normal root/page fits the 16 KiB transport buffer; a single larger membership record gets its own page, subject to the structured-record budget. If the page directory itself cannot fit, staging fails rather than truncating a catalogue.
+The curator signs membership, not the referenced objects. A member is a publisher key plus stable ID, never a URL, dependency or generation constraint. Members can themselves be packs from other configured sources. No member payloads are copied. Serve `objects/` and `pages/` before updating `index.json`; page names are content-addressed and authenticated by the signed root. Retain pages used by snapshots you still serve. Small indexes are inline. The discovery root fits the 16 KiB transport buffer. Streamed pages start at that target and grow when necessary to fit the signed directory, subject to the structured-record budget. If the directory cannot fit, staging fails rather than truncating the catalogue.
 
 ## Signed static registry and firmware sync
 
-`registry` is separate from the disposable search cache (`index`) and the unsigned geo experiment. **One immutable OMNIBIN v1 object per collection generation.** `registry stage` wraps native PMTiles archives without altering their bytes. For 512px Terrarium DEMs specify `--terrarium`. Resource directories have no model tag. Only indexed article collections require a matching embedding model. Publish complete signed snapshots, never raw PMTiles entries.
+`registry` is separate from the disposable search cache (`index`) and the unsigned geo experiment. **One immutable OMNIBIN v1 object per collection generation.** `registry stage` wraps native PMTiles archives without altering their bytes. For 512px Terrarium DEMs specify `--terrarium`. Resource directories have no model tag. Only semantic queries require a matching embedding model. Publish complete signed snapshots, never raw PMTiles entries.
+
+For multiple changes use `registry stage --root ./public --key "$SIGNING_KEY" --batch inputs/batch.json`. The file is an array of the same per-release inputs; paths resolve relative to that file:
+
+```json
+[
+  {"id":"coast-map","input":"coast-map.pmtiles","manifest":"map.json"},
+  {"id":"coast-terrain","input":"coast-terrain.pmtiles","terrarium":true,"manifest":"terrain.json"}
+]
+```
+
+A batch produces one sequence and one generation per changed identity. An empty batch or repeated identity is invalid. Unchanged rows retain their proofs; a no-change rerun retains the exact root. Local objects may already be materialised when a later input fails, but no root is switched until the entire batch and its history verify. Retry the same inputs after interruption; never overwrite conflicting history.
 
 For tides, download [TICON-4 CSV](https://www.seanoe.org/data/00980/109129/data/122848.csv) (Hart-Davis, Dettmering & Seitz, 2025, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Run `omnipotent-pack tides --input 122848.csv --output tides.bin`, then stage `tides.bin` as `tides-global`. The converter retains all 50 constituents, quantized to mm and centidegrees, and source, gauge type, quality, datum and record dates. Field Notes reads a local copy of the verified installed object at `assets/data/tides-global.bin`. Nearest gauge does not imply local validity. Estimates use the supported short-period terms only; not for navigation.
 

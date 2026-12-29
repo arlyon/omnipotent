@@ -39,10 +39,13 @@ enum Action {
         root: PathBuf,
         #[arg(long)]
         key: PathBuf,
-        #[arg(long)]
-        id: String,
-        #[arg(long)]
-        input: PathBuf,
+        /// JSON array of {id, input, manifest?, terrarium?}; paths relative to the batch file.
+        #[arg(long, conflicts_with_all = ["id", "input", "manifest", "terrarium"])]
+        batch: Option<PathBuf>,
+        #[arg(long, required_unless_present = "batch")]
+        id: Option<String>,
+        #[arg(long, required_unless_present = "batch")]
+        input: Option<PathBuf>,
         /// Collection manifest JSON to embed before hashing, e.g. map attribution.
         #[arg(long)]
         manifest: Option<PathBuf>,
@@ -157,15 +160,26 @@ fn inspect(
     .context("missing collection metadata")?;
     Ok((manifest.id, summary, prefix))
 }
-fn stage(
-    root: &Path,
-    key: &Path,
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StageInput {
     id: String,
-    input: &Path,
+    input: PathBuf,
+    #[serde(default)]
     terrarium: bool,
     manifest: Option<PathBuf>,
-) -> Result<()> {
-    ensure!(sync::valid_id(&id), "invalid collection id");
+}
+
+fn stage(root: &Path, key: &Path, inputs: Vec<StageInput>) -> Result<()> {
+    let mut ids = std::collections::BTreeSet::new();
+    ensure!(!inputs.is_empty(), "empty staging batch");
+    for item in &inputs {
+        ensure!(
+            sync::valid_id(&item.id) && ids.insert(item.id.clone()),
+            "invalid or repeated collection id: {}",
+            item.id
+        );
+    }
     let _guard = lock(root)?;
     let signing = signing_key(root, key)?;
     let pin: &Hash = signing.public_key().as_ref().try_into()?;
@@ -181,6 +195,73 @@ fn stage(
             pages: vec![],
         }
     };
+    let mut changed = Vec::new();
+    for item in inputs {
+        let id = item.id.clone();
+        if let Some(release) = prepare_release(root, &signing, &index, item)
+            .with_context(|| format!("preparing {id}"))?
+        {
+            changed.push(release);
+        }
+    }
+    if changed.is_empty() {
+        return Ok(());
+    }
+    index.collections.retain(|r| {
+        !changed.iter().any(|c| c.id == r.id) || r.issuer(&index.publisher) != index.publisher
+    });
+    let history: Vec<_> = changed
+        .iter()
+        .map(|r| {
+            (
+                root.join(format!(
+                    "collections/{}/releases/{}.json",
+                    r.id, r.generation
+                )),
+                r.id.clone(),
+                r.generation,
+                r.bytes,
+            )
+        })
+        .collect();
+    index.collections.extend(changed);
+    index.collections.sort_by(|a, b| a.id.cmp(&b.id));
+    index.sequence = index.sequence.checked_add(1).context("sequence overflow")?;
+    let signed = inventory::publish_index(root, &signing, &index)?;
+    for (file, ..) in &history {
+        ensure!(
+            !file.try_exists()? || fs::read(file)? == signed,
+            "immutable release already exists with different bytes: {}",
+            file.display()
+        );
+    }
+    for (file, ..) in &history {
+        if !file.try_exists()? {
+            atomic(file, &signed, false)?;
+        }
+    }
+    atomic(&current, &signed, true)?;
+    for (_, id, generation, bytes) in history {
+        println!(
+            "publisher={} sequence={} id={id} generation={generation} bytes={bytes}",
+            index.publisher, index.sequence
+        );
+    }
+    Ok(())
+}
+
+fn prepare_release(
+    root: &Path,
+    signing: &Ed25519KeyPair,
+    index: &Index,
+    item: StageInput,
+) -> Result<Option<Release>> {
+    let StageInput {
+        id,
+        input,
+        terrarium,
+        manifest,
+    } = item;
     let mut temp = NamedTempFile::new_in(root)?;
     let mut source = File::open(input)?;
     let mut head = [0; 127];
@@ -332,31 +413,9 @@ fn stage(
     }
     if unchanged {
         println!("unchanged {id}");
-        return Ok(());
+        return Ok(None);
     }
-    index
-        .collections
-        .retain(|r| r.id != id || r.issuer(&index.publisher) != index.publisher);
-    index.collections.push(r);
-    index.collections.sort_by(|a, b| a.id.cmp(&b.id));
-    index.sequence = index.sequence.checked_add(1).context("sequence overflow")?;
-    let signed = inventory::publish_index(root, &signing, &index)?;
-    let checked = load_pages(SignedIndex::verify(&signed, pin)?, root)?;
-    let history = root.join(format!("collections/{id}/releases/{generation}.json"));
-    if history.try_exists()? {
-        ensure!(
-            fs::read(&history)? == signed,
-            "immutable release already exists with different bytes"
-        );
-    } else {
-        atomic(&history, &signed, false)?;
-    }
-    atomic(&current, &signed, true)?;
-    println!(
-        "publisher={} sequence={} id={id} generation={generation} bytes={bytes}",
-        checked.publisher, checked.sequence
-    );
-    Ok(())
+    Ok(Some(r))
 }
 
 struct Disk(PathBuf);
@@ -709,7 +768,26 @@ pub fn run(options: Options) -> Result<()> {
             input,
             terrarium,
             manifest,
-        } => stage(&root, &key, id, &input, terrarium, manifest),
+            batch,
+        } => {
+            let entries = if let Some(path) = batch {
+                let dir = path.parent().context("missing batch directory")?;
+                let mut rows: Vec<StageInput> = serde_json::from_reader(File::open(&path)?)?;
+                for item in &mut rows {
+                    item.input = dir.join(&item.input);
+                    item.manifest = item.manifest.as_ref().map(|m| dir.join(m));
+                }
+                rows
+            } else {
+                vec![StageInput {
+                    id: id.context("expected collection id")?,
+                    input: input.context("expected input")?,
+                    terrarium,
+                    manifest,
+                }]
+            };
+            stage(&root, &key, entries)
+        }
         Action::Sync {
             config,
             store,
