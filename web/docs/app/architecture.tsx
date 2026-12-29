@@ -69,7 +69,7 @@ const areas = {
     'Browser storage',
     'browser',
     'web/workbench/device.worker.mjs',
-    'Mount persistent images or document-local snapshots.',
+    'Mount shared disk-backed browser images under an exclusive lock.',
   ],
   files: [
     'HTTP file serving',

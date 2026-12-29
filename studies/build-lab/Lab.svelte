@@ -254,7 +254,7 @@
       {#if live}
         <section class="demo studio-live" use:fitBrowser aria-label="Live firmware browser" transition:fly={{x:80,duration:motion.current?240:0}}>
           <div class="intro"><h2>Try Omnipotent live</h2><button aria-label="Close demo" onclick={()=>live=false}>Close ×</button>
-            <p>The library you’ll use over Wi-Fi, running in your browser with temporary storage.</p></div>
+            <p>The library you’ll use over Wi-Fi. Downloads stay in this browser and are shared with Workbench.</p></div>
           {@render browser()}
         </section>
       {:else if selection}
@@ -288,7 +288,7 @@
         <Drawer.Overlay class="veil"/>
         <Drawer.Content class="demo">
           <div class="intro"><Drawer.Title>Try Omnipotent live</Drawer.Title><Drawer.Close aria-label="Close demo">Close ×</Drawer.Close>
-          <Drawer.Description>This is the library you’ll use over Wi-Fi. The firmware runs in your browser with temporary storage for this demo.</Drawer.Description></div>
+          <Drawer.Description>This is the library you’ll use over Wi-Fi. Downloads stay in this browser and are shared with Workbench.</Drawer.Description></div>
           {@render browser()}
         </Drawer.Content>
       </Drawer.Portal>

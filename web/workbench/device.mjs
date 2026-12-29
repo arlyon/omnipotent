@@ -17,13 +17,11 @@ function parse(bytes) {
   }
   return response;
 }
-// Each embedded document owns its flash snapshot, including across simulated
-// power cycles. It cannot open the standalone Workbench's persistent images.
-export const temporary = window.self !== window.top;
-const snapshots = temporary ? new Map() : null;
+// Embedding affects presentation only. Every view mounts the same OPFS images.
+export const embedded = window.self !== window.top;
 export function startDevice(report,activity,online=true) {
   const worker=new Worker(new URL('./assets/workbench/device.worker.mjs',document.baseURI),{type:'module'});
-  worker.postMessage({boot:true,snapshots,online});
+  worker.postMessage({boot:true,online});
   function setInternet(connected){worker.postMessage({online:connected});}
   const pending=new Map();
   let sequence=0,live=false,central,cardEpoch=0;
@@ -37,7 +35,7 @@ export function startDevice(report,activity,online=true) {
   function fail(message) {stop(message);report('error',message);}
   worker.onerror=e=>fail(e.message || 'Device worker unavailable');
   worker.onmessage=({data})=>{
-    if(data.pages && snapshots){snapshots.set(data.name,data.pages);return;}
+    if(data.waiting){report('waiting');return;}
     if(data.error) return fail(data.error);
     if(data.ready) {central=data.central;live=true;report('online');return;}
     const call=pending.get(data.id);
@@ -144,7 +142,16 @@ export function startDevice(report,activity,online=true) {
   function storage(slot) {
     const epoch=cardEpoch;
     const send=(url,init)=>request(url,init,slot,epoch);
-    return {request:send,attach:files=>attach(files,send),central};
+    async function reset() {
+      if(!live || (slot && epoch!==cardEpoch))throw Error('Device storage changed.');
+      clearTimeout(timers[slot]);
+      const id=++sequence;
+      await new Promise((resolve,reject)=>{
+        pending.set(id,{resolve,reject});worker.postMessage({id,slot,reset:true});
+      });
+      activity?.(slot,'/library',null);
+    }
+    return {request:send,attach:files=>attach(files,send),reset,central};
   }
   return {request,stop,attach,mount,storage,setInternet,get central(){return central;}};
 }

@@ -44,6 +44,8 @@ async function exercise(browser, width, reducedMotion) {
           if(cmd.action==='enqueue')catalog.queue.items=[{target:cmd.items[0],progress:0,bytes:1024,paused:false,error:null}];
           else{assert.equal(cmd.operation,'retry');catalog.queue.items[0].paused=false;}
           catalog.busy='Downloading';catalog.transfer={job:calls.length,id:'atlas',generation:1,bytes:512,total:1024,phase:'downloading'};
+        }else if(cmd.action==='cancel'){
+          assert.equal(cmd.job,catalog.transfer.job);catalog.queue.items=[];catalog.busy=catalog.transfer=null;
         }else if(cmd.action==='pause'){
           assert.equal(cmd.job,catalog.transfer.job);catalog.busy=catalog.transfer=null;item.staged=512;catalog.queue.items[0].paused=true;catalog.queue.items[0].progress=512;
         }else if(cmd.action==='refresh')await new Promise(resolve=>setTimeout(resolve,400));
@@ -93,6 +95,10 @@ async function exercise(browser, width, reducedMotion) {
   await button('Download').click();await section('Downloads');
   const progress=page.getByRole('progressbar',{name:'Downloaded bytes for Island atlas'});
   await progress.waitFor();assert.equal(await progress.getAttribute('aria-valuenow'),'512');
+  page.once('dialog',dialog=>dialog.accept());await button('Cancel').click();
+  await page.getByText('No downloads in progress.').waitFor();
+  assert.equal(await page.locator('dialog[open]').count(),0);
+  await section('Collections');await button(/Island atlas/).click();await button('Download').click();await section('Downloads');
   await button('Pause').click();await page.getByText(/Paused/).waitFor();
   await button('Resume').click();await progress.waitFor();finish=true;
   await section('Collections');await button('Installed · 2').click();
@@ -102,7 +108,7 @@ async function exercise(browser, width, reducedMotion) {
   await section('Sources');await button('+ Add source').click();await page.getByLabel(/Index URL/).waitFor();
   await page.keyboard.press('Escape');await button('Refresh https://example.org').click();
   await page.getByText('Refreshing…').waitFor();await page.getByText('Signature verified').waitFor();
-  assert.deepEqual(calls,['enqueue','pause','edit_download','refresh']);
+  assert.deepEqual(calls,['enqueue','cancel','enqueue','pause','edit_download','refresh']);
   await section('Storage');
   const storage=page.locator('#storage');await storage.getByText(/2.96 GiB free/).waitFor();
   assert.equal(await storage.getByText(/Temporary files/).count(),0);

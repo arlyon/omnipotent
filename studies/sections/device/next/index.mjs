@@ -4,7 +4,7 @@ import {attach, loadGuides} from './guides.mjs';
 
 const markup = `<div class="intro">
   <h2>Try the real <span>firmware.</span></h2>
-  <p>We compiled the device’s Rust firmware to WebAssembly so you can have a poke around in your browser. Install a collection, search it or try an app. Reload the page to clear the temporary drive.</p>
+  <p>We compiled the device’s Rust firmware to WebAssembly so you can have a poke around in your browser. Install a collection, search it or try an app. Downloads stay in this browser. To erase the simulated drive, choose Settings → Storage → Reset storage.</p>
 </div>
 <div class="controls">
   ${enclosureDefs}

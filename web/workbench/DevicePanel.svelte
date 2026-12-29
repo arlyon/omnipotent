@@ -8,6 +8,17 @@
   let picker;
   let Library=$state.raw(null);
   let revision=$state(0);
+  let resetting=$state(false);
+  async function resetStorage(){
+    const current=storage;
+    if(!current || resetting)return;
+    const volume=target?'the selected virtual microSD card':'the simulated device’s internal storage';
+    if(!confirm(`Erase ${volume}? This removes installed collections, queued downloads, sources and the sharing identity from this volume in both Studio and Workbench. This cannot be undone.`))return;
+    resetting=true;note='';
+    try {await current.reset();if(current===storage)revision++;}
+    catch(error){if(current===storage)note=error.message;}
+    finally{resetting=false;}
+  }
   let attempts=$state(0);
   onMount(()=>observeRoute(()=>route=panelRoute()));
   $effect(()=>{
@@ -71,12 +82,18 @@
         {/if}
       </div>
     </div>
+  {:else if power==='waiting'}
+    <div class="unreachable" role="status"><div><h2>Device in use</h2><p role="status">Close the other Studio or Workbench device view. Your library will open here automatically.</p></div></div>
   {:else if power==='error'}
     <p role="alert">{reason} <button onclick={retry}>Retry</button></p>
+  {:else if resetting}<p role="status">Resetting simulated storage…</p>
   {:else if !Library}<p>{note || 'Opening device storage…'}</p>
   {:else}
     {#if cardError}<p role="alert">{cardError}</p>{/if}
     {#if route.path.startsWith('/settings')}{@render destination?.()}{/if}
+    {#if route.path==='/settings#storage'}
+      <div class="media-choice"><span>{target?'Virtual microSD':'Simulated storage'}</span><button onclick={resetStorage}>Reset storage…</button></div>
+    {/if}
     {#if note}<p role="status">{note}</p>{/if}
     <div id="device-scroll">
       {#key revision}<div id="app"><Library /></div>{/key}

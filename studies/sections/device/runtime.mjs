@@ -70,9 +70,14 @@ export function connect(root, variant, lab, onReady) {
     let finish;
     function check() {
       const power = doc.querySelector('#power-state')?.dataset.state;
+      if (power === 'waiting') {
+        clearTimeout(timer);
+        message.textContent='Device in use. Close the other device view to continue here.';
+        return;
+      }
       if (power === 'error') {
         const busy = doc.querySelector('.device-panel')?.textContent.includes('Access Handle');
-        return fail(busy ? 'Another device is using this storage. Close it and retry, or open this one in a separate tab.' : 'Device storage couldn’t start. Use HTTPS or localhost and allow browser storage.', busy);
+        return fail(busy ? 'Another view is using this storage. Close it and retry.' : 'Device storage couldn’t start. Use HTTPS or localhost and allow browser storage.', busy);
       }
       const notice = doc.querySelector('#message')?.textContent;
       if (notice?.includes('Could not load USB')) return fail('The USB base couldn’t load.');
@@ -81,7 +86,7 @@ export function connect(root, variant, lab, onReady) {
       if (!update) {
         const disconnected = power === 'offline' && frame.machine && doc.querySelector('.unreachable');
         if (!disconnected && !doc.querySelector('#device-scroll #app')) return;
-        if(doc.documentElement.dataset.storage!=='temporary')return fail('Temporary storage is unavailable. Refresh to load the latest Workbench.');
+        if(doc.documentElement.dataset.storage!=='persistent')return fail('Refresh to load the latest Workbench.');
         clearTimeout(timer);
         doc.documentElement.dataset.embed = variant;
         stage.dataset.status = 'ready';

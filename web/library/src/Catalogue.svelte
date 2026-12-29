@@ -30,6 +30,9 @@
   const first=$derived(Math.max(0,Math.floor(scroll/rowHeight)-2));
   const last=$derived(Math.ceil((scroll+height)/rowHeight)+2);
   const inspected=$derived(choices.find(item=>key(ref(item))===detail));
+  // When a download leaves Browse, forget the dialog too. Cancelling it
+  // later must not reopen a modal inside a hidden Settings destination.
+  $effect(()=>{if(detail && !inspected) detail=undefined;});
   const facets=$derived([source,tag,kind,language,capability,publisher,fits].filter(Boolean).length);
   function clear(){source=tag=kind=language=capability=publisher='';fits=false;}
   export function resetSearch(){clear(); query='';}

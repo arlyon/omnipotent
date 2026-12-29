@@ -5,7 +5,7 @@
   import BuildPanel from './BuildPanel.svelte';
   import ScenariosPanel from './ScenariosPanel.svelte';
   import DevicePanel from './DevicePanel.svelte';
-  import {startDevice,temporary} from './device.mjs';
+  import {startDevice,embedded} from './device.mjs';
   import {loadShelf,saveShelf,cardName} from './cards.mjs';
   import {liveInk} from './live-ink.mjs';
   import {createEpaperSurface,displayAvailable} from '../../js/epaper.mjs';
@@ -16,10 +16,10 @@
   import {scenarios} from '../../js/scenarios.mjs';
 
   import {applyFinish, preferredFinish, field} from '../../js/finish.mjs';
-  const displayOnly=temporary && window.frameElement?.dataset.view==='d';
+  const displayOnly=embedded && window.frameElement?.dataset.view==='d';
   const assembly=displayOnly ? window.frameElement?.machine : null;
   let contacts=$state.raw(assembly?.state), unwatch;
-  document.documentElement.dataset.storage=temporary?'temporary':'persistent';
+  document.documentElement.dataset.storage='persistent';
   const recipient='alex@arlyon.dev';
   const query=new URLSearchParams(location.hash.slice(1));
   const undo=$state([]),redo=$state([]);
@@ -29,7 +29,7 @@
   let light=$state('studio'),colour=$state(initialFinish),message=$state('Loading your device…');
   const mobile=new MediaQuery('(max-width: 820px)');
   let review,inspection,scenarioPanel;
-  let showingDevice=$state(temporary);
+  let showingDevice=$state(embedded);
   const summary=$derived(stack.map(id=>moduleNames[id]).join(' + '));
   const buildLink=$derived(`${location.href.split('#')[0]}#${new URLSearchParams({colour,stack:stack.join(',')})}`);
   const inquiry=$derived(`mailto:${recipient}?subject=${encodeURIComponent('Omnipotent order inquiry')}&body=${encodeURIComponent(`Hello Alex,\n\nCould you confirm pricing and availability for this Omnipotent build?\n\nFinish: ${colour}\nModules: ${summary}\n${buildLink}\n\nThanks!`)}`);
@@ -91,7 +91,16 @@
     try {
       const host=startDevice((status,error)=>{
         if(device!==host) return;
+        const handedOff=power==='waiting' && status==='online';
         power=status;reason=error;
+        if(handedOff){
+          shelf=loadShelf();
+          if(shelf && !query.has('out')){
+            const parts=new Set(removed);
+            if(shelf.inserted)parts.delete('sdCard');else parts.add('sdCard');
+            removed=parts;
+          }
+        }
         if(status==='online') {
           host.request('/library').catch(error=>{if(device===host)reason=error.message;});
           syncCard();
@@ -234,7 +243,7 @@
     const initial=query.get('mode');
     change(initial==='inspect'||initial==='scenarios'?initial:'build');
     if(mode!=='build')reveal(mode==='inspect'?inspection:scenarioPanel);
-    if(initial==='device'&&!temporary)setDeviceOpen(true);
+    if(initial==='device'&&!embedded)setDeviceOpen(true);
     palette(colour);
     if(['day','night'].includes(query.get('light')))lighting(query.get('light'));
     const part=query.get('part');
@@ -242,7 +251,15 @@
     else if(mode==='inspect'&&Object.hasOwn(components,part))focus(part);
     if(['front','back','base','top','hero','dock'].includes(query.get('view')))pose(query.get('view'));
   }
-  onMount(()=>{start().catch(error=>{console.error(error);fallback();});return ()=>{unwatch?.();live?.dispose();device?.stop();};});
+  onMount(()=>{
+    start().catch(error=>{console.error(error);fallback();});
+    // A suspended page in the back/forward cache must not keep the device lock.
+    function leave(){device?.stop();device=null;power='offline';mounted='';target=0;}
+    function restore(event){if(event.persisted)syncPower();}
+    window.addEventListener('pagehide',leave);
+    window.addEventListener('pageshow',restore);
+    return ()=>{window.removeEventListener('pagehide',leave);window.removeEventListener('pageshow',restore);unwatch?.();live?.dispose();device?.stop();};
+  });
 </script>
 <svelte:window onkeydown={e=>{if(e.key==='Escape'&&!showingDevice)document.body.classList.remove('focus');}}/>
 {#snippet destination()}
@@ -254,7 +271,7 @@
   </label>
 {/snippet}
 {#snippet gui()}
-  <DevicePanel {device} {displayOnly} {assembly} {power} {reason} retry={boot} {cardError} {target} destination={temporary&&!displayOnly?destination:undefined} bind:expanded />
+  <DevicePanel {device} {displayOnly} {assembly} {power} {reason} retry={boot} {cardError} {target} destination={embedded&&!displayOnly?destination:undefined} bind:expanded />
 {/snippet}
 <header>
   <a class="wordmark" href={field?'index.html?variant=field':'index.html'}>omnipotent<span class="wordmark-dot">.</span></a>
@@ -264,7 +281,7 @@
   <section class="stage" aria-label="3D assembly">
     <div class="stamp"><span class="kicker">Omnipotent / Workbench</span>
       <h1 id="title">{selected?label(selected):mode==='build'?colour:mode==='scenarios'?'E-paper':'Omnipotent'}</h1>
-      <span id="power-state" role="status" data-state={power}>{({online:'Online',offline:'Offline · No power',starting:'Starting…',error:'Device unavailable'})[power]}</span>
+      <span id="power-state" role="status" data-state={power}>{({online:'Online',offline:'Offline · No power',starting:'Starting…',waiting:'In use in another view',error:'Device unavailable'})[power]}</span>
     </div>
     <div class="zoom" hidden={!ready}>
       <button id="plus" aria-label="Zoom in" onclick={()=>view.zoom(1.25)}>+</button><button id="minus" aria-label="Zoom out" onclick={()=>view.zoom(.8)}>−</button>
@@ -310,7 +327,7 @@
                 <button id="new-card">New card</button>
               </form>
             {:else if card}<p>{cardName(card,shelf.selected)} · inserted</p>{/if}
-            {#if !temporary}{@render destination()}{/if}
+            {#if !embedded}{@render destination()}{/if}
           {/if}
           <div class="row">
           {#if components[selected]?.[1]}<button id="toggle" onclick={()=>operate(selected)}>{verb(selected)}</button>{/if}
@@ -330,7 +347,7 @@
     {#if failed}<a href="docs/cad/assembly/Workbench.FCStd" download>Download the FreeCAD study</a>{/if}
     {#if !failed}
       <div class="purchase">
-        {#if !temporary}
+        {#if !embedded}
           <Drawer.Root open={showingDevice} onOpenChange={setDeviceOpen} direction={mobile.current?'bottom':'right'} autoFocus onAnimationEnd={open=>{if(!open&&!showingDevice)expanded=false;}}>
             <Drawer.Trigger id="try-device">Try the live interface ↗</Drawer.Trigger>
             <Drawer.Portal>
@@ -351,7 +368,7 @@
       </div>
     {/if}
   </aside>
-  {#if temporary}
+  {#if embedded}
     {@render gui()}
   {/if}
 </main>

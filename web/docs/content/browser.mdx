@@ -25,4 +25,6 @@ Search, maps and article reads span both volumes, with internal storage winning 
 
 Boot fetches `device.wasm`, instantiates its browser imports and mounts slot zero as the 3 GiB `omnipotent.flash` image. Rust opens the device and seeds its catalog from bundled `central.json` before readiness is reported.
 
-Standalone storage uses Origin Private File System synchronous access handles, requiring HTTPS or localhost. Durable writes flush staged payloads before checkpoint metadata. Removable media use separate named images in slot one. Embedded documents instead use sparse, document-owned memory snapshots: they survive worker restarts within that document but cannot access standalone persistent images.
+Studio and standalone Workbench share the same Origin Private File System images on the same site and browser profile. This requires HTTPS or localhost and browser storage access. Durable writes flush staged payloads before checkpoint metadata. Removable media use separate named images in slot one. Only one running device owns the images at a time. Close the other device view to let a waiting view open them. Downloads survive a reload unless browser storage is cleared or evicted.
+
+**Settings → Storage → Reset storage…** erases only the selected simulated volume, including its installed collections, queue, sources and sharing key. It does not clear other virtual cards or browser inference caches.

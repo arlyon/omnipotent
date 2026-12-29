@@ -65,35 +65,7 @@ function eject(slot) {
   host.mount(slot,0);
   old.flash.close();
 }
-// A demo card is sparse: its logical capacity is much larger than the
-// handful of pages touched by the guide installer. No OPFS access is needed.
-let snapshots;
-function temporaryFlash(name,capacity){
-  const pages=snapshots.get(name)??new Map();
-  snapshots.set(name,pages);
-  const pageSize=4096;
-  function copy(data,at,writing){
-    if(at+data.length>capacity)throw new RangeError('Outside the card');
-    for(let i=0;i<data.length;){
-      const offset=(at+i)%pageSize,base=at+i-offset;
-      const n=Math.min(data.length-i,pageSize-offset);
-      let page=pages.get(base);
-      if(writing){
-        if(!page){page=new Uint8Array(pageSize).fill(255);pages.set(base,page);}
-        page.set(data.subarray(i,i+n),offset);
-      }else if(page)data.set(page.subarray(offset,offset+n),i);
-      else data.fill(255,i,i+n);
-      i+=n;
-    }
-    return data.length;
-  }
-  return {
-    read:(dst,{at})=>copy(dst,at,false),write:(src,{at})=>copy(src,at,true),
-    flush(){postMessage({name,pages});},close(){this.flush();}
-  };
-}
-async function openFlash(name,capacity){
-  if(snapshots)return temporaryFlash(name,capacity);
+async function openFlash(name){
   const image=await root.getFileHandle(name,{create:true});
   for(let i=0;;i++) {
     try {
@@ -105,27 +77,37 @@ async function openFlash(name,capacity){
   }
 }
 async function mount(slot,name,capacity) {
-  const flash=await openFlash(name,capacity);
-  media[slot]={flash,registry:registry(files,online),dirty:false,scheduled:false};
+  const flash=await openFlash(name);
+  media[slot]={name,capacity,flash,registry:registry(files,online),dirty:false,scheduled:false};
   if (!host.mount(slot,capacity)) {
     eject(slot);
     throw Error('Could not mount storage. Existing data was preserved.');
   }
 }
-async function boot(images,connected) {
-  snapshots=images;
+// One owner for both volumes. A waiting tab opens no files. Terminating the
+// worker on power loss or navigation releases the lock and the OPFS handles.
+async function acquireDevice() {
+  if (!navigator.locks || !navigator.storage?.getDirectory) throw Error('Device storage requires HTTPS or localhost and browser storage access.');
+  const {promise,resolve,reject}=Promise.withResolvers();
+  const hold=()=>{resolve();return new Promise(()=>{});};
+  navigator.locks.request('omnipotent.flash',{ifAvailable:true},lock=>{
+    if(lock)return hold();
+    postMessage({waiting:true});
+    return navigator.locks.request('omnipotent.flash',hold);
+  }).catch(reject);
+  await promise;
+}
+async function boot(connected) {
   online=connected;
-  if(!snapshots){
-    if (!navigator.storage?.getDirectory) throw Error('Persistent device storage requires HTTPS or localhost.');
-    root=await navigator.storage.getDirectory();
-  }
+  await acquireDevice();
+  root=await navigator.storage.getDirectory();
   const wasm=await fetch(new URL('../device.wasm',import.meta.url));
   const {instance}=await WebAssembly.instantiate(await wasm.arrayBuffer(),{browser});
   host=instance.exports;
   await mount(0,'omnipotent.flash',3*1024**3);
   postMessage({ready:true,central:decode.decode(response)});
 }
-async function dispatch({id,wire,registry,card,slot,online:connected}) {
+async function dispatch({id,wire,registry,card,slot,reset,online:connected}) {
   if(connected!==undefined){
     online=connected;
     for(const volume of media)volume?.registry.setInternet(online);
@@ -144,9 +126,18 @@ async function dispatch({id,wire,registry,card,slot,online:connected}) {
   }
   if(registry) {for(const [url,file] of registry) files.set(url,file);return;}
   if(!media[slot]) {postMessage({id,problem:'Storage disconnected'});return;}
+  if(reset){
+    // The owner, not the caller, chooses the file. Close the installer and
+    // handle before erasing just the selected simulated volume.
+    const {name,capacity}=media[slot];
+    eject(slot);
+    await root.removeEntry(name);
+    await mount(slot,name,capacity);
+    postMessage({id});return;
+  }
   input(wire);
   if(!host.request(slot)) throw Error('The device rejected the request.');
   postMessage({id,response},[response.buffer]);
 }
 let commands=Promise.resolve();
-onmessage=({data})=>{commands=commands.then(()=>data.boot?boot(data.snapshots,data.online):dispatch(data)).catch(fail);};
+onmessage=({data})=>{commands=commands.then(()=>data.boot?boot(data.online):dispatch(data)).catch(fail);};
