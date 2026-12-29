@@ -3,17 +3,28 @@
 Use map_extract.py plan/extract for the canonical pinned-source workflow.
 """
 import gzip
+import threading
 
 import numpy as np
 import requests
 import shapely
 
 
+_connections = threading.local()
+
+
+def session():
+    # Keep range connections warm, without sharing mutable requests state across workers.
+    if not hasattr(_connections, 'http'):
+        _connections.http = requests.Session()
+    return _connections.http
+
+
 def read_range(url, start, end, etag=None, size=None):
     headers = {'Range': f'bytes={start}-{end-1}', 'Accept-Encoding': 'identity'}
     if etag:
         headers['If-Match'] = etag
-    with requests.get(url, headers=headers, stream=True, timeout=(15, 90)) as response:
+    with session().get(url, headers=headers, stream=True, timeout=(15, 90)) as response:
         response.raise_for_status()
         tag = response.headers.get('ETag')
         span = response.headers.get('Content-Range', '')

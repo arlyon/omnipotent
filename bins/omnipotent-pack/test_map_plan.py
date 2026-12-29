@@ -43,7 +43,7 @@ class MapPlan(unittest.TestCase):
         self.assertEqual(result['tile_bytes'], 20)
 
     def test_changed_source_is_rejected_before_body_read(self):
-        with patch.object(plan.requests, 'get') as get:
+        with patch.object(plan.session(), 'get') as get:
             response = get.return_value.__enter__.return_value
             response.status_code = 206
             response.headers = {'Content-Range': 'bytes 10-19/100', 'ETag': 'new'}

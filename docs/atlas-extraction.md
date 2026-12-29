@@ -63,6 +63,21 @@ There is **no default transfer ceiling** in production. Use `--max-upstream-byte
 
 Run incremental FeatureCollections (one or a few approved leaves) with **one writer per cache and output directory**, preserving the same manifests and shared cache across batches. Both layers are independent. Outputs are `<slug>-map.pmtiles` / `<slug>-terrain.pmtiles`, plus JSON verification receipts. Do not start a bulk run merely because the command is available.
 
+## Partition and selection inputs
+
+Generate the Natural Earth inputs and ledger as described in [the boundary instructions](../bins/omnipotent-pack/atlas_boundaries/README.md). Use the measured parent list, not a fixed installer threshold. For the current pinned source pair the initial allocation study used:
+
+```sh
+python3 -B bins/omnipotent-pack/atlas_partition.py "$areas" "$areas/leaves.geojson" \
+  canada-ca-bc canada-ca-nt canada-ca-nu canada-ca-on canada-ca-qc \
+  france germany greenland italy norway poland russia-european-envelope spain sweden united-states-us-ak
+python3 -B bins/omnipotent-pack/atlas_packs.py "$areas" "$REGISTRY_PUBLISHER"
+```
+
+This produces 642 candidate geographic leaves and 236 selection inputs, including the cross-border Saint Martin group. Administrative outlines are intersected with their parent in stable ID order. Remaining islands attach to the closest division. For Alaska, Greenland and large Canadian provinces or territories the names describe explicit latitude or longitude bands; the western Alaska leaf includes both sides of the dateline. Check the parent union at source precision and inspect every source gap before claiming coverage. `pack-order.json` orders regular `pack --input` documents by dependency. Combined selections reference layer selections; no payload is copied into a pack. Single-area layer aliases resolve directly to the original leaf.
+
+Use `atlas_notices.provenance(kind)` for the matching pinned map or terrain source. These source notices include required adapted-data attribution and Copernicus liability language, not a blanket relicence. All upstream terrain credits remain in the archive. The [Mapterhorn FAQ](https://mapterhorn.com/faq) permits offline storage and self-hosting subject to source terms. The audit retrieved the 151 listed source licences (55 distinct PDF hashes) from [this upstream revision](https://github.com/mapterhorn/mapterhorn/tree/75407544002f63586da54dcd9fc29f38228b62ad/source-catalog); compare the applicable source grants before signing a new release. An absent or ambiguous grant must not be treated as permission.
+
 ## Sizing, detail and coverage
 
 The plan and extraction use the same selection and sizing path. Source directory runs are clipped to exact polygon-intersecting Hilbert intervals. Distinct tile IDs referencing one source byte extent are stored once per output. Reused extents are deduplicated across leaf directories, not just inside each batch. The payload bytes themselves are copied unchanged: gzip MVT z0–15 and lossless WebP terrain z0–12, without resampling, simplification or optional detail modes.
@@ -77,7 +92,7 @@ The missing intervals describe absent source tile IDs, not administrative land-a
 
 `tile_bytes` excludes all directories, metadata, OMNIBIN overhead and transport overhead. Sum per-leaf payloads to budget independent installations; do not confuse a union with independent leaf bytes. `transfer_bytes` excludes metadata, directories, retries and cross-leaf partial-range duplication. Exact cache ranges are shared across leaves, but differently coalesced ranges may overlap and require additional source reads. The receipt records actual source response-body bytes for that process up to the leaf's completion; it is a cumulative run counter, not a per-leaf delta or an invoice.
 
-A conservative scratch forecast is retained range-cache bytes (including fetched gaps and directory/metadata ranges) + completed native archives + the current output partial + one 6 MiB working block. Wrapping, retained generations, publication verification and update-space reservations are additional. Per-range payload buffering is bounded; directory/selected-row memory scales with the chosen leaf. The first-page root must fit PMTiles' 16 KiB bootstrap; if it does not, extraction fails explicitly and the boundary owner must subdivide. There is no arbitrary 3 GiB format cap. Final device-capacity partitions and continental storage forecasts still need measurement against final approved boundaries before bulk authorisation.
+A conservative scratch forecast is retained range-cache bytes (including fetched gaps and directory/metadata ranges) + completed native archives + the current output partial. Payload prefetch uses four concurrent requests (up to 24 MiB of in-flight payload, plus the block being validated, HTTP buffers and temporary byte copies). Each worker reuses its own HTTPS session. Results are written in source order, and all retries share the same locked byte counter. Wrapping, retained generations, publication verification and update-space reservations are additional. Per-range payload buffering is bounded; directory/selected-row memory scales with the chosen leaf. The first-page root must fit PMTiles' 16 KiB bootstrap; if it does not, extraction fails explicitly and the boundary owner must subdivide. There is no arbitrary 3 GiB format cap. Final device-capacity partitions and continental storage forecasts still need measurement against final approved boundaries before bulk authorisation.
 
 ## Restart, verification and publication handoff
 

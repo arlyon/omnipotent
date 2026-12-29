@@ -1,6 +1,9 @@
 """Pinned, resumable PMTiles v3 extraction. Native outputs must be wrapped in OMNIBIN."""
 import argparse
 from bisect import bisect_right
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 import gzip
 import hashlib
 import json
@@ -66,6 +69,7 @@ class Source:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.budget = budget
         self.transferred = 0
+        self.accounting = Lock()
         self.local = None
         if self.url.startswith('file://'):
             self.local = Path(unquote(urlparse(self.url).path))
@@ -93,9 +97,10 @@ class Source:
                     stream.seek(start)
                     data = stream.read(end-start)
             else:
-                if self.budget is not None and self.transferred + end-start > self.budget:
-                    raise ValueError('Upstream byte budget exhausted; resume with an approved budget')
-                self.transferred += end-start
+                with self.accounting:
+                    if self.budget is not None and self.transferred + end-start > self.budget:
+                        raise ValueError('Upstream byte budget exhausted; resume with an approved budget')
+                    self.transferred += end-start
                 try:
                     data, _, _ = plan.read_range(self.url, start, end, self.etag, self.size)
                 except (requests.Timeout, requests.ConnectionError):
@@ -109,6 +114,19 @@ class Source:
             atomic(receipt, digest(data).encode())
             return data
         raise RuntimeError('Unreachable retry state')
+
+    def payload(self, base, ranges):
+        # Disjoint extents have distinct cache paths. Keep at most four blocks
+        # in flight (24 MiB of payload) and emit them in deterministic order.
+        pending = deque()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for start, end in ranges:
+                pending.append((start, end, pool.submit(self.read, base+start, end-start)))
+                if len(pending) == 4:
+                    a, b, task = pending.popleft()
+                    yield a, b, task.result()
+            for a, b, task in pending:
+                yield a, b, task.result()
 
     def header(self):
         head = self.read(0, 127)
@@ -174,18 +192,31 @@ def selected_rows(source, head, spans):
     result = []
     previous_end = -1
     limit = (4**(head[101]+1)-1)//3
+    ends = spans[:, 1].tolist()
     for j, (key, run, offset, length) in enumerate(roots):
         if run:
             rows = [(key, run, offset, length)]
         else:
             end = roots[j+1][0] if j+1 < len(roots) else limit
-            if not clip([(key, end-key, 0, 1)], spans):
+            first = bisect_right(ends, key)
+            if first == len(spans) or spans[first, 0] >= end:
                 continue
             if offset+length > leaves:
                 raise ValueError('Leaf outside directory section')
-            rows = decode(source.read(leaf+offset, length))
-            if rows[0][0] != key or rows[-1][0]+rows[-1][1] > end:
-                raise ValueError('Leaf keys outside parent interval')
+            ids, runs, offsets, lengths = plan.directory(source.read(leaf+offset, length))
+            # Validate the entire leaf, but materialise only rows that overlap a
+            # requested interval. A small island may touch many large leaves.
+            if (ids[0] != key or ids[0] < previous_end or (runs <= 0).any()
+                    or (runs[:-1] > np.diff(ids)).any() or runs[-1] > end-int(ids[-1])
+                    or (offsets < 0).any() or (lengths > payload-offsets).any()):
+                raise ValueError('Invalid tile run or extent in leaf')
+            previous_end = int(ids[-1])+int(runs[-1])
+            starts = np.searchsorted(spans[:, 0], ids+runs, side='left')
+            stops = np.searchsorted(spans[:, 1], ids, side='right')
+            overlap = starts > stops
+            rows = zip(*(column[overlap].tolist() for column in (ids, runs, offsets, lengths)))
+            result.extend(clip(rows, spans))
+            continue
         for k, n, a, size in rows:
             if not n or k < previous_end or k+n > limit or a+size > payload:
                 raise ValueError('Invalid or overlapping tile run')
@@ -415,8 +446,7 @@ def extract(source, head, geometry, spans, rows, slug, boundary_hash, output):
     with temporary.open('wb') as stream:
         for item in (header, root, metadata, leaves):
             stream.write(item)
-        for a, b in payload_ranges(extents):
-            block = source.read(source_tile+a, b-a)
+        for a, b, block in source.payload(source_tile, payload_ranges(extents)):
             while index < len(extents) and extents[index][0] < b:
                 offset, length = extents[index]
                 data = block[offset-a:offset-a+length]

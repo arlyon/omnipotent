@@ -99,6 +99,24 @@ class MapExtract(unittest.TestCase):
                 self.assertEqual(resumed.transferred, 4)
                 self.assertEqual(read.call_args.args[3:], (manifest['etag'], manifest['source_bytes']))
 
+    def test_parallel_reads_preserve_order_budget_and_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest = archive(tmp/'source.pmtiles')
+            manifest['url'] = 'https://example.invalid/source.pmtiles'
+            ranges = [(i, i+2) for i in range(0, 20, 2)]
+            def read(url, a, b, tag, size):
+                return bytes(range(a, b)), tag, size
+            with patch.object(plan, 'read_range', side_effect=read):
+                partial = extract.Source(manifest, tmp/'cache', 9)
+                with self.assertRaisesRegex(ValueError, 'budget'):
+                    list(partial.payload(10, ranges))
+                self.assertEqual(partial.transferred, 8)
+                resume = extract.Source(manifest, tmp/'cache', 12)
+                self.assertEqual(list(resume.payload(10, ranges)),
+                                 [(a, b, bytes(range(10+a, 10+b))) for a, b in ranges])
+                self.assertEqual(resume.transferred, 12)
+
     def test_interrupted_transfer_retry_has_no_completed_cache_entry(self):
         import requests
         with tempfile.TemporaryDirectory() as tmp:
