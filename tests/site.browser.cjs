@@ -288,9 +288,13 @@ async function checkCatalogue(page, name) {
     await reducedPage.waitForFunction(()=>document.querySelector('#epaper').state==='index');
     await reducedPage.locator('[data-screen="field"]').click();
     await reducedPage.locator('#field-notes [type=date]').fill('2026-06-21');
-    await reducedPage.locator('#field-notes [role=status]', { hasText: 'NOAA station' }).waitFor();
+    await reducedPage.locator('#field-notes [role=status]', { hasText: 'Nearest gauge: boston' }).waitFor();
     const fieldLabel = () => reducedPage.locator('#epaper').getAttribute('aria-label');
     assert.match(await fieldLabel(), /Boston Harbor, 2026-06-21 UTC.*High tide.*Low tide.*Rise 09:08/);
+    await reducedPage.locator('#field-notes select').selectOption('nearest');
+    await reducedPage.getByLabel('Latitude (°N)').fill('47.601944');
+    await reducedPage.getByLabel('Longitude (°E)').fill('-122.339167');
+    assert.match(await fieldLabel(), /seattle.*High tide 05:55/);
     await reducedPage.locator('#field-notes select').selectOption('solar');
     await reducedPage.getByLabel('Latitude (°N)').fill('90');
     assert.match(await fieldLabel(), /Polar day/);

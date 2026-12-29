@@ -1,7 +1,16 @@
 //! Approximate astronomical extremes, not a navigational tide table. No surge,
 //! river discharge, barometric pressure or meteorological correction.
+extern crate alloc;
 use super::{RAD, crossings, midnight};
+use alloc::vec::Vec;
 use libm::{cos, sin};
+use omnipotent_format::{
+    RecordError,
+    geo::Point,
+    package::ResourceKind,
+    resources::Directory,
+    stations::{Harmonic, Station, Stations},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tide {
@@ -9,76 +18,111 @@ pub struct Tide {
     pub high: bool,
 }
 
-/// Boston Harbor, Massachusetts (NOAA 8443970, 42.35389 N, 71.05028 W).
-/// Amplitudes in mm, speeds in degrees/hour, phases relative to GMT, from
-/// https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8443970/harcon.json?units=metric
-/// Only the significant short-period constituents are needed for event times.
-/// Equilibrium arguments follow Schureman, *Manual of Harmonic Analysis and
-/// Prediction of Tides*. Nodal modulations are held constant over one day.
-pub fn boston(day: i32) -> Option<[Option<Tide>; 5]> {
-    let d = midnight(day)?;
-    let s = (218.31645 + 13.17639648 * d) % 360.; // lunar longitude
-    let h = (280.46645 + 0.98564736 * d) % 360.; // solar longitude
-    let p = (83.35325 + 0.11140353 * d) % 360.; // lunar perigee
-    let node = (125.04455 - 0.05295377 * d) * RAD;
-    let c = cos(node);
-    let n = sin(node);
-    let m = 2. * (h - s);
-    let fm = 1.0004 - 0.0373 * c;
-    let um = -2.14 * n;
-    let fk = 1.006 + 0.115 * c - 0.009 * cos(2. * node);
-    let uk = -8.86 * n + 0.68 * sin(2. * node);
-    let fo = 1.009 + 0.187 * c - 0.015 * cos(2. * node);
-    let uo = 10.8 * n - 1.34 * sin(2. * node);
-    let k = h + 90. + uk;
-    let o = h - 2. * s - 90. + uo;
-    let moon = m + um;
-    let elliptic = moon - s + p;
-    // (speed, amplitude, Greenwich astronomical argument minus station lag)
-    let terms = [
-        (28.984104, 1371. * fm, moon - 109.2),                // M2
-        (30., 208., -146.2),                                  // S2
-        (28.43973, 305. * fm, elliptic - 76.7),               // N2
-        (15.041069, 143. * fk, k - 205.6),                    // K1
-        (57.96821, 23. * fm * fm, 2. * moon - 29.),           // M4
-        (13.943035, 116. * fo, o - 187.1),                    // O1
-        (86.95232, 29. * fm * fm * fm, 3. * moon - 281.3),    // M6
-        (44.025173, 6. * fm * fk, moon + k - 231.8),          // MK3
-        (57.423832, 11. * fm * fm, moon + elliptic - 13.7),   // MN4
-        (28.512583, 66. * fm, moon - s + 2. * h - p - 84.),   // NU2
-        (27.968208, 10. * fm, 2. * m + um - 53.3),            // MU2
-        (27.895355, 41. * fm, moon - 2. * s + 2. * p - 53.7), // 2N2
-        (29.455626, 20. * fm, -s + p + 180. + um - 140.1),    // LAM2
-        (15.5854435, 10. * fo, h + s - p + 90. + uo - 210.),  // J1
-        (13.398661, 19. * fo, o - s + p - 172.1),             // Q1
-        (29.958933, 18., -h + 282.94 - 120.1),                // T2
-        (14.958931, 47., -h - 90. - 204.8),                   // P1
-        (29.528479, 68. * fm, moon + s - p + 180. - 160.4),   // L2
-        (42.92714, 7. * fm * fm * fk, 2. * moon - k - 204.7), // 2MK3
-        (
-            30.082138,
-            59. * (1.024 + 0.286 * c),
-            2. * h - 17.74 * n - 146.1,
-        ), // K2
-        (115.93642, 6. * fm * fm * fm * fm, 4. * moon - 241.3), // M8
-        (58.984104, 9. * fm, moon - 74.),                     // MS4
-    ];
-    // Zeros of the derivative of the harmonic sum are the tidal extremes.
-    let slope = |minute: f64| {
-        terms
+/// Borrow the station table from an installed OMNIBIN collection.
+pub fn stations(file: &[u8]) -> Result<Stations<'_>, RecordError> {
+    let dir = Directory::parse(file, file.len() as u64)?;
+    for i in 0..dir.count() {
+        let item = dir.item(i)?;
+        if item.kind == ResourceKind::TideStations {
+            return Stations::parse(item.payload(file)?);
+        }
+    }
+    Err(RecordError::Invalid)
+}
+
+/// Distance does not imply tidal similarity. Show the gauge identity to the user.
+pub fn nearest<'a>(table: &Stations<'a>, point: Point) -> Option<(Station<'a>, f64)> {
+    table
+        .iter()
+        .map(|s| (s, omnipotent_index::geo::metres(point, s.point)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+// Retain only coefficients used by the short-period model, not the whole archive.
+const NAMES: [&str; 22] = [
+    "M2", "S2", "N2", "K1", "M4", "O1", "M6", "MK3", "MN4", "NU2", "MU2", "2N2", "LAMBDA2", "J1",
+    "Q1", "T2", "P1", "L2", "2MK3", "K2", "M8", "MS4",
+];
+pub struct Model([Harmonic; NAMES.len()]);
+impl Model {
+    pub fn new<'a>(terms: impl IntoIterator<Item = (&'a str, Harmonic)>) -> Option<Self> {
+        let mut coefficients = [Harmonic::default(); NAMES.len()];
+        for (name, h) in terms {
+            if let Some(i) = NAMES.iter().position(|&n| n == name) {
+                coefficients[i] = h;
+            }
+        }
+        coefficients
             .iter()
-            .map(|&(speed, mm, phase)| -speed * mm * sin(RAD * (phase + speed * minute / 60.)))
-            .sum()
-    };
-    let mut events = [None; 5];
-    let mut slots = events.iter_mut();
-    crossings(30, slope, |minute, rising| {
-        if let Some(slot) = slots.next() {
-            *slot = Some(Tide {
+            .any(|h| h.amplitude_mm() > 0)
+            .then_some(Self(coefficients))
+    }
+    pub fn at(table: &Stations<'_>, station: &Station<'_>) -> Option<Self> {
+        Self::new(table.columns().zip(station.harmonics.iter().copied()))
+    }
+    /// Equilibrium arguments follow Schureman, Manual of Harmonic Analysis and
+    /// Prediction of Tides. Nodal modulations are held constant over one day.
+    pub fn events(&self, day: i32) -> Option<Vec<Tide>> {
+        let d = midnight(day)?;
+        let s = (218.31645 + 13.17639648 * d) % 360.;
+        let h = (280.46645 + 0.98564736 * d) % 360.;
+        let p = (83.35325 + 0.11140353 * d) % 360.;
+        let node = (125.04455 - 0.05295377 * d) * RAD;
+        let c = cos(node);
+        let n = sin(node);
+        let m = 2. * (h - s);
+        let fm = 1.0004 - 0.0373 * c;
+        let um = -2.14 * n;
+        let fk = 1.006 + 0.115 * c - 0.009 * cos(2. * node);
+        let uk = -8.86 * n + 0.68 * sin(2. * node);
+        let fo = 1.009 + 0.187 * c - 0.015 * cos(2. * node);
+        let uo = 10.8 * n - 1.34 * sin(2. * node);
+        let k = h + 90. + uk;
+        let o = h - 2. * s - 90. + uo;
+        let moon = m + um;
+        let elliptic = moon - s + p;
+        // Speeds (degrees/hour), nodal factors and astronomical phases, in NAMES order.
+        let mut terms: [(f64, f64, f64); NAMES.len()] = [
+            (28.984104, fm, moon),
+            (30., 1., 0.),
+            (28.43973, fm, elliptic),
+            (15.041069, fk, k),
+            (57.96821, fm * fm, 2. * moon),
+            (13.943035, fo, o),
+            (86.95232, fm * fm * fm, 3. * moon),
+            (44.025173, fm * fk, moon + k),
+            (57.423832, fm * fm, moon + elliptic),
+            (28.512583, fm, moon - s + 2. * h - p),
+            (27.968208, fm, 2. * m + um),
+            (27.895355, fm, moon - 2. * s + 2. * p),
+            (29.455626, fm, -s + p + 180. + um),
+            (15.5854435, fo, h + s - p + 90. + uo),
+            (13.398661, fo, o - s + p),
+            (29.958933, 1., -h + 282.94),
+            (14.958931, 1., -h - 90.),
+            (29.528479, fm, moon + s - p + 180.),
+            (42.92714, fm * fm * fk, 2. * moon - k),
+            (30.082138, 1.024 + 0.286 * c, 2. * h - 17.74 * n),
+            (115.93642, fm * fm * fm * fm, 4. * moon),
+            (58.984104, fm, moon),
+        ];
+        for ((_, factor, phase), constant) in terms.iter_mut().zip(self.0) {
+            *factor *= f64::from(constant.amplitude_mm());
+            *phase -= f64::from(constant.phase_centidegrees()) / 100.;
+        }
+        let slope = |minute: f64| {
+            terms
+                .iter()
+                .map(|&(speed, mm, phase)| -speed * mm * sin(RAD * (phase + speed * minute / 60.)))
+                .sum()
+        };
+        let mut events = Vec::new();
+        crossings(30, slope, |minute, rising| {
+            events.push(Tide {
                 minute,
                 high: !rising,
             });
-        }
-    });
-    Some(events)
+        });
+        Some(events)
+    }
 }

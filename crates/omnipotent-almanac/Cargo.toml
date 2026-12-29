@@ -7,3 +7,5 @@ publish.workspace = true
 
 [dependencies]
 libm = "0.2"
+omnipotent-format = { path = "../omnipotent-format" }
+omnipotent-index = { path = "../omnipotent-index" }

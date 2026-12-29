@@ -109,6 +109,8 @@ The curator signs membership, not the referenced objects. A member is a publishe
 
 `registry` is separate from the disposable search cache (`index`) and the unsigned geo experiment. **One immutable OMNIBIN v1 object per collection generation.** `registry stage` wraps native PMTiles archives without altering their bytes. For 512px Terrarium DEMs specify `--terrarium`. Resource directories have no model tag. Only indexed article collections require a matching embedding model. Publish complete signed snapshots, never raw PMTiles entries.
 
+For tides, download [TICON-4 CSV](https://www.seanoe.org/data/00980/109129/data/122848.csv) (Hart-Davis, Dettmering & Seitz, 2025, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Run `omnipotent-pack tides --input 122848.csv --output tides.bin`, then stage `tides.bin` as `tides-global`. The converter retains all 50 constituents, quantized to mm and centidegrees, and source, gauge type, quality, datum and record dates. Field Notes reads a local copy of the verified installed object at `assets/data/tides-global.bin`. Nearest gauge does not imply local validity. Estimates use the supported short-period terms only; not for navigation.
+
 ```sh
 pack=target/release/omnipotent-pack
 "$pack" registry stage --root ./public --key "$SIGNING_KEY" --id wikibooks-en --input books.bin

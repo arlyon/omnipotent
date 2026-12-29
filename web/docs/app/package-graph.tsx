@@ -96,7 +96,7 @@ const roles: Record<string, [string, string, string]> = {
   ],
   almanac: [
     'almanac',
-    'Computes solar events and Boston tide predictions independently of the device firmware.',
+    'Computes solar events and estimates tides from TICON-4 gauge data.',
     'modules',
   ],
 };

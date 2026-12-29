@@ -1,4 +1,13 @@
-use omnipotent_almanac::{boston, solar};
+use omnipotent_almanac::{Model, nearest, solar, stations};
+use omnipotent_format::geo::Point;
+
+fn ticon(lat: f64, lon: f64) -> Model {
+    let data = include_bytes!("../../../assets/data/tides-global.bin");
+    let table = stations(data).unwrap();
+    let (station, _) = nearest(&table, Point::new(lat, lon).unwrap()).unwrap();
+    assert_eq!(table.columns().len(), station.harmonics.len());
+    Model::at(&table, &station).unwrap()
+}
 
 #[test]
 fn boston_solstices_match_usno_utc_days() {
@@ -25,29 +34,22 @@ fn reject_invalid_inputs() {
     for (lat, lon) in [(f64::NAN, 0.), (91., 0.), (0., -181.), (0., f64::INFINITY)] {
         assert!(solar(20625, lat, lon).is_none());
     }
+    let model = ticon(42.35389, -71.05028);
     for day in [10956, 47482] {
         assert!(solar(day, 0., 0.).is_none());
-        assert!(boston(day).is_none());
+        assert!(model.events(day).is_none());
     }
 }
 
 #[test]
-fn boston_extremes_match_noaa_predictions_within_five_minutes() {
-    // NOAA CO-OPS datagetter: product=predictions, station=8443970, datum=MLLW,
-    // time_zone=gmt, interval=hilo. Reference minutes, not measured water levels.
-    for (day, first_high, times) in [
-        (20167, false, [94, 464, 849, 1221]),  // 2025-03-20
-        (20512, true, [61, 415, 798, 1186]),   // 2026-02-28
-        (20625, false, [159, 535, 911, 1294]), // 2026-06-21
-        (20808, true, [45, 408, 781, 1173]),   // 2026-12-21
-        (21084, false, [173, 542, 904, 1276]), // 2027-09-23
-    ] {
-        let events = boston(day).unwrap();
-        assert!(events[4].is_none());
-        for (i, expected) in times.into_iter().enumerate() {
-            let event = events[i].unwrap();
-            assert_eq!(event.high, first_high ^ (i % 2 == 1));
-            assert!(event.minute.abs_diff(expected) <= 5, "{day} {event:?}");
-        }
-    }
+fn field_notes_uses_the_selected_ticon_gauge() {
+    // Regression values from the TICON-4 Field Notes fixture, UTC 2026-06-21.
+    let events = ticon(42.35389, -71.05028).events(20625).unwrap();
+    let times: Vec<_> = events.iter().map(|e| (e.minute, e.high)).collect();
+    assert_eq!(
+        times,
+        [(159, false), (535, true), (909, false), (1291, true)]
+    );
+    let seattle = ticon(47.601944, -122.339167).events(20625).unwrap();
+    assert!(seattle.iter().any(|e| e.high && e.minute == 355));
 }

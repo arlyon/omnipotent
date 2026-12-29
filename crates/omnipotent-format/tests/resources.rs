@@ -4,7 +4,7 @@ use omnipotent_format::{
     geo::Point,
     package::{ARTICLE_MEDIA_TYPE, ObjectRef, Resource, ResourceKind, TIDE_STATIONS_MEDIA_TYPE},
     record, resources,
-    stations::{self, CONSTITUENTS, Harmonic, Station, Stations},
+    stations::{self, Gauge, Harmonic, Station, Stations},
 };
 
 fn resource(key: &str, kind: ResourceKind, media: &str, length: u64) -> Resource {
@@ -120,24 +120,52 @@ fn manifest_bounds_and_failed_writes_are_atomic() {
 }
 
 fn station_table() -> Vec<u8> {
-    let mut harmonics = [Harmonic::default(); CONSTITUENTS];
-    harmonics[0] = Harmonic::new(1371, 10920).unwrap();
-    let boston = Station {
-        id: "8443970",
-        name: "Boston",
-        point: Point::new(42.35389, -71.05028).unwrap(),
+    let columns = ["M2", "K1"];
+    let mut harmonics = [Harmonic::default(); 2];
+    harmonics[0] = Harmonic::new(123, 456).unwrap();
+    let east = Station {
+        id: "B",
+        name: "Test – East",
+        point: Point::new(-15., -179.99).unwrap(),
+        gauge: Gauge {
+            country: "USA",
+            kind: "Coastal",
+            ..Gauge::default()
+        },
         harmonics: &harmonics,
     };
     let other = Station {
         id: "A",
         name: "Test – West",
         point: Point::new(-15., 179.99).unwrap(),
-        ..boston
+        ..east
     };
-    let bytes = stations::encode(&[other, boston]).unwrap();
-    assert_eq!(bytes, stations::encode(&[boston, other]).unwrap());
-    assert!(stations::encode(&[other, other]).is_err());
+    let bytes = stations::encode(&columns, &[other, east]).unwrap();
+    assert_eq!(bytes, stations::encode(&columns, &[east, other]).unwrap());
+    assert!(stations::encode(&columns, &[other, other]).is_err());
+    assert!(stations::encode(&["M2", "M2"], &[other]).is_err());
+    assert!(stations::encode(&["M2"], &[other]).is_err());
     bytes
+}
+
+#[test]
+fn named_constituents_are_required_without_an_arbitrary_name_limit() {
+    let mut table = station_table();
+    table[16..24].fill(0);
+    assert!(Stations::parse(&table).is_err());
+    let name = "long-constituent-name-".repeat(4);
+    let station = Station {
+        id: "A",
+        name: "Example",
+        point: Point::new(1., 2.).unwrap(),
+        gauge: Gauge::default(),
+        harmonics: &[Harmonic::default()],
+    };
+    let bytes = stations::encode(&[&name], &[station]).unwrap();
+    assert_eq!(
+        Stations::parse(&bytes).unwrap().columns().next(),
+        Some(name.as_str())
+    );
 }
 
 #[test]
@@ -179,11 +207,13 @@ fn two_stations_are_one_resource_without_a_search_index() {
     assert!(directory.item(1).is_err());
     let stations = Stations::parse(item.payload(&file).unwrap()).unwrap();
     assert_eq!(stations.iter().len(), 2);
-    let station = stations.get("8443970").unwrap();
-    assert_eq!(station.name, "Boston");
-    assert_eq!(station.point, Point::new(42.35389, -71.05028).unwrap());
-    assert_eq!(station.harmonics[0].amplitude_mm(), 1371);
-    assert_eq!(station.harmonics[0].phase_centidegrees(), 10920);
+    let station = stations.get("B").unwrap();
+    assert_eq!(station.name, "Test – East");
+    assert_eq!(station.gauge.kind, "Coastal");
+    assert_eq!(stations.columns().collect::<Vec<_>>(), ["M2", "K1"]);
+    assert_eq!(station.point, Point::new(-15., -179.99).unwrap());
+    assert_eq!(station.harmonics[0].amplitude_mm(), 123);
+    assert_eq!(station.harmonics[0].phase_centidegrees(), 456);
     assert!(
         file.as_ptr_range()
             .contains(&station.harmonics.as_ptr().cast())

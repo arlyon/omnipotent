@@ -4,14 +4,23 @@ import { clamp, smoothstep, storyProgress, modelPose, screenStates } from '../js
 import { collections, collectionProgress, collectionSequence, collectionContent } from '../js/collections.mjs';
 import { readFileSync } from 'node:fs';
 import { catalogueMatches } from '../js/catalogue.mjs';
-import { readings } from '../js/field-notes.mjs';
+import { install, nearest, readings } from '../js/field-notes.mjs';
 
 test('standalone almanac calculates UTC events locally without mixing stations', () => {
   const module = new WebAssembly.Module(readFileSync(new URL('../assets/almanac.wasm', import.meta.url)));
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const calculator = new WebAssembly.Instance(module).exports;
-  const summer = readings(calculator, 20625);
-  assert.match(summer.label, /High tide 08:53 and 21:32. Low tide 02:38 and 15:09/);
+  install(calculator, new Uint8Array(4096));
+  assert.throws(() => nearest(calculator), RangeError);
+  install(calculator, readFileSync(new URL('../assets/data/tides-global.bin', import.meta.url)));
+  const gauge = nearest(calculator);
+  assert.match(gauge.name, /boston/);
+  assert.ok(gauge.distance < 200);
+  const summer = readings(calculator, 20625, undefined, gauge);
+  assert.match(summer.label, /High tide 08:55 and 21:31. Low tide 02:39 and 15:09/);
+  const seattle = nearest(calculator, [47.601944, -122.339167]);
+  assert.match(seattle.name, /seattle/);
+  assert.match(readings(calculator, 20625, [47.601944, -122.339167], seattle).label, /High tide 05:55/);
   assert.equal(summer.footer, 'Rise 09:08 / Set 00:24');
   const winter = readings(calculator, 20808, [78, -12]);
   assert.equal(winter.title, 'Polar night');

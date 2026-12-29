@@ -239,13 +239,14 @@
           <div id="field-notes" class="small-text" hidden>
             <div class="field-controls">
               <label>Day (UTC)<input type="date" min="2000-01-01" max="2099-12-31" required></label>
-              <label>Location<select><option value="boston">Boston Harbor</option><option value="solar">Other · sun only</option></select></label>
+              <label>Location<select><option value="boston">Boston Harbor</option><option value="nearest">Nearest gauge</option><option value="solar">Other · sun only</option></select></label>
             </div>
             <div class="field-controls" id="solar-coordinates" hidden>
               <label>Latitude (°N)<input type="number" min="-90" max="90" step="any" required value="42.35389"></label>
               <label>Longitude (°E)<input type="number" min="-180" max="180" step="any" required value="-71.05028"></label>
             </div>
-            <p role="status"></p>
+            <p role="status" style="overflow-wrap:anywhere"></p>
+            <p><a href="https://doi.org/10.17882/109129">TICON-4</a> · Hart-Davis, Dettmering &amp; Seitz (2025), adapted under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
           </div>
           <p class="small-text" id="display-caption">Four inks. The screen keeps its image while asleep.<br>Readings are examples, not live conditions.</p>
           <noscript><p class="small-text">Enable JavaScript to preview the other screen states.</p></noscript>

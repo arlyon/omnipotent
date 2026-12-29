@@ -31,4 +31,4 @@ The client requests a download through `POST /library`. On a writable device the
 
 ## Almanac
 
-[omnipotent-almanac](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-almanac/src/lib.rs) computes solar events from a UTC day and coordinates, and tide predictions for Boston. It takes inputs from the caller rather than reading a clock or GPS. Neither firmware target currently links it, so it stands alone in the [dependency graph](/docs/graph/).
+[omnipotent-almanac](https://github.com/arlyon/omnipotent/blob/14aff01/crates/omnipotent-almanac/src/lib.rs) computes solar events from a UTC day and coordinates, and estimates tides from named TICON-4 harmonics. Field Notes shows the nearest available gauge. A nearby gauge need not represent local conditions; these estimates are not for navigation. See the [dependency graph](/docs/graph/).

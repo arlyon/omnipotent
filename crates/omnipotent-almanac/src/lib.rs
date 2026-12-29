@@ -3,7 +3,7 @@
 #![no_std]
 
 mod tides;
-pub use tides::{Tide, boston};
+pub use tides::{Model, Tide, nearest, stations};
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 

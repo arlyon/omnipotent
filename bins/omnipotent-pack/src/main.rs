@@ -2,6 +2,7 @@ mod geography;
 mod huggingface;
 mod index;
 mod recovery;
+mod tides;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use omnipotent_embed::{
@@ -44,6 +45,13 @@ enum Command {
     Registry(registry::Options),
     /// Build and query geographic indexes or inspect map coverage.
     Geo(geography::Options),
+    /// Build an OMNIBIN station table from the TICON-4 CSV (DOI 10.17882/109129).
+    Tides {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Ingest a local text snapshot produced by mediawiki.py.
     Mediawiki {
         #[arg(long)]
@@ -263,6 +271,7 @@ fn main() -> Result<()> {
         Command::Huggingface(options) => huggingface::run(options)?,
         Command::Index(options) => embassy_futures::block_on(index::run(options))?,
         Command::Geo(options) => geography::run(options)?,
+        Command::Tides { input, output } => tides::pack(&input, &output)?,
         Command::Pack { input, output } => {
             let pack: omnipotent_sync::discovery::Pack =
                 serde_json::from_reader(std::fs::File::open(input)?)?;
