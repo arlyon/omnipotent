@@ -4,11 +4,17 @@
 
 | Public registry | Implementation detail of this deployment |
 |---|---|
-| Signed `index.json` and any referenced `pages/<digest>.json` | Conditional S3 writes; mutable root bypasses cache |
+| Signed `index.json` and any referenced `pages/<digest>.json` | Conditional storage writes; mutable root bypasses cache |
 | `objects/sha256/<prefix>/<sha256>` returns the original OMNIBIN byte stream | A descriptor and content-addressed chunks, assembled by a Cloudflare Worker |
 | Existing publisher identities, signatures, generation numbers, lengths and hashes | Bucket, chunk size, caching strategy and deployment credentials |
 
 Central also preserves the packer's `collections/<id>/releases/<generation>.json` snapshots. They let this uploader check the staging sequence. Devices need not produce or host that history. Never point a registry client at the internal bucket layout.
+
+## Central with Wrangler OAuth
+
+Use `python3 deploy/registry/r2_publish.py pull "$batch" --profile arlyon --prefix ''` (and `diff` / `push` with the same arguments) with the bucket and trusted public key environment variables below, `CLOUDFLARE_ACCOUNT_ID`, Python `requests`, and the existing Wrangler login. Set `WRANGLER` to an absolute executable path if needed. Use a unique nonempty `rehearsal/<id>/` prefix for disposable signing keys. Keep the batch in a private working directory outside the served site. The adapter starts a loopback proxy to a temporary authenticated remote preview, **not** a public deployment. Never deploy `r2-writer.mjs` to the registry domain. No signing key goes to Wrangler.
+
+The selection, signature checks, upload ordering and recovery are the same `publish.run` as below. This adapter is for R2 without S3 credentials. A direct REST PUT accepted both a duplicate create and a stale ETag in testing: it is only used via Wrangler for a random private `staging/` slot, reused sequentially by that invocation. A remote R2 binding streams that slot into the immutable chunk with a SHA-256 check and create precondition. HEAD verifies size and single-part ETag. Metadata uses conditional binding writes with MD5. Do not substitute local emulation with remote bindings for `dev --remote`: the local proxy stalled on a 256 MiB upload. On preview expiry or interruption rerun `diff` and resume; allow for one retained scratch chunk per writing invocation. Inventory stale slots separately before any authorised cleanup. No automated deletion.
 
 ## Publish a registry larger than local disk
 

@@ -70,8 +70,8 @@ def catalogue(raw, pin, read):
 
 
 class Origin:
-    def __init__(self, bucket):
-        self.s3 = boto3.client('s3')
+    def __init__(self, bucket, client=None):
+        self.s3 = boto3.client('s3') if client is None else client
         self.bucket = bucket
 
     def get(self, key):
