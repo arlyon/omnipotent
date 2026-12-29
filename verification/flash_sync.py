@@ -15,7 +15,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-SOURCE = {'id': 'omnipotent', 'url': 'https://pub-421e77d4c3e34754b91e6573105c5198.r2.dev',
+SOURCE = {'id': 'omnipotent', 'url': 'https://registry.omnipotent.arlyon.dev',
           'publisher': 'e5ce327e92c4999f6e1055351b01ae3b1721594be3fee634735bfd86ce41e1fe'}
 BOOK = 'wikipedia-en-flash-20mb'
 DIGEST = '8676e25af375c2ea8e1c28c99b63a3dfdfb7fd7fa904b2543a4465c13e59343b'

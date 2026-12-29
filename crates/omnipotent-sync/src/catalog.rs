@@ -137,7 +137,7 @@ pub fn central() -> CatalogSource {
 pub fn native_pin(url: &str) -> Option<&'static str> {
     (url == ORIGIN).then_some(CENTRAL_PUBLISHER)
 }
-pub const ORIGIN: &str = "https://pub-421e77d4c3e34754b91e6573105c5198.r2.dev";
+pub const ORIGIN: &str = "https://registry.omnipotent.arlyon.dev";
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Serialize, Debug)]
