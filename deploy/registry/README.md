@@ -81,8 +81,8 @@ content; consumers must verify the signed object digest even when length and ETa
 Both Rust registry callers now use one HTTP configuration: 15-second connect,
 20-second response-header budget and 60-second **per transport read** timeout, with no
 total body budget. ureq's former `timeout_recv_body(60s)` expires on active large transfers.
-The loopback regression compresses the read timeout to 300ms and delivers a body over
-500ms, then proves a stalled body fails. The browser regression advances a simulated
+The loopback regression compresses the read timeout to two seconds and delivers a body over
+2.75 seconds, then proves a stalled body fails. The browser regression advances a simulated
 clock through 120 seconds of progress and then a 60-second stall, including empty chunks;
 resume retains the original object URL and requests its exact suffix. This does not
 reproduce an actual interrupted UK installation or prove browser/OS resource limits.
@@ -93,18 +93,18 @@ proofs on one tenth of records, and 200-member pack records on one hundredth:
 
 | Releases | Pages | Page bytes | Signed root bytes | Debug publish time |
 |---:|---:|---:|---:|---:|
-| 100 | 4 | 55,057 | 864 | 277ms |
-| 1,000 | 40 | 551,560 | 6,075 | 2,673ms |
-| 10,000 | 400 | 5,525,590 | rejected: `TooLarge` | 35,203ms |
+| 100 | 4 | 55,057 | 864 | 909ms |
+| 1,000 | 40 | 551,560 | 6,075 | 3,903ms |
+| 10,000 | 100 | 5,525,290 | 14,785 | 39,718ms |
 
-These are local debug measurements, not throughput promises. The first observed physical
-bottleneck is the flat signed root: descriptor 112 raises its envelope to 16,497 bytes,
-over the 16,384-byte root bound (the overflow page starts at `region-02796-map`).
-Capacity depends on encoded metadata, not a collection-count limit. No limit was raised
-or schema changed here; the catalogue owner must resolve the root representation before
-claiming tens-of-thousands capacity. `/usr/bin/time -v` around compilation plus the two
-Rust tests reported 423,624 KiB maximum RSS, 50.53s wall time and zero swaps. This is a
-build/test process measurement, **not** client refresh memory or flash usage. Page bytes
+These are local debug measurements before the search metadata migration, not throughput promises.
+The original fixed 16 KiB pages failed at root descriptor 112 (16,497 bytes, first ID
+`region-02796-map`). The publisher now plans the ranges before writing and doubles the
+page target until the signed directory fits the 16 KiB discovery buffer. Page bodies use
+streaming transport, still bounded by the record format. A client must be able to allocate
+and parse an individual page and reserve flash for the catalogue or refresh fails.
+A separate 20,000-row device fixture produced a 9,524-byte root and 130,807-byte largest
+page, verified by hydrating every page. This is **not** client refresh memory or flash usage. Page bytes
 above exclude flash allocation and retained generations. Filtering, pack resolution,
 real client refresh/flash capacity, public Worker CPU/billing and provider transfer costs
 remain unmeasured by this rehearsal.

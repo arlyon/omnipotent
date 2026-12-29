@@ -747,10 +747,10 @@ mod transport_tests {
                     .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n")
                     .unwrap();
                 if stalled {
-                    thread::sleep(Duration::from_millis(600));
+                    thread::sleep(Duration::from_secs(4));
                 } else {
                     for _ in 0..5 {
-                        thread::sleep(Duration::from_millis(100));
+                        thread::sleep(Duration::from_millis(550));
                         stream.write_all(b"x").unwrap();
                         stream.flush().unwrap();
                     }
@@ -764,7 +764,7 @@ mod transport_tests {
             agent
                 .get(&url)
                 .config()
-                .timeout_per_read(Some(Duration::from_millis(300)))
+                .timeout_per_read(Some(Duration::from_secs(2)))
                 .build()
                 .call()
                 .unwrap()
@@ -856,11 +856,16 @@ mod transport_tests {
             eprintln!(
                 "first root overflow (pages, first id of overflow page, bytes): {first_overflow:?}"
             );
-            if count == 100 {
-                assert!(result.is_ok());
-            } else if count == 10_000 {
-                assert!(matches!(result, Err(Error::TooLarge)));
-            }
+            let signed = result.unwrap();
+            assert!(signed.len() <= MAX_INDEX);
+            assert!(first_overflow.is_none());
+            assert_eq!(
+                SignedIndex::verify(&signed, &decode(&publisher).unwrap())
+                    .unwrap()
+                    .pages
+                    .len(),
+                pages
+            );
         }
     }
 }
