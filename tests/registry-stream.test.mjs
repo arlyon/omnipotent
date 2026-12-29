@@ -61,3 +61,39 @@ test('invalid lengths and cancellation discard the reader',async t=>{
   await assert.rejects(waiting,{name:'AbortError'});
   assert.ok(cancelled);
 });
+
+test('active slow streams outlive 60 seconds; a stalled suffix resumes at the same URL',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let controller;
+  const fetch=t.mock.method(globalThis,'fetch',async(_url,{signal})=>new Response(new ReadableStream({
+    start(c){
+      controller=c;
+      signal.addEventListener('abort',()=>c.error(signal.reason),{once:true});
+    },
+  })));
+  const source=registry(new Map());
+  t.after(()=>source.close());
+  const waiting=source.read(url,0,total);
+  await new Promise(resolve=>setImmediate(resolve));
+  for(let i=0;i<4;i++) {
+    t.mock.timers.tick(30000);
+    controller.enqueue(bytes.subarray(i*65536,(i+1)*65536));
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  assert.deepEqual(await waiting,bytes.subarray(0,262144));
+  const stalled=source.read(url,262144,total);
+  const rejected=assert.rejects(stalled,{name:'AbortError'});
+  await new Promise(resolve=>setImmediate(resolve));
+  // Empty network chunks must not count as progress.
+  t.mock.timers.tick(30000);
+  controller.enqueue(new Uint8Array());
+  await new Promise(resolve=>setImmediate(resolve));
+  t.mock.timers.tick(30000);
+  await rejected;
+  fetch.mock.mockImplementation(async()=>new Response(bytes.subarray(262144),{
+    status:206,headers:{'Content-Range':`bytes 262144-${total-1}/${total}`},
+  }));
+  assert.deepEqual(await source.read(url,262144,total),bytes.subarray(262144,524288));
+  assert.equal(fetch.mock.calls[1].arguments[0],url);
+  assert.equal(fetch.mock.calls[1].arguments[1].headers.Range,'bytes=262144-');
+});

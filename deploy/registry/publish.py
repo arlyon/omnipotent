@@ -4,6 +4,7 @@ import base64
 import fcntl
 import hashlib
 import io
+from itertools import groupby
 import json
 import os
 from pathlib import Path
@@ -211,21 +212,29 @@ def run(command, root, pin, origin):
             # Only the ordering hint is read here; authenticate below. Holding
             # every expanded snapshot would multiply catalogue RAM by batch size.
             changes.append((json.loads(local(key))['index']['sequence'], identity, generation, key))
-    require(len(changes) == version-seq, 'missing or divergent history; pull and restage')
+    require(changes, 'missing or divergent history; pull and restage')
     metadata = {}
     objects = {}
-    for number, identity, generation, key in sorted(changes):
-        raw = local(key)
+    for number, group in groupby(sorted(changes), key=lambda change: change[0]):
+        # One signed root may advance several releases atomically. Each changed
+        # generation must retain that exact snapshot as its immutable history.
+        batch = list(group)
+        raw = local(batch[0][3])
         snapshot, rows, refs = catalogue(raw, pin, local)
-        row = rows[identity]
-        require(row['generation'] == generation, f'wrong generation in {key}')
-        previous[identity] = row
         seq += 1
-        require(snapshot == number == seq and rows == previous, f'diverged at {key}; pull and restage')
+        require(snapshot == number == seq, 'missing or divergent history; pull and restage')
         metadata.update((k, v) for k, v in refs.items() if k not in pages)
-        metadata[key] = raw
-        objects[row['sha256']] = row
-        print(f"{number}: {row['id']} generation {row['generation']} ({row['bytes']} bytes)")
+        for _, identity, generation, key in batch:
+            require(local(key) == raw, f'diverged at {key}; pull and restage')
+            row = rows[identity]
+            before = previous.get(identity)
+            require(row['generation'] == generation == (before['generation']+1 if before else 1),
+                    f'wrong generation in {key}')
+            previous[identity] = row
+            metadata[key] = raw
+            objects[row['sha256']] = row
+            print(f"{number}: {row['id']} generation {row['generation']} ({row['bytes']} bytes)")
+        require(rows == previous, f'diverged at sequence {number}; pull and restage')
     require(previous == current and raw == new, 'staged index does not match history')
     apply = command == 'push'
     total = 0

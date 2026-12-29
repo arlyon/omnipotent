@@ -595,13 +595,7 @@ impl Desktop {
             ),
             transfer: Arc::clone(&transfer),
             handle: thread::spawn(move || {
-                let agent = ureq::Agent::config_builder()
-                    .max_redirects(0)
-                    .timeout_connect(Some(Duration::from_secs(15)))
-                    .timeout_recv_response(Some(Duration::from_secs(20)))
-                    .timeout_recv_body(Some(Duration::from_secs(60)))
-                    .build()
-                    .into();
+                let agent = registry_agent();
                 let mut cleanup = None;
                 match action {
                     Action::EditDownload { .. }

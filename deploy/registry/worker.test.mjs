@@ -22,7 +22,7 @@ async function worker(t, fault, r2 = false) {
     compatibilityDate:'2026-06-01', ...(r2 ? {r2Buckets:['BUCKET']} : {bindings:{ORIGIN:'https://store.example'}}),
     outboundService(request) {
       const key = new URL(request.url).pathname;
-      const body = files.get(key);
+      const body = key === fault?.key ? fault.body : files.get(key);
       if (!body || key === fault) return new Response(null,{status:404});
       const range = request.headers.get('Range');
       if (!range) return new Response(body,{headers:{ETag:'"v1"','Content-Length':String(body.length)}});
@@ -87,4 +87,15 @@ test('missing first chunk fails before response; missing later chunk aborts',asy
   const get = await worker(t,'/chunks/'+hash(parts[1]));
   assert.equal((await get({Range:'bytes=5-'})).status,502);
   await assert.rejects(async()=> (await get()).arrayBuffer());
+});
+
+test('same-length tampering must be rejected by the signed digest consumer',async t=>{
+  const get = await worker(t,{key:'/chunks/'+hash(parts[1]),body:Buffer.from('XXXXX')});
+  const result = await get();
+  assert.equal(result.status,200);
+  const received = new Uint8Array(await result.arrayBuffer());
+  assert.equal(received.length,bytes.length);
+  assert.notEqual(hash(received),sha);
+  // The ETag identifies the signed object, not proof that storage is intact.
+  assert.equal(result.headers.get('ETag'),`"${sha}"`);
 });

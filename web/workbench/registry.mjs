@@ -52,7 +52,7 @@ export function registry(files, online=true) {
             return data.subarray(0,n);
           }
           state.pending=value;
-          watchdog();
+          if(value.length) watchdog();
         }
         if(n===data.length) throw new Error('Oversized registry response');
         const take=Math.min(data.length-n,state.pending.length);

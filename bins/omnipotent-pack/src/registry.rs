@@ -603,6 +603,18 @@ fn fetch_index(
     atomic(&path, &serde_json::to_vec(&c)?, true)?;
     Ok(index)
 }
+fn registry_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .max_redirects(0)
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(20)))
+        // A body budget expires even while a large download is progressing.
+        // Bound individual transport reads instead, so stalled peers still fail.
+        .timeout_per_read(Some(Duration::from_secs(60)))
+        .build()
+        .into()
+}
+
 fn sync_config(config: &Path, store: PathBuf, apply: bool) -> Result<()> {
     let config: sync::Config = serde_json::from_slice(&fs::read(config)?)?;
     ensure!(
@@ -611,12 +623,7 @@ fn sync_config(config: &Path, store: PathBuf, apply: bool) -> Result<()> {
     );
     let _guard = lock(&store)?;
     let mut disk = Disk(store);
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_body(Some(Duration::from_secs(60)))
-        .build()
-        .into();
+    let agent = registry_agent();
     let mut indexes = Vec::new();
     let mut origins = Vec::new();
     let mut failed = false;
@@ -704,5 +711,156 @@ pub fn run(options: Options) -> Result<()> {
             store,
             apply,
         } => sync_config(&config, store, apply),
+    }
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use std::{net::TcpListener, thread};
+
+    #[test]
+    fn registry_transport_times_out_stalls_not_active_bodies() {
+        let agent = registry_agent();
+        assert_eq!(
+            agent.config().timeout_per_read(),
+            Some(Duration::from_secs(60))
+        );
+        assert_eq!(agent.config().timeouts().recv_body, None);
+        assert_eq!(agent.config().timeouts().global, None);
+        assert_eq!(agent.config().timeouts().per_call, None);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/object", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            for stalled in [false, true] {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    stream.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
+                }
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n")
+                    .unwrap();
+                if stalled {
+                    thread::sleep(Duration::from_millis(600));
+                } else {
+                    for _ in 0..5 {
+                        thread::sleep(Duration::from_millis(100));
+                        stream.write_all(b"x").unwrap();
+                        stream.flush().unwrap();
+                    }
+                }
+            }
+        });
+        // Compress the production read budget for a fast loopback regression.
+        // The active body takes longer than this budget in total.
+        let read = || {
+            let mut bytes = Vec::new();
+            agent
+                .get(&url)
+                .config()
+                .timeout_per_read(Some(Duration::from_millis(300)))
+                .build()
+                .call()
+                .unwrap()
+                .into_body()
+                .into_reader()
+                .read_to_end(&mut bytes)
+                .map(|_| bytes)
+        };
+        assert_eq!(read().unwrap(), b"xxxxx");
+        assert!(read().is_err());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn registry_catalogue_scale_capacity() {
+        use std::time::Instant;
+        let key = Ed25519KeyPair::from_seed_unchecked(&[17; 32]).unwrap();
+        let publisher = hex(key.public_key().as_ref());
+        for count in [100, 1_000, 10_000] {
+            let mut index = Index {
+                version: 1,
+                publisher: publisher.clone(),
+                sequence: 1,
+                collections: Vec::new(),
+                pages: Vec::new(),
+            };
+            for i in 0..count {
+                let mut row: Release = serde_json::from_value(serde_json::json!({
+                    "id": format!("region-{i:05}-map"), "generation": 1,
+                    "bytes": 2_641_755_724u64, "sha256": "ab".repeat(32),
+                    "format": "omnibin", "model_tag": null,
+                    "summary": {"title": format!("Region {i} offline map"), "kind": "map",
+                        "description": "Full-detail vector tiles with source attribution and offline coverage"}
+                })).unwrap();
+                if i % 100 == 0 {
+                    row.summary.as_mut().unwrap().kind = "pack".into();
+                    row.summary.as_mut().unwrap().members = (0..200)
+                        .map(|member| sync::discovery::Member {
+                            publisher: publisher.clone(),
+                            id: format!("region-{member:05}-map"),
+                        })
+                        .collect();
+                }
+                if i % 10 == 0 {
+                    let other = Ed25519KeyPair::from_seed_unchecked(&[19; 32]).unwrap();
+                    let issuer = hex(other.public_key().as_ref());
+                    row.proof = Some(sync::inventory::Proof {
+                        signature: hex(other
+                            .sign(&row.signing_message(&issuer, true).unwrap())
+                            .as_ref()),
+                        publisher: issuer,
+                        redistributable: true,
+                    });
+                }
+                index.collections.push(row);
+            }
+            let started = Instant::now();
+            let mut pages = 0;
+            let mut metadata_bytes = 0;
+            let mut capacity = SignedIndex {
+                index: Index {
+                    version: index.version,
+                    publisher: publisher.clone(),
+                    sequence: index.sequence,
+                    collections: Vec::new(),
+                    pages: Vec::new(),
+                },
+                signature: "0".repeat(128),
+            };
+            let mut first_overflow = None;
+            let result = index.publish(
+                |page, data| {
+                    pages += 1;
+                    metadata_bytes += data.len();
+                    capacity.index.pages.push(page.clone());
+                    let root_bytes = serde_json::to_vec(&capacity).unwrap().len();
+                    if root_bytes > MAX_INDEX && first_overflow.is_none() {
+                        first_overflow = Some((pages, page.first.clone(), root_bytes));
+                    }
+                    Ok(())
+                },
+                |message| key.sign(message).as_ref().try_into().unwrap(),
+            );
+            eprintln!(
+                "scale releases={count} pages={pages} page_bytes={metadata_bytes} elapsed_ms={} root={:?}",
+                started.elapsed().as_millis(),
+                result.as_ref().map(Vec::len)
+            );
+            eprintln!(
+                "first root overflow (pages, first id of overflow page, bytes): {first_overflow:?}"
+            );
+            if count == 100 {
+                assert!(result.is_ok());
+            } else if count == 10_000 {
+                assert!(matches!(result, Err(Error::TooLarge)));
+            }
+        }
     }
 }

@@ -40,6 +40,7 @@ For an inline catalogue, downloading the current `index.json` into the fresh dir
 - **Multiple collections:** repeat `stage` before `diff`, keeping every new payload, page and history file in the batch. Each call writes a full signed catalogue referring to both new and unchanged releases. `push` reads the new history in sequence order and uploads only missing chunks. Files outside the signed changes are ignored. It never infers deletions from absent local files.
 - **Disk budget:** allow for the input, the batch's new staged OMNIBINs, metadata, and one temporary chunk (up to 256 MiB) during upload. Publish one collection at a time if necessary. This removes the whole-registry disk requirement, not the requirement to fit one staged collection. After verification, archive or discard only that disposable batch and start the next one with `pull`. Keep separate backups of signing material and published data.
 - **Interruption:** keep the batch and rerun `diff` and `push`. Existing chunks are checked with HEAD, not downloaded. The uploader verifies signed snapshots, page hashes and new object SHA-256 values, writes chunks and descriptors, then pages and immutable history. It commits `index.json` last with an ETag precondition. A failed request may have succeeded remotely; recheck `diff` before retrying. No remote cleanup is automatic.
+- **Atomic signed batches:** a single higher-sequence root may advance several releases together. Every changed release must advance exactly one generation for that snapshot and its immutable history file must contain the exact same signed root bytes. All previous identities must remain present. Missing, divergent or skipped history stops publication before uploads. The uploader authenticates the whole batch, uploads its payloads and history, and conditionally replaces the root once. This also permits an authorised schema migration prepared by the signing owner; the uploader does not rewrite or sign metadata.
 - **Concurrent publication:** use one publisher at a time. A stale root, conflicting immutable history or missing intermediate snapshot stops publication. For a newer live index, pull into a new directory and restage from the original inputs. If an interrupted publisher already reserved the same immutable generation with different bytes, reconcile that batch first. Never overwrite history or roll back the sequence. Publish a corrected generation to undo a bad release.
 
 ## Hosting assumptions and checks
@@ -61,5 +62,60 @@ cargo build --locked -p omnipotent-pack
 python3 -B -m unittest discover -s deploy/registry -v
 node --test deploy/registry/worker.test.mjs
 ```
+
+```sh
+cargo test --locked -p omnipotent-pack --no-default-features --lib registry::transport_tests -- --nocapture
+node --test tests/registry-stream.test.mjs
+```
+
+### Local M10 reliability evidence
+
+Disposable local fixtures exercise sparse pull/stage/diff, interrupted chunks and history,
+resume without payload GETs or retransmitting verified chunks, stale conditional writes,
+immutable conflicts, corrupt chunks, missing payloads/pages, and an atomic eight-release
+snapshot. The simulated S3 adapter checks Content-MD5 and ETags; it is **not evidence of
+R2 enforcing conditional writes**. Worker tests cover native local R2 reads, cross-chunk
+ranges, missing chunks, and same-length tampering. The Worker does not authenticate chunk
+content; consumers must verify the signed object digest even when length and ETag agree.
+
+Both Rust registry callers now use one HTTP configuration: 15-second connect,
+20-second response-header budget and 60-second **per transport read** timeout, with no
+total body budget. ureq's former `timeout_recv_body(60s)` expires on active large transfers.
+The loopback regression compresses the read timeout to 300ms and delivers a body over
+500ms, then proves a stalled body fails. The browser regression advances a simulated
+clock through 120 seconds of progress and then a 60-second stall, including empty chunks;
+resume retains the original object URL and requests its exact suffix. This does not
+reproduce an actual interrupted UK installation or prove browser/OS resource limits.
+
+The scale regression uses the real Rust `Index::publish` path (not a separate paginator),
+fixed-width regional identities, descriptive summaries, two publishers with portable
+proofs on one tenth of records, and 200-member pack records on one hundredth:
+
+| Releases | Pages | Page bytes | Signed root bytes | Debug publish time |
+|---:|---:|---:|---:|---:|
+| 100 | 4 | 55,057 | 864 | 277ms |
+| 1,000 | 40 | 551,560 | 6,075 | 2,673ms |
+| 10,000 | 400 | 5,525,590 | rejected: `TooLarge` | 35,203ms |
+
+These are local debug measurements, not throughput promises. The first observed physical
+bottleneck is the flat signed root: descriptor 112 raises its envelope to 16,497 bytes,
+over the 16,384-byte root bound (the overflow page starts at `region-02796-map`).
+Capacity depends on encoded metadata, not a collection-count limit. No limit was raised
+or schema changed here; the catalogue owner must resolve the root representation before
+claiming tens-of-thousands capacity. `/usr/bin/time -v` around compilation plus the two
+Rust tests reported 423,624 KiB maximum RSS, 50.53s wall time and zero swaps. This is a
+build/test process measurement, **not** client refresh memory or flash usage. Page bytes
+above exclude flash allocation and retained generations. Filtering, pack resolution,
+real client refresh/flash capacity, public Worker CPU/billing and provider transfer costs
+remain unmeasured by this rehearsal.
+
+Before live acceptance, the coordinator must repeat conditional creates/stale updates,
+checksums/ETags and interrupted publication against an approved isolated R2 prefix;
+repeat with the final signed schema and representative payload sizes; verify public
+Worker bytes, CORS, HEAD and ranges plus a pinned client restart/install; and measure
+actual Worker CPU, requests, origin/delivered bytes and billing. No cloud writes,
+credentials, deployment, remote deletion or signing-identity changes were used here.
+Retain prior objects and backups until recovery is verified; remote reclamation still
+requires separate approval.
 
 `PACK` can point to an existing binary. Worker tests use Miniflare 5 with `convertV4MiniflareOptions` (set `MINIFLARE` to its absolute module path if supplied by Wrangler). Tests use disposable keys, simulated S3 operations and local workerd. The missing-chunk test intentionally aborts a response and logs an upstream error. No cloud account is needed.

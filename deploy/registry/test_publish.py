@@ -47,8 +47,10 @@ class Bucket:
                                    'ResponseMetadata': {'HTTPStatusCode': 412}}, 'PutObject')
         else:
             assert kwargs['IfNoneMatch'] == '*'
+        data = Body.read()
+        assert kwargs['ContentMD5'] == publish.base64.b64encode(hashlib.md5(data).digest()).decode()
         self.writes.append(Key)
-        self.data[Key] = Body.read()
+        self.data[Key] = data
 
 
 def stage(root, name, fill):
@@ -71,7 +73,7 @@ class Publication(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
         self.root = self.base / 'public'
-        key = Ed25519PrivateKey.generate()
+        key = self.key = Ed25519PrivateKey.generate()
         self.pin = key.public_key().public_bytes_raw().hex()
         (self.base/'key.der').write_bytes(key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, NoEncryption()))
         self.bucket = Bucket()
@@ -165,3 +167,72 @@ class Publication(unittest.TestCase):
         with self.assertRaises(ClientError):
             self.origin.put('index.json', io.BytesIO(b'bad'), 'stale-etag')
         self.assertEqual(before, self.bucket.data['index.json'])
+
+    def test_atomic_multi_release_snapshot_and_missing_history(self):
+        for i in range(8):
+            stage(self.root, f'c{i}', i)
+        self.deploy()
+        old = self.bucket.data['index.json']
+        for i in range(8):
+            stage(self.root, f'c{i}', i+20)
+        index = json.loads((self.root/'index.json').read_bytes())['index']
+        index['sequence'] = 9
+        raw = publish.compact({'index': index, 'signature': self.key.sign(
+            b'omnipotent-index-v1\n'+publish.compact(index)).hex()})
+        (self.root/'index.json').write_bytes(raw)
+        for i in range(8):
+            (self.root/f'collections/c{i}/releases/2.json').write_bytes(raw)
+        missing = self.root/'collections/c7/releases/2.json'
+        missing.unlink()
+        self.bucket.writes.clear()
+        with self.assertRaises(FileNotFoundError):
+            self.deploy()
+        self.assertEqual(self.bucket.writes, [])
+        missing.write_bytes(old)
+        with self.assertRaisesRegex(ValueError, 'history|diverged'):
+            self.deploy()
+        self.assertEqual(self.bucket.writes, [])
+        missing.write_bytes(raw)
+        self.bucket.interrupt = 'collections/c7/releases/2.json'
+        with self.assertRaises(ConnectionError):
+            self.deploy()
+        self.assertEqual(self.bucket.data['index.json'], old)
+        self.bucket.interrupt = None
+        self.bucket.writes.clear()
+        self.deploy()
+        self.assertEqual(self.bucket.writes, ['collections/c7/releases/2.json', 'index.json'])
+        self.assertEqual(self.bucket.data['index.json'], raw)
+        self.deploy('diff')
+
+    def test_chunk_interruption_resume_and_tampering(self):
+        stage(self.root, 'city', 5)
+        row = json.loads((self.root/'index.json').read_bytes())['index']['collections'][0]
+        sha = row['sha256']
+        data = (self.root/f'objects/sha256/{sha[:2]}/{sha}').read_bytes()
+        chunks = [f'chunks/{publish.digest(data[i:i+publish.CHUNK])}'
+                  for i in range(0, len(data), publish.CHUNK)]
+        self.assertGreater(len(chunks), 1)
+        self.bucket.interrupt = chunks[1]
+        with self.assertRaises(ConnectionError):
+            self.deploy()
+        self.assertNotIn('index.json', self.bucket.data)
+        self.bucket.interrupt = None
+        first = self.bucket.data[chunks[0]]
+        self.bucket.data[chunks[0]] = bytes(len(first))
+        with self.assertRaisesRegex(ValueError, 'bad chunks/'):
+            self.deploy()
+        self.assertNotIn('index.json', self.bucket.data)
+        self.bucket.data[chunks[0]] = first
+        self.bucket.writes.clear()
+        self.deploy()
+        self.assertNotIn(chunks[0], self.bucket.writes)
+        self.assertEqual(self.bucket.writes[-1], 'index.json')
+
+    def test_conditional_create_and_immutable_conflict(self):
+        self.origin.immutable('pages/test.json', io.BytesIO(b'original'))
+        self.origin.immutable('pages/test.json', io.BytesIO(b'original'))
+        with self.assertRaisesRegex(ValueError, 'conflicting immutable'):
+            self.origin.immutable('pages/test.json', io.BytesIO(b'changed'))
+        with self.assertRaises(ClientError):
+            self.origin.put('pages/test.json', io.BytesIO(b'changed'))
+        self.assertEqual(self.bucket.data['pages/test.json'], b'original')
