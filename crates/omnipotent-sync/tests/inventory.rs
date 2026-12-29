@@ -16,7 +16,7 @@ fn signed(n: u8, generation: u64, byte: u8, redistributable: bool) -> Release {
         bytes: 4096,
         sha256: hex(&[byte; 32]),
         format: "omnibin".into(),
-        model_tag: None,
+
         summary: None,
         proof: None,
     };

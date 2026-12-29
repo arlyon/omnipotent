@@ -99,20 +99,14 @@ pub struct Release {
     pub bytes: u64,
     pub sha256: String,
     pub format: String,
-    pub model_tag: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<CollectionSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<inventory::Proof>,
 }
 impl Release {
-    pub fn compatible(&self, model: &[u8; 8]) -> bool {
-        self.format == "omnibin"
-            && self.bytes >= omnipotent_format::v1::HEADER_BYTES as u64
-            && self
-                .model_tag
-                .as_deref()
-                .is_none_or(|tag| tag == hex(model))
+    pub fn installable(&self) -> bool {
+        self.format == "omnibin" && self.bytes >= omnipotent_format::v1::HEADER_BYTES as u64
     }
     pub fn path(&self) -> Result<String> {
         decode::<32>(&self.sha256)?;
@@ -139,8 +133,13 @@ impl Release {
             }
         }
         decode::<32>(&self.sha256)?;
-        if let Some(tag) = &self.model_tag {
-            decode::<8>(tag)?;
+        if self
+            .summary
+            .as_ref()
+            .and_then(|s| s.search.as_ref())
+            .is_some_and(|s| !s.valid())
+        {
+            return Err(Error::Invalid);
         }
         Ok(())
     }
@@ -431,13 +430,13 @@ pub fn needed(
     store: &mut impl Store,
     sub: &Subscription,
     r: &Release,
-    model: &[u8; 8],
+    _model: &[u8; 8],
 ) -> Result<bool> {
     r.validate()?;
     if sub.id != r.id || sub.pinned.is_some_and(|g| g != r.generation) {
         return Err(Error::Invalid);
     }
-    if !r.compatible(model) {
+    if !r.installable() {
         return Err(Error::Unsupported);
     }
     let scope = sub.scope()?;
@@ -469,8 +468,13 @@ fn prefix(total: u64, mut read: impl FnMut(u64, &mut [u8]) -> Result<()>) -> Res
     Ok(bytes)
 }
 
-fn check_object(store: &mut impl Store, digest: &Hash, r: &Release, model: &[u8; 8]) -> Result<()> {
-    use omnipotent_format::{Collection, bundle, package::ResourceKind, pmtiles, v1};
+fn check_object(
+    store: &mut impl Store,
+    digest: &Hash,
+    r: &Release,
+    _model: &[u8; 8],
+) -> Result<()> {
+    use omnipotent_format::{Collection, package::ResourceKind, pmtiles};
     let mut read = |mut at: u64, mut dst: &mut [u8]| {
         while !dst.is_empty() {
             let n = store.read(digest, at, dst)?;
@@ -484,36 +488,16 @@ fn check_object(store: &mut impl Store, digest: &Hash, r: &Release, model: &[u8;
     };
     let bytes = prefix(r.bytes, &mut read)?;
     let projected = CollectionSummary::inspect(&r.id, &bytes, r.bytes, &mut read)?;
-    // The shipped Central snapshot signed just title and kind. Compare exactly
-    // those claims when the optional resource projection is absent.
-    let matches_header = projected.as_ref().is_some_and(|s| {
-        r.summary.as_ref()
-            == Some(&CollectionSummary {
-                title: s.title.clone(),
-                kind: s.kind.clone(),
-                ..Default::default()
-            })
-    });
-    if !matches_header && projected != r.summary {
+    if projected != r.summary {
         return Err(Error::Conflict);
     }
     match Collection::parse(&bytes, r.bytes).map_err(|_| Error::Unsupported)? {
         Collection::ArticleSearch(layout) => {
-            if r.model_tag.is_none()
-                || layout.rows() == 0
-                || layout.articles() == 0
-                || bundle::Header::parse(&bytes[v1::HEADER_BYTES..])
-                    .map_err(|_| Error::Unsupported)?
-                    .model_tag()
-                    != *model
-            {
+            if layout.rows() == 0 || layout.articles() == 0 {
                 return Err(Error::Unsupported);
             }
         }
         Collection::Resources(dir) => {
-            if r.model_tag.is_some() {
-                return Err(Error::Unsupported);
-            }
             for i in 0..dir.count() {
                 let item = dir.item(i).map_err(|_| Error::Unsupported)?;
                 if item.kind == ResourceKind::Map {

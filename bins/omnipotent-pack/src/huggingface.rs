@@ -180,6 +180,9 @@ fn run_at(options: Options, origin: &str) -> Result<()> {
         tags: core::iter::once("huggingface".into())
             .chain(pipeline_tag)
             .collect(),
+        subjects: Default::default(),
+        geography: Default::default(),
+        search: None,
     }
     .write(&mut prefix)?;
     let parent = output

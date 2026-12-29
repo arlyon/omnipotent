@@ -293,10 +293,6 @@ async fn main() -> Result<()> {
         let mut prefix = [0; v1::DIRECTORY_PREFIX_BYTES];
         file.read_exact_at(&mut prefix, 0)?;
         let articles = v1::Layout::parse(&prefix, bytes)?.articles();
-        ensure!(
-            bundle::Header::parse(&prefix[v1::HEADER_BYTES..])?.model_tag() == model,
-            "preview and query model disagree"
-        );
         Some(Local {
             file,
             bytes,

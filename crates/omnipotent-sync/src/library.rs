@@ -59,16 +59,14 @@ impl<R: ReadAt> Mount<R> {
     fn decode_read(&self, at: u64, buf: &mut [u8]) -> core::result::Result<(), DecodeError> {
         self.read(at, buf).map_err(|_| DecodeError::Io)
     }
-    fn decoder<'a>(&self, arena: &'a mut [u8], model: &[u8; 8]) -> Result<Decoder<'a>> {
+    fn search_model(&self) -> Result<[u8; 8]> {
         let mut header = [0; 32];
         self.read(v1::HEADER_BYTES as u64, &mut header)?;
-        if Header::parse(&header)
-            .map_err(|_| Error::Invalid)?
-            .model_tag()
-            != *model
-        {
-            return Err(Error::Unsupported);
-        }
+        Ok(Header::parse(&header)
+            .map_err(|_| Error::Integrity)?
+            .model_tag())
+    }
+    fn decoder<'a>(&self, arena: &'a mut [u8]) -> Result<Decoder<'a>> {
         Decoder::open(arena, self.bytes, |at, buf| self.decode_read(at, buf)).map_err(decode_error)
     }
 }
@@ -347,11 +345,20 @@ impl<'a, B: Backend> App<'a, B> {
         let s = &mut self.scratch;
         let start = (s.clock)();
         let mut hits = Vec::new();
+        let mut omitted = Vec::new();
         for m in self.backend.mounts("omnibin")? {
             if m.resource_prefix()?.is_some() {
                 continue;
             }
-            let mut decoder = m.decoder(s.arena, &self.backend.model())?;
+            let mut decoder = m.decoder(s.arena)?;
+            if m.search_model()? != self.backend.model() {
+                omitted.push(crate::api::SearchOmission {
+                    bundle: m.id.clone(),
+                    generation: m.generation,
+                    reason: "incompatible_encoder".into(),
+                });
+                continue;
+            }
             let region = decoder.layout().search();
             let length = region.end - region.start;
             let mut cursor = Cursor {
@@ -417,6 +424,7 @@ impl<'a, B: Backend> App<'a, B> {
         }
         Ok(SearchResults {
             hits,
+            omitted,
             us: (s.clock)().saturating_sub(start),
         })
     }
@@ -437,7 +445,7 @@ impl<'a, B: Backend> App<'a, B> {
         if m.resource_prefix()?.is_some() {
             return Ok(None);
         }
-        let mut decoder = m.decoder(self.scratch.arena, &self.backend.model())?;
+        let mut decoder = m.decoder(self.scratch.arena)?;
         if document.0 >= decoder.articles() {
             return Ok(None);
         }

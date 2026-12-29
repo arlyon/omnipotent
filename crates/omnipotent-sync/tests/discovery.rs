@@ -31,6 +31,9 @@ fn pack(id: &str, members: &[Member]) -> Vec<u8> {
             }],
             ..Default::default()
         },
+        subjects: Default::default(),
+        geography: Default::default(),
+        search: None,
     };
     encode_pack(&manifest, members).unwrap()
 }
@@ -66,7 +69,7 @@ fn add(state: &mut LibraryState, member: Member, members: &[Member]) {
         generation: 2,
         sha256: hex(&[3; 32]),
         format: "omnibin".into(),
-        model_tag: None,
+
         proof: None,
         summary,
     };
@@ -158,8 +161,11 @@ fn cycles_and_conflicting_mirrors_fail_closed() {
     ));
 }
 #[test]
-fn native_snapshot_is_signed_by_the_provisioned_key() {
+fn legacy_signed_snapshot_requires_coordinated_schema_migration() {
     let raw = include_bytes!("../../../bins/omnipotent-browser/central.json");
-    assert!(SignedIndex::verify(raw, &decode(CENTRAL_PUBLISHER).unwrap()).is_ok());
-    assert_eq!(SignedIndex::verify(raw, &[1; 32]), Err(Error::Signature));
+    assert_eq!(
+        SignedIndex::verify(raw, &decode(CENTRAL_PUBLISHER).unwrap()),
+        Err(Error::Invalid)
+    );
+    assert_eq!(SignedIndex::verify(raw, &[1; 32]), Err(Error::Invalid));
 }

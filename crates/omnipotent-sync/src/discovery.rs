@@ -36,6 +36,9 @@ impl PersonalPack {
             creator: None,
             tags: Vec::new(),
             provenance: Provenance::default(),
+            subjects: Default::default(),
+            geography: Default::default(),
+            search: None,
         };
         encode_pack(&manifest, &self.members).map(|bytes| crate::hex(&bytes))
     }
@@ -65,6 +68,12 @@ impl Member {
 pub struct CollectionSummary {
     pub title: String,
     pub kind: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subjects: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub geography: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<omnipotent_format::SearchRequirement>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -182,16 +191,34 @@ impl CollectionSummary {
             creator: m.creator,
             tags: m.tags,
             provenance: m.provenance,
+            subjects: m.subjects,
+            geography: m.geography,
+            search: m.search,
             ..Self::default()
         };
         match Collection::parse(prefix, total).map_err(|_| Error::Unsupported)? {
             Collection::ArticleSearch(layout) => {
+                let header = omnipotent_format::bundle::Header::parse(
+                    &prefix[omnipotent_format::v1::HEADER_BYTES..],
+                )
+                .map_err(|_| Error::Integrity)?;
+                if s.search.as_ref().is_some_and(|identity| {
+                    !identity.valid()
+                        || omnipotent_format::bundle::Header::new(1, 1, &identity.identity(), 0, 0)
+                            .model_tag()
+                            != header.model_tag()
+                }) {
+                    return Err(Error::Conflict);
+                }
                 s.count = layout.articles();
                 s.contents.insert("article".into());
                 s.capabilities
                     .extend(["read".into(), "search.semantic".into()]);
             }
             Collection::Resources(dir) => {
+                if s.search.is_some() {
+                    return Err(Error::Conflict);
+                }
                 dir.validate().map_err(|_| Error::Invalid)?;
                 s.count = dir.count();
                 for i in 0..dir.count() {

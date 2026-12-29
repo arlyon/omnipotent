@@ -47,6 +47,9 @@ pub fn wrap(
         creator: None,
         provenance: Provenance::default(),
         tags: alloc::vec![encoding(media).ok_or(Invalid)?.into()],
+        subjects: Default::default(),
+        geography: Default::default(),
+        search: None,
     }
     .write(&mut prefix)?;
     Ok(prefix)

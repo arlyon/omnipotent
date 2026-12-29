@@ -86,14 +86,9 @@ record!(Provenance {
     licenses,
     extra
 });
-record!(Manifest {
-    id,
-    title,
-    description,
-    kind,
-    creator,
-    provenance,
-    tags
+record!(SearchRequirement {
+    embedding_model,
+    revision
 });
 record!(Article {
     id,

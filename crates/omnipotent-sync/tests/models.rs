@@ -32,6 +32,9 @@ impl Library {
                 revision: Some(Revision { id: RevisionId::new("0123456789012345678901234567890123456789").unwrap(), modified: None }),
                 ..Provenance::default()
             },
+            subjects: Vec::new(),
+            geography: Vec::new(),
+            search: None,
         }.write(&mut prefix).unwrap();
         Self {
             prefix,

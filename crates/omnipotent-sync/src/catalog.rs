@@ -195,10 +195,10 @@ pub fn advertised(
     source: &str,
     publisher: &str,
     release: &Release,
-    model: &[u8; 8],
+    _model: &[u8; 8],
     reserved: &str,
 ) -> Available {
-    let compatible = release.id != reserved && release.compatible(model);
+    let compatible = release.id != reserved && release.installable();
     Available {
         source: source.into(),
         publisher: publisher.into(),

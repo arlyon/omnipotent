@@ -249,7 +249,7 @@ fn stage(
             .any(|m| m.id == id && m.publisher == index.publisher),
         "pack references itself"
     );
-    let model_tag = match Collection::parse(&prefix, bytes)? {
+    match Collection::parse(&prefix, bytes)? {
         Collection::Resources(directory) => {
             directory.validate()?;
             for i in 0..directory.count() {
@@ -280,10 +280,8 @@ fn stage(
                     _ => {}
                 }
             }
-            None
         }
         Collection::ArticleSearch(_) => {
-            let header = bundle::Header::parse(&prefix[v1::HEADER_BYTES..])?;
             let mut reader = crate::grouped::Reader::open(temp.as_file_mut())?;
             let rows = reader.layout.rows();
             let documents = reader.layout.articles();
@@ -294,7 +292,6 @@ fn stage(
             for id in [0, documents - 1] {
                 reader.article(DocumentId(id))?;
             }
-            Some(hex(&header.model_tag()))
         }
     };
     let old = index
@@ -312,7 +309,6 @@ fn stage(
         proof: None,
         id: id.clone(),
         format: "omnibin".into(),
-        model_tag,
         summary: Some(metadata),
         generation,
         bytes,
@@ -795,7 +791,7 @@ mod transport_tests {
                 let mut row: Release = serde_json::from_value(serde_json::json!({
                     "id": format!("region-{i:05}-map"), "generation": 1,
                     "bytes": 2_641_755_724u64, "sha256": "ab".repeat(32),
-                    "format": "omnibin", "model_tag": null,
+                    "format": "omnibin",
                     "summary": {"title": format!("Region {i} offline map"), "kind": "map",
                         "description": "Full-detail vector tiles with source attribution and offline coverage"}
                 })).unwrap();

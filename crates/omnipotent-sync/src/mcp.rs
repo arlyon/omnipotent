@@ -20,7 +20,7 @@ fn result(id: Value, value: Value) -> Value {
 
 fn tools() -> Value {
     let mut listing = json!({"tools":[
-        {"name":"search_library","description":"Search installed articles using a quantized embedding.",
+        {"name":"search_library","description":"Search compatible installed article indexes using a quantized embedding; omitted lists incompatible encoders. Reading articles does not require an encoder.",
          "inputSchema":{"type":"object","properties":{"embedding":{"type":"array","minItems":256,"maxItems":256,"items":{"type":"integer","minimum":-127,"maximum":127},"contains":{"not":{"const":0}}}},"required":["embedding"],"additionalProperties":false},
          "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}},
         {"name":"read_article","description":"Read an article from an installed collection generation.",

@@ -48,6 +48,9 @@ fn first_page_manifest_preserves_native_payload_and_provenance() {
         creator: Some("Example".into()),
         provenance: native.provenance.clone(),
         tags: vec!["local".into(), "local".into()],
+        subjects: Default::default(),
+        geography: Default::default(),
+        search: None,
     };
     manifest.provenance.extra.insert(
         LocalId::new("params").unwrap(),
@@ -97,6 +100,9 @@ fn manifest_bounds_and_failed_writes_are_atomic() {
         creator: None,
         provenance: Provenance::default(),
         tags: vec![],
+        subjects: Default::default(),
+        geography: Default::default(),
+        search: None,
     };
     m.write(&mut page).unwrap();
     let used = u32::from_le_bytes(page[64..68].try_into().unwrap()) as usize;
@@ -326,4 +332,45 @@ fn reject_truncation_bad_offsets_unknown_versions_and_invalid_typed_data() {
     file[end - 2..].copy_from_slice(&36000u16.to_le_bytes());
     assert!(resources::validate(&file).is_err());
     assert!(Harmonic::new(1, 36000).is_err());
+}
+
+#[test]
+fn manifest_extension_preserves_legacy_bytes_and_open_taxonomy() {
+    let mut page = omnipotent_format::v1::Header {
+        spans: 0,
+        dictionary_bytes: 0,
+        dictionary_sha256: [0; 32],
+    }
+    .encode();
+    let mut m = Manifest {
+        id: "custom".into(),
+        title: "Custom".into(),
+        kind: "publisher.software".into(),
+        description: None,
+        creator: None,
+        provenance: Provenance::default(),
+        tags: vec![],
+        subjects: vec![],
+        geography: vec![],
+        search: None,
+    };
+    m.write(&mut page).unwrap();
+    let legacy = page;
+    m.subjects = vec!["publisher.science".into(), "medicine".into()];
+    m.geography = vec!["iso3166:GB".into(), "publisher.alps".into()];
+    m.search = Some(omnipotent_format::SearchRequirement {
+        embedding_model: "test/model".into(),
+        revision: "actual-build".into(),
+    });
+    m.write(&mut page).unwrap();
+    assert_eq!(Manifest::read(&page).unwrap(), Some(m.clone()));
+    let extended = page;
+    m.search.as_mut().unwrap().revision.clear();
+    assert!(m.write(&mut page).is_err());
+    assert_eq!(page, extended);
+    m.subjects.clear();
+    m.geography.clear();
+    m.search = None;
+    m.write(&mut page).unwrap();
+    assert_eq!(page, legacy);
 }

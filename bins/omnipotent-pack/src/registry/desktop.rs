@@ -382,7 +382,7 @@ impl Desktop {
             if let Some(t) = &target {
                 t.check(&sub.publisher, r)?;
             }
-            ensure!(r.compatible(&model()), "Incompatible collection");
+            ensure!(r.installable(), "Incompatible collection");
             if let Some(old) = self
                 .catalog
                 .installed

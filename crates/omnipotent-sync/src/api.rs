@@ -132,7 +132,16 @@ pub struct SearchHit {
 }
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
+pub struct SearchOmission {
+    pub bundle: String,
+    pub generation: u64,
+    /// Install or select a compatible encoder; collection reading remains available.
+    pub reason: String,
+}
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
 pub struct SearchResults {
+    pub omitted: Vec<SearchOmission>,
     pub hits: Vec<SearchHit>,
     pub us: u64,
 }

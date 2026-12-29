@@ -84,6 +84,36 @@ The output is one OMNIBIN v1 model collection with repository and revision prove
 
 `registry inspect --input FILE` prints the local ID, size, manifest metadata, content types, capabilities and references without reading bulk map tiles or article frames. This is inspection, not signature verification. `registry stage` requires a manifest. For native maps or an article build without one, supply `--manifest manifest.json` at staging; the packer embeds that `Manifest` in the object before hashing it. A replacement must preserve identity, kind and existing licence records. Use the `manifest` object below, with the collection's own kind, tags and provenance. A licence record has an `identifier`, optional `name`, `url` and `attribution`. Preserve resource-specific rights; an empty list means unknown, not free to redistribute. Metadata cannot substitute for permission to publish.
 
+The current signed release schema has no top-level `model_tag`. For indexed
+articles, the manifest may include `"search": {"embedding_model": "org/model",
+"revision": "exact-indexing-revision"}`. Copy these two values from the actual
+build worker's `profile.model` (`model@revision`) and retain its asset hashes and
+build provenance with the release inputs. Never infer a revision from the compact
+binary tag or copy an inference package revision. `registry stage --manifest`
+is the canonical point for embedding this identity before hashing: inspection
+requires its full `model@revision` hash to equal the embedded index's compact
+identifier, and installation compares the entire signed summary with the embedded
+manifest. A hash check establishes consistency, not independent provenance; the
+publisher must verify the worker inputs. Legacy indexes with no recoverable full
+identity omit `search`; they remain readable and installable. Resource-only
+collections must omit it, including collections that *provide* model encoders.
+
+Manifests also accept open `subjects` and `geography` string arrays, separate from
+`kind`, `tags`, derived `contents` and `capabilities`. Use stable publisher-defined
+identifiers (including for software and firmware content types), not a closed
+platform vocabulary. Localised labels are presentation data, not alternate IDs.
+The optional metadata extension preserves OMNIBIN version 1 and byte-identical
+encoding of manifests without the extension.
+
+Installation, updates, reading by article ID and permitted redistribution do not
+require a matching selected encoder. Semantic queries search matching indexes and
+return `omitted` entries with collection identity and `incompatible_encoder` for
+other indexes; choose or install a compatible encoder explicitly to search them,
+without downloading unchanged content again. Integrity and signed embedded
+metadata checks remain mandatory. Rewriting signed release JSON requires a new
+signature and coordinated catalogue migration; never rewrite immutable history.
+
+
 A pack is an OMNIBIN with a single reference-list resource. To publish a personal selection, export it from Settings or save this example as `selection.json` (replace the member with a real publisher key and ID):
 
 ```json

@@ -111,6 +111,12 @@ fn grouped_preview_stages_and_installs_from_a_separate_prefix() {
         creator: None,
         provenance: article.provenance.clone(),
         tags: vec![],
+        subjects: Default::default(),
+        geography: Default::default(),
+        search: Some(omnipotent_format::SearchRequirement {
+            embedding_model: omnipotent_embed::MODEL.into(),
+            revision: omnipotent_embed::MODEL_REVISION.into(),
+        }),
     };
     manifest.write(&mut body).unwrap();
     let input = dir.join("preview.bin");
@@ -141,10 +147,18 @@ fn grouped_preview_stages_and_installs_from_a_separate_prefix() {
     assert_eq!(summary.kind, manifest.kind);
     assert_eq!(summary.description, manifest.description);
     assert_eq!(summary.provenance, manifest.provenance);
+    assert_eq!(summary.search, manifest.search);
     assert!(summary.capabilities.contains("search.semantic"));
     let mut wrong_id = stage;
     wrong_id[8] = "another-id";
     pack(dir, &wrong_id, false);
+    assert_eq!(fs::read(dir.join("public/index.json")).unwrap(), signed);
+    let mut inconsistent = body.clone();
+    let mut wrong_identity = manifest.clone();
+    wrong_identity.search.as_mut().unwrap().revision = "wrong-build".into();
+    wrong_identity.write(&mut inconsistent).unwrap();
+    fs::write(&input, inconsistent).unwrap();
+    pack(dir, &stage, false);
     assert_eq!(fs::read(dir.join("public/index.json")).unwrap(), signed);
     let mut corrupt = body.clone();
     *corrupt.last_mut().unwrap() ^= 1;
@@ -257,7 +271,7 @@ fn stage(dir: &Path, bytes: &[u8]) -> Vec<u8> {
     let signed: SignedIndex = serde_json::from_slice(&index).unwrap();
     let release = &signed.index.collections[0];
     assert_eq!(release.format, "omnibin");
-    assert!(release.model_tag.is_none());
+    assert!(release.summary.as_ref().unwrap().search.is_none());
     assert_eq!(release.summary.as_ref().unwrap().kind, "map");
     assert_eq!(
         fs::read(dir.join("public").join(release.path().unwrap())).unwrap(),

@@ -93,7 +93,7 @@ fn firmware_does_not_install_superseded_text_layouts() {
         bytes: 1 << 20,
         sha256: hex(&[0; 32]),
         format: "omnibin-v2".into(),
-        model_tag: Some(hex(&model)),
+
         summary: None,
         proof: None,
     };
@@ -141,7 +141,7 @@ fn embedded_http_to_pointer() {
             bytes: size as u64,
             sha256: hex(&sha256(&object)),
             format: "pmtiles-v3".into(),
-            model_tag: None,
+
             proof: None,
             summary: omnipotent_sync::CollectionSummary::from_object("map", &object).unwrap(),
         }],

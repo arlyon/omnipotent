@@ -51,6 +51,9 @@ fn catalog_accepts_resources_without_a_search_index() {
         creator: None,
         provenance: Default::default(),
         tags: vec!["temperature".into()],
+        subjects: Default::default(),
+        geography: Default::default(),
+        search: None,
     };
     manifest.write(&mut bytes).unwrap();
     fs::write(&path, &bytes).unwrap();

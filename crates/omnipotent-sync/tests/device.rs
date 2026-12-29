@@ -109,7 +109,7 @@ impl Net {
             bytes: size as u64,
             sha256: hex(&sha256(&bytes)),
             format: "omnibin".into(),
-            model_tag: None,
+
             summary,
         };
         let index = Index {

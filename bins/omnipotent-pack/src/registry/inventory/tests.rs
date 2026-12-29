@@ -15,7 +15,7 @@ fn release(k: &Ed25519KeyPair, generation: u64, byte: u8) -> Release {
         bytes: 4096,
         sha256: hex(&[byte; 32]),
         format: "omnibin".into(),
-        model_tag: None,
+
         summary: None,
         proof: None,
     };

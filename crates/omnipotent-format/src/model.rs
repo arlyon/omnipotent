@@ -232,6 +232,32 @@ pub struct Manifest {
     pub creator: Option<String>,
     pub provenance: Provenance,
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subjects: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub geography: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<SearchRequirement>,
+}
+
+/// Encoder identity of an article index, not an inference resource revision.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SearchRequirement {
+    pub embedding_model: String,
+    pub revision: String,
+}
+impl SearchRequirement {
+    pub fn identity(&self) -> String {
+        alloc::format!("{}@{}", self.embedding_model, self.revision)
+    }
+    pub fn valid(&self) -> bool {
+        !self.embedding_model.trim().is_empty()
+            && !self.revision.trim().is_empty()
+            && !self.embedding_model.contains('@')
+            && !self.revision.contains('@')
+    }
 }
 
 pub fn valid_collection_id(id: &str) -> bool {

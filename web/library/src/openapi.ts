@@ -1276,6 +1276,12 @@ export default {
               }
             ]
           },
+          "geography": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "kind": {
             "type": "string"
           },
@@ -1293,6 +1299,22 @@ export default {
           },
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchRequirement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "tags": {
             "items": {
@@ -3081,16 +3103,6 @@ export default {
           "id": {
             "type": "string"
           },
-          "model_tag": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "proof": {
             "anyOf": [
               {
@@ -3120,8 +3132,7 @@ export default {
           "generation",
           "bytes",
           "sha256",
-          "format",
-          "model_tag"
+          "format"
         ],
         "type": "object"
       },
@@ -3245,6 +3256,28 @@ export default {
         ],
         "type": "object"
       },
+      "SearchOmission": {
+        "properties": {
+          "bundle": {
+            "type": "string"
+          },
+          "generation": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Install or select a compatible encoder; collection reading remains available.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bundle",
+          "generation",
+          "reason"
+        ],
+        "type": "object"
+      },
       "SearchQuery": {
         "additionalProperties": false,
         "properties": {
@@ -3271,11 +3304,34 @@ export default {
         ],
         "type": "object"
       },
+      "SearchRequirement": {
+        "additionalProperties": false,
+        "description": "Encoder identity of an article index, not an inference resource revision.",
+        "properties": {
+          "embedding_model": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "embedding_model",
+          "revision"
+        ],
+        "type": "object"
+      },
       "SearchResults": {
         "properties": {
           "hits": {
             "items": {
               "$ref": "#/components/schemas/SearchHit"
+            },
+            "type": "array"
+          },
+          "omitted": {
+            "items": {
+              "$ref": "#/components/schemas/SearchOmission"
             },
             "type": "array"
           },
@@ -3286,6 +3342,7 @@ export default {
           }
         },
         "required": [
+          "omitted",
           "hits",
           "us"
         ],
