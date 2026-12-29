@@ -20,7 +20,7 @@ async function exercise(browser, width, reducedMotion) {
       sections:{records:34*MiB,routing:MiB,codebooks:MiB,codes:MiB,vectors:MiB,norms:MiB,mappings:MiB,directory:MiB,dictionary:MiB}}],
     cache_bytes:MiB,workspace_bytes:2*MiB,decoder_bytes:MiB,
   };
-  const available=[item,...Array.from({length:999},(_,n)=>({...item,release:{...release,id:`map-${n}`,summary:{kind:'map',title:`Region ${String(n).padStart(3,'0')}`}}}))];
+  const available=[item,...Array.from({length:999},(_,n)=>({...item,release:{...release,id:`map-${n}`,summary:{kind:'map',title:`Region ${String(n).padStart(3,'0')}`,geography:['Europe',n%2?'France':'Germany'],subjects:['geography'],capabilities:[n%2?'map.elevation':'map.render']}}}))];
   const catalog={queue:{paused:false,items:[],reserved:0},pages:1,capacity:3072*MiB,free:3030*MiB,partial:0,sources:[source],installed:[installed],available};
   const calls=[];
   let finish=false;
@@ -30,6 +30,10 @@ async function exercise(browser, width, reducedMotion) {
     if(key==='/preview')return route.fulfill({json:{management:true,registry_only:true}});
     if(key==='/status')return route.fulfill({json:{wifi:{state:'unsupported'},battery:{state:'unsupported'}}});
     if(key==='/library/usage')return route.fulfill({json:usage});
+    if(key==='/library/plan') {
+      const members=req.postDataJSON();
+      return route.fulfill({json:{download:100,required:catalog.capacity+1,fits:false,missing:[],leaves:members.map(m=>({...m,generation:1,sha256:release.sha256,bytes:100,required:catalog.capacity+1,installed:false,blocked:false}))}});
+    }
     if(key==='/library/search')return route.fulfill({json:[]});
     if(key==='/models'){
       const revision='8ed288026e23958ad9dfa92d53ed773a8eee7125';
@@ -69,6 +73,26 @@ async function exercise(browser, width, reducedMotion) {
   };
   await page.getByText('Opening library…').waitFor();
   await page.getByText('1,000 available').waitFor();
+  await button('Places & packs').click();
+  await page.getByRole('heading',{name:'Choose a place. Take it with you.'}).waitFor();
+  assert.equal(await page.locator('.places article').count(),24);
+  await page.getByLabel('Geography',{exact:true}).selectOption('France');
+  await page.getByText('499 places · page 1 of 21',{exact:true}).waitFor();
+  await button('Maps only').click();
+  await page.getByText('No published coverage matches this selection. Try another geography or layer.').waitFor();
+  await button('Terrain only').click();
+  assert.equal(await page.locator('.places article').count(),24);
+  await page.getByLabel('Include Region 001',{exact:true}).check();
+  await button('Review selection').click();
+  await page.getByRole('heading',{name:'Installation plan',exact:true}).waitFor();
+  assert.equal(await button('Download remaining').isDisabled(),true);
+  await page.getByText('Not enough free space for this selection.').waitFor();
+  await button('Dismiss').click();
+  await button('Next places').click();
+  await page.getByText('499 places · page 2 of 21',{exact:true}).waitFor();
+  await section('Sources');await section('Collections');
+  await page.getByText('499 places · page 2 of 21',{exact:true}).waitFor();
+  await button('All collections').click();
   const list=page.locator('.viewport');
   const end=button(/Region 998/);
   await list.evaluate(el=>el.scrollTop=el.scrollHeight);

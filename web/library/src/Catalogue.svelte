@@ -4,6 +4,7 @@
   import { discover, exportPack, planInstall, type Bootstrap, type Member } from './api.ts';
   import Button from './ui/Button.svelte';
   import Input from './ui/Input.svelte';
+  import { coverageItems, layerMatches, summaryOf, type AtlasSummary } from './coverage.ts';
 
   type Catalog = Bootstrap['catalog'];
   type Offer = Catalog['available'][number];
@@ -18,14 +19,17 @@
   const match = (o:Pick<Offer,'publisher'|'release'>, m:Member) => o.publisher===m.publisher && o.release.id===m.id;
   const unique = (values:string[]) => [...new Set(values.filter(Boolean))].sort();
   const summaries = $derived(choices.flatMap(o=>o.release.summary ? [o.release.summary] : []));
+  let geography=$state(false), plannedLayer=$state('');
+  let CoverageBrowser=$state<typeof import('./CoverageBrowser.svelte').default>();
+  $effect(()=>{if(geography && !CoverageBrowser) void import('./CoverageBrowser.svelte').then(m=>CoverageBrowser=m.default).catch(()=>error='Could not open places. Reload to retry.');});
   let query=$state(''), language=$state(''), tag=$state(''), publisher=$state(''), capability=$state(''), sort=$state('name'), fits=$state(false);
   let matches=$state<Set<string>>(), error=$state(''), loading=$state(false);
-  let selected=$state<Member[]>([]), plan=$state<Plan>(), creating=$state(false);
+  let selected=$state<Member[]>([]), plan=$state<Plan>(), creating=$state(false), planning=$state(false);
   let name=$state(''), id=$state(''), description=$state('');
   let revision=0;
   let filtering=$state(false), selecting=$state(false), detail=$state<string>();
   let scroll=$state(0), height=$state(0);
-  let viewport:HTMLDivElement;
+  let viewport=$state<HTMLDivElement>();
   const rowHeight=68;
   const first=$derived(Math.max(0,Math.floor(scroll/rowHeight)-2));
   const last=$derived(Math.ceil((scroll+height)/rowHeight)+2);
@@ -65,15 +69,29 @@
     selected=selected.some(v=>key(v)===key(m))?selected.filter(v=>key(v)!==key(m)):[...selected,m];
     plan=undefined; revision++;
   }
-  async function review(members:Member[]){
+  async function review(members:Member[], layer=''){
     const current=++revision;
     plan=undefined; error='';
     if(!members.length) return;
-    try {const next=await planInstall(members); if(current===revision) {detail=undefined;plan=next;}}
+    planning=true; plannedLayer=layer;
+    try {
+      let next=await planInstall(members);
+      // Resolve packs on the device first: it alone verifies trust, cycles,
+      // conflicting pins and allocation. Layer selection uses those leaves.
+      if(layer && !next.missing.length && !next.leaves.some(l=>l.blocked)) {
+        const items=coverageItems(catalog);
+        if(next.leaves.some(l=>!items.some(item=>match(item,l) && item.release.sha256===l.sha256))) throw new Error('Catalogue changed. Refresh before choosing a layer.');
+        const leaves=next.leaves.filter(l=>items.some(item=>match(item,l) && layerMatches(item,layer)));
+        if(!leaves.length) throw new Error('No collections provide the selected layer.');
+        next=await planInstall(leaves.map(({publisher,id})=>({publisher,id})));
+      }
+      if(current===revision) {detail=undefined;plan=next;}
+    }
     catch(e){if(current===revision) error=`Cannot resolve selection. Check for circular references or conflicting releases. ${e}`;}
+    finally {if(current===revision) planning=false;}
   }
   function availableOnly(exclude?:Plan['leaves'][number]) {
-    if (plan) void review(plan.leaves.filter(l=>l!==exclude && !l.blocked).map(({publisher,id})=>({publisher,id})));
+    if (plan) void review(plan.leaves.filter(l=>l!==exclude && !l.blocked).map(({publisher,id})=>({publisher,id})),plannedLayer);
   }
   async function save(){
     try {
@@ -89,13 +107,18 @@
   }
 </script>
 <div class="browse">
+  <div class="destinations" role="group" aria-label="Catalogue view"><button aria-pressed={!geography} onclick={()=>geography=false}>All collections</button><button aria-pressed={geography} onclick={()=>geography=true}>Places & packs</button></div>
+  {#if planning}<small role="status">Checking trusted members, remaining bytes and storage…</small>{/if}
+  {#if error}<p role="alert">{error}</p>{/if}
+  <div class="destination" hidden={!geography}>{#if CoverageBrowser}<CoverageBrowser {catalog} {title} {size} {review}/>{:else}<p>Opening places…</p>{/if}</div>
+  <div class="destination" hidden={geography}>
   <div class="tools"><Input type="search" aria-label="Search collections" placeholder="Search collections" bind:value={query}/>
     <Button onclick={()=>filtering=true}>Filters{facets?` · ${facets}`:''}</Button>
   </div>
   {#if filtering}<SettingsPage title="Filter collections" close={()=>filtering=false}>
   <div class="filters">
     <select aria-label="Source" bind:value={source}><option value="">All sources</option>{#each catalog.sources as s}<option value={s.url}>{s.url===catalog.native?.url?'Central':s.url}</option>{/each}</select>
-    <select aria-label="Subject" bind:value={tag}><option value="">All subjects</option>{#each unique(summaries.flatMap(s=>s.tags??[])) as t}<option>{t}</option>{/each}</select>
+    <select aria-label="Subject" bind:value={tag}><option value="">All subjects</option>{#each unique(summaries.flatMap(s=>(s as AtlasSummary).subjects??[])) as t}<option>{t}</option>{/each}</select>
     <select aria-label="Content type" bind:value={kind}><option value="">All types</option>{#each unique([kind,...summaries.flatMap(s=>[s.kind,...s.contents??[]])]) as t}<option>{t}</option>{/each}</select>
     <select aria-label="Capability" bind:value={capability}><option value="">All capabilities</option>{#each unique(summaries.flatMap(s=>s.capabilities??[])) as t}<option>{t}</option>{/each}</select>
     <select aria-label="Language" bind:value={language}><option value="">All languages</option>{#each unique(summaries.map(s=>s.provenance?.language??'')) as t}<option>{t}</option>{/each}</select>
@@ -131,25 +154,7 @@
   {#if selected.length}
     <div class="actions">{selected.length} selected <Button onclick={()=>review(selected)}>Review downloads</Button><Button onclick={()=>creating=true}>Create pack</Button><Button onclick={()=>{selected=[];plan=undefined;revision++;creating=false;}}>Clear</Button></div>
   {/if}
-  {#if error}<p role="alert">{error}</p>{/if}
-  {#if plan}
-    <SettingsPage title="Installation plan" close={()=>plan=undefined}>
-    <section aria-label="Installation plan">
-      <strong>{plan.leaves.length} collections · {size(plan.download)} to download</strong>
-      <small>{size(plan.required)} additional storage · {size(catalog.free-catalog.queue.reserved)} after queue</small>
-      {#each plan.leaves as leaf}
-        {const item = $derived(catalog.available.find(o=>match(o,leaf)))}
-        <label><input type="checkbox" checked disabled={leaf.installed || !leaf.bytes} onchange={()=>availableOnly(leaf)}/> {item?title(item.release):leaf.id} · {leaf.installed?'Installed':leaf.blocked?'Unavailable':!leaf.bytes?'Queued':size(leaf.bytes)}</label>
-      {/each}
-      {#each plan.missing as m}<p>Missing: {m.id} · publisher {m.publisher}. Add a trusted source and review again.</p>{/each}
-      {#if (plan.missing.length || plan.leaves.some(l=>l.blocked)) && plan.leaves.some(l=>!l.installed && !l.blocked)}
-        <Button onclick={()=>availableOnly()}>Review available items only</Button>
-      {/if}
-      {#if plan.required>catalog.free-catalog.queue.reserved}<p>Not enough free space for this selection.</p>{/if}
-      <div class="actions"><Button disabled={disabled || !plan.fits || !plan.leaves.some(l=>!l.installed && l.bytes)} onclick={()=>{if(plan) start(plan);plan=undefined;}}>Download remaining</Button><Button onclick={()=>plan=undefined}>Dismiss</Button></div>
-    </section></SettingsPage>
-  {/if}
-  <div class="viewport" bind:this={viewport} bind:clientHeight={height} onscroll={()=>scroll=viewport.scrollTop}>
+  <div class="viewport" bind:this={viewport} bind:clientHeight={height} onscroll={()=>scroll=viewport?.scrollTop??0}>
     <div style:height={`${results.length*rowHeight}px`}>
       <div style:transform={`translateY(${first*rowHeight}px)`}>
         {#each results.slice(first,last) as item (key(ref(item)))}
@@ -166,6 +171,25 @@
     </div>
     {#if !results.length&&!loading}<p>{kind==='model' && facets===1 && !query ? 'No more models available. Check Sources for a registry with models.' : 'No collections match these filters.'}</p>{/if}
   </div>
+  </div>
+  {#if plan}
+    <SettingsPage title="Installation plan" close={()=>plan=undefined}>
+    <section aria-label="Installation plan">
+      {#if plannedLayer}<small>{plannedLayer==='terrain'?'Terrain only':'Maps only'}{plan.missing.length || plan.leaves.some(l=>l.blocked)?' · layer selection pending: resolve unavailable sources or review available items first. This preview still includes all members.':''}</small>{/if}
+      <strong>{plan.leaves.length} collections · {size(plan.download)} to download</strong>
+      <small>{size(plan.required)} additional storage · {size(catalog.free-catalog.queue.reserved)} after queue</small>
+      {#each plan.leaves as leaf}
+        {const item = $derived(catalog.available.find(o=>match(o,leaf)))}
+        <label><input type="checkbox" checked disabled={leaf.installed || !leaf.bytes} onchange={()=>availableOnly(leaf)}/> {item?title(item.release):leaf.id} · {leaf.installed?'Installed':leaf.blocked?'Unavailable':!leaf.bytes?'Queued':size(leaf.bytes)}</label>
+      {/each}
+      {#each plan.missing as m}<p>Missing: {m.id} · publisher {m.publisher}. Add a trusted source and review again.</p>{/each}
+      {#if (plan.missing.length || plan.leaves.some(l=>l.blocked)) && plan.leaves.some(l=>!l.installed && !l.blocked)}
+        <Button onclick={()=>availableOnly()}>Review available items only</Button>
+      {/if}
+      {#if plan.required>catalog.free-catalog.queue.reserved}<p>Not enough free space for this selection.</p>{/if}
+      <div class="actions"><Button disabled={disabled || !plan.fits || !!(plannedLayer && (plan.missing.length || plan.leaves.some(l=>l.blocked))) || !plan.leaves.some(l=>!l.installed && l.bytes)} onclick={()=>{if(plan) start(plan);plan=undefined;}}>Download remaining</Button><Button onclick={()=>plan=undefined}>Dismiss</Button></div>
+    </section></SettingsPage>
+  {/if}
   {#if inspected}
     {const item=$derived(inspected)}
     {const r=$derived(item.release)}
@@ -177,7 +201,8 @@
         <dl>
           {#if s?.creator}<dt>Creator</dt><dd>{s.creator}</dd>{/if}
           {#if s?.provenance?.language}<dt>Language</dt><dd>{s.provenance.language}</dd>{/if}
-          {#if s?.tags?.length}<dt>Subjects</dt><dd>{s.tags.join(', ')}</dd>{/if}
+          {#if s}<dt>Subjects</dt><dd>{(summaryOf(item)?.subjects??[]).join(', ') || 'Not supplied'}</dd>{/if}
+          {#if summaryOf(item)?.geography?.length}<dt>Geography</dt><dd>{summaryOf(item)?.geography?.join(' · ')}</dd>{/if}
           {#if s?.contents?.length}<dt>Contents</dt><dd>{s.count} · {s.contents.join(', ')}</dd>{/if}
           {#if s?.capabilities?.length}<dt>Capabilities</dt><dd>{s.capabilities.join(' · ')}</dd>{/if}
           {#if s?.provenance?.revision}<dt>Revision</dt><dd>{s.provenance.revision.modified??s.provenance.revision.id}</dd>{/if}
@@ -201,6 +226,8 @@
   {/if}
 </div>
 <style>
+  .destination{display:flex;flex-direction:column;flex:1;min-height:0}.destination[hidden]{display:none}
+  .destinations{display:flex;gap:1rem;border-bottom:1px solid var(--line);margin-bottom:.8rem}.destinations button{min-height:44px;color:var(--muted);border-bottom:2px solid transparent}.destinations button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
   svg{display:block;width:min(100%,15rem);background:var(--hover);border:1px solid var(--line)}
   .browse{display:flex;flex-direction:column;flex:1;min-height:0;overflow-wrap:anywhere}
   .filters, .actions,.tools,.count {display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;font-size:.875rem}

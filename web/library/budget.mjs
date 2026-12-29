@@ -31,18 +31,31 @@ function measure(label, files, budgetKiB) {
   if (size > budgetKiB * 1024) process.exitCode = 1;
 }
 measure('Initial UI including feTS', initial, 48);
-// Reading and catalogue management are separate lazy routes. Charge all
-// shared chunks (and any unrecognised output) to both journeys.
-const settings = total.filter(path => /^assets\/(Settings|Catalogue|Storage|DeviceInfo|Downloads|Sources)-/.test(path));
-const reader = total.filter(path => /^assets\/(ArticleReader|reader)-/.test(path));
-if (!settings.length || !reader.length || [...settings, ...reader].some(file => initial.has(file))) throw new Error('Expected lazy reader and settings routes.');
-measure('UI including the article reader', total.filter(file => !settings.includes(file)), 56);
-const shell = total.filter(file => !reader.includes(file) && !/^assets\/(Storage|DeviceInfo|Downloads|Catalogue|Sources)-/.test(file));
-for (const screen of ['Storage','DeviceInfo','Downloads','Catalogue','Sources','Models']) {
-  const assets = files.filter(file => file.startsWith(`assets/${screen}-`) || (screen==='Models' && file.startsWith('assets/model-library-')));
-  if (!assets.length || assets.some(file => initial.has(file))) throw new Error(`Expected lazy ${screen} screen.`);
-  measure(`UI including Settings and ${screen}`, [...shell,...assets], 56);
+// Follow static dependencies for each actual journey. Lazy children are charged
+// only when visited; filenames alone must not charge Places to the reader.
+function journey(source, parent) {
+  const assets = new Set(initial);
+  function add(name) {
+    const item = manifest[name];
+    if (!item) throw new Error(`Missing journey entry: ${name}`);
+    if (assets.has(item.file)) return;
+    assets.add(item.file);
+    for (const css of item.css ?? []) assets.add(css);
+    for (const dependency of item.imports ?? []) add(dependency);
+  }
+  if (parent) add(parent);
+  add(source);
+  return assets;
 }
+measure('UI including the article reader', journey('src/ArticleReader.svelte'), 56);
+for (const screen of ['Storage','DeviceInfo','Downloads','Catalogue','Sources','Models']) {
+  const assets = journey(`src/${screen}.svelte`, 'src/Settings.svelte');
+  if (initial.has(manifest[`src/${screen}.svelte`].file)) throw new Error(`Expected lazy ${screen} screen.`);
+  measure(`UI including Settings and ${screen}`, assets, 56);
+}
+// Geography is an explicit lazy destination, not part of opening Settings or
+// ordinary Browse. Its 64 KiB ceiling includes all Catalogue dependencies.
+measure('UI including geographic catalogue', journey('src/CoverageBrowser.svelte', 'src/Settings.svelte'), 64);
 const inference = readdirSync('dist/inference').map(name => join('inference', name));
 measure('Embedding worker including tokenizer and Q4 kernel', inference, 32);
 measure('MapLibre, map UI, styles and worker', maps, 512);

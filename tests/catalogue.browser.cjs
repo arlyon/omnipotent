@@ -75,6 +75,41 @@ async function test(){
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(site.resolvedUrls.local[0]+'settings#collections');
     const button=name=>page.getByRole('button',{name,exact:true});
+    for (const touch of [false,true]) {
+      const context=await browser.newContext({viewport:touch?{width:390,height:844}:{width:1365,height:900},hasTouch:touch,isMobile:touch});
+      const atlas=await context.newPage();
+      atlas.on('pageerror',e=>errors.push(e.message));
+      await atlas.goto(site.resolvedUrls.local[0]+'settings#collections');
+      await atlas.getByRole('button',{name:'Places & packs',exact:true}).click();
+      await atlas.getByRole('heading',{name:'Choose a place. Take it with you.'}).waitFor();
+      const expedition=atlas.locator('article').filter({has:atlas.getByText('Expedition',{exact:true})});
+      await expedition.getByRole('button',{name:'Explore pack',exact:true}).click();
+      const coastal=atlas.locator('article').filter({has:atlas.getByText('Coastal maps',{exact:true})});
+      await coastal.getByRole('button',{name:'Explore pack',exact:true}).click();
+      await atlas.getByLabel('Include Western shore',{exact:true}).check();
+      await atlas.getByRole('button',{name:'Review selection',exact:true}).click();
+      await atlas.getByRole('heading',{name:'Installation plan',exact:true}).waitFor();
+      await atlas.getByRole('button',{name:'Dismiss',exact:true}).click();
+      await atlas.getByRole('button',{name:'Terrain only',exact:true}).click();
+      await atlas.getByText('No published coverage matches this selection. Try another geography or layer.',{exact:true}).waitFor();
+      await atlas.getByRole('button',{name:'Review this pack',exact:true}).click();
+      await atlas.getByRole('alert').filter({hasText:'No collections provide the selected layer.'}).waitFor();
+      await atlas.getByRole('button',{name:'Maps only',exact:true}).click();
+      await atlas.getByRole('button',{name:'Review selection',exact:true}).click();
+      await atlas.getByRole('button',{name:'Dismiss',exact:true}).click();
+      await atlas.getByLabel('Include Western shore',{exact:true}).waitFor();
+      await atlas.getByRole('button',{name:'All collections',exact:true}).click();
+      await atlas.getByRole('button',{name:'Places & packs',exact:true}).click();
+      await atlas.getByLabel('Include Western shore',{exact:true}).waitFor();
+      assert.ok(await atlas.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      const evidence=process.env.ATLAS_EVIDENCE_DIR || tmp;
+      fs.mkdirSync(evidence,{recursive:true});
+      await atlas.screenshot({path:path.join(evidence,touch?'atlas-touch.png':'atlas-desktop.png'),fullPage:true});
+      await atlas.locator('article').first().scrollIntoViewIfNeeded();
+      assert.ok(await atlas.locator('article').first().getByRole('button',{name:'Review download'}).isVisible());
+      await atlas.screenshot({path:path.join(evidence,touch?'atlas-touch-cards.png':'atlas-desktop-cards.png'),fullPage:true});
+      await context.close();
+    }
     await button('Filters').click();
     const sources=page.getByLabel('Source',{exact:true});
     await sources.selectOption(`http://127.0.0.1:${host.address().port}/atlas`);
@@ -133,6 +168,7 @@ async function test(){
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert.deepEqual(errors,[]);
     console.log('Cross-publisher search, export, re-publication, MCP and verified downloads passed.');
+    console.log(JSON.stringify({fixtureLeaves:plan.leaves.map(({id,bytes,required})=>({id,bytes,required})),download:plan.download,required:plan.required,objectRequests:requests.filter(url=>url.includes('/objects/')).length}));
   }finally{
     await browser?.close();await site?.close();device?.kill();host.close();
     fs.rmSync(tmp,{recursive:true,force:true});
