@@ -1,0 +1,11 @@
+{
+  "attribution": {
+    "attribution": "© OpenStreetMap contributors, ODbL 1.0 · https://www.openstreetmap.org/copyright · Protomaps"
+  },
+  "attribution_sha256": "3d05536527df64158267f1be0594612029a1f8084a8daf3a259eed36063a0c1d",
+  "etag": "\"0fbab8c6e15461e192b647c6e85b067e-524\"",
+  "header_sha256": "9ed15cef588ef18578a559344deb311c422233d99c14bca5883d630e0494ecbe",
+  "kind": "map",
+  "source_bytes": 140569829230,
+  "url": "https://build.protomaps.com/20261225.pmtiles"
+}

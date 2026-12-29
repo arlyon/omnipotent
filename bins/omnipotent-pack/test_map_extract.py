@@ -1,0 +1,256 @@
+import gzip
+import json
+import os
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import shapely
+
+import map_extract as extract
+import map_plan as plan
+
+
+def archive(path):
+    """Real PMTiles directory structure with a minimal valid empty MVT layer."""
+    layer = b'\x0a\x07fixture\x78\x02\x28\x80\x20'
+    tile = gzip.compress(b'\x1a'+bytes([len(layer)])+layer, mtime=0)
+    rows = [(0, 1, 0, len(tile)), (1, 4, 0, len(tile)), (5, 16, len(tile), len(tile))]
+    root, leaves = extract.layout(rows)
+    metadata = gzip.compress(b'{"attribution":"fixture"}', mtime=0)
+    base = 127+len(root)
+    head = bytearray(127)
+    head[:8] = b'PMTiles\x03'
+    struct.pack_into('<11Q', head, 8, 127, len(root), base, len(metadata),
+                     base+len(metadata), len(leaves), base+len(metadata)+len(leaves),
+                     2*len(tile), 21, 3, 2)
+    head[96:102] = bytes([0, 2, 2, 1, 0, 15])
+    path.write_bytes(head+root+metadata+leaves+tile+tile)
+    return {'url': path.as_uri(), 'etag': '"fixture"', 'source_bytes': path.stat().st_size,
+            'file_sha256': extract.file_digest(path), 'header_sha256': extract.digest(head),
+            'kind': 'map', 'attribution': 'fixture'}
+
+
+class MapExtract(unittest.TestCase):
+    def test_extract_deduplicates_clips_verifies_and_resumes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest = archive(tmp/'source.pmtiles')
+            source = extract.Source(manifest, tmp/'cache', 0)
+            head = source.header()
+            geometry = shapely.box(-20, 10, 20, 20)
+            spans = plan.tile_ranges(geometry, 0, 15)
+            rows = extract.selected_rows(source, head, spans)
+            self.assertTrue(any(n < 16 for k, n, _, _ in rows if k >= 5))
+            receipt = extract.extract(source, head, geometry, spans, rows, 'west', 'boundary', tmp/'out')
+            output = tmp/'out/west-map.pmtiles'
+            self.assertTrue(extract.verify(output, receipt))
+            self.assertEqual(receipt['measurement']['contents'], 2)
+            self.assertGreater(receipt['measurement']['missing_tiles'], 0)
+            self.assertEqual(receipt['source_bytes_this_run'], 0)
+            original = output.read_bytes()
+            # A restart after output completion and before the final rename.
+            output.replace(output.with_name(output.name+'.part'))
+            resumed = extract.extract(source, head, geometry, spans, rows, 'west', 'boundary', tmp/'out')
+            self.assertEqual(extract.canonical(receipt), extract.canonical(resumed))
+            self.assertEqual(original, output.read_bytes())
+            second = extract.extract(source, head, geometry, spans, rows, 'west', 'boundary', tmp/'second')
+            self.assertEqual(second['sha256'], receipt['sha256'])
+            with self.assertRaises(ValueError):
+                extract.extract(source, head, geometry, spans, rows, 'west', 'changed', tmp/'out')
+            with output.open('r+b') as stream:
+                stream.seek(-1, 2)
+                stream.write(b'x')
+            with self.assertRaises(ValueError):
+                extract.verify(output, receipt)
+
+    def test_cached_corruption_is_refetched_and_changed_local_source_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest = archive(tmp/'source.pmtiles')
+            source = extract.Source(manifest, tmp/'cache', 0)
+            head = source.header()
+            (source.folder/'0-127').write_bytes(b'x'*127)
+            self.assertEqual(source.header(), head)
+            with (tmp/'source.pmtiles').open('r+b') as stream:
+                stream.write(b'X')
+            with self.assertRaises(ValueError):
+                extract.Source(manifest, tmp/'cache', 0)
+
+    def test_pinned_remote_budget_failure_resume_and_reused_ranges(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest = archive(tmp/'source.pmtiles')
+            manifest['url'] = 'https://example.invalid/source.pmtiles'
+            source = extract.Source(manifest, tmp/'cache', 10)
+            with patch.object(plan, 'read_range') as read:
+                read.side_effect = [(b'123456', manifest['etag'], manifest['source_bytes']),
+                                    (b'7890', manifest['etag'], manifest['source_bytes'])]
+                self.assertEqual(source.read(0, 6), b'123456')
+                with self.assertRaisesRegex(ValueError, 'budget'):
+                    source.read(6, 5)
+                resumed = extract.Source(manifest, tmp/'cache', 4)
+                self.assertEqual(resumed.read(0, 6), b'123456')
+                self.assertEqual(resumed.read(6, 4), b'7890')
+                self.assertEqual(read.call_count, 2)
+                self.assertEqual(resumed.transferred, 4)
+                self.assertEqual(read.call_args.args[3:], (manifest['etag'], manifest['source_bytes']))
+
+    def test_interrupted_transfer_retry_has_no_completed_cache_entry(self):
+        import requests
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest = archive(tmp/'source.pmtiles')
+            manifest['url'] = 'https://example.invalid/source.pmtiles'
+            source = extract.Source(manifest, tmp/'cache', 100)
+            with patch.object(plan, 'read_range', side_effect=requests.ConnectionError), patch.object(extract.time, 'sleep'):
+                with self.assertRaises(requests.ConnectionError):
+                    source.read(0, 6)
+            self.assertFalse((source.folder/'0-6').exists())
+            self.assertEqual(source.transferred, 24)
+
+    def test_exact_missing_intervals(self):
+        spans = np.array([[0, 10], [20, 30]])
+        rows = [(0, 2, 0, 1), (4, 4, 1, 1), (21, 8, 2, 1)]
+        self.assertEqual(extract.missing_ranges(rows, spans), [[2, 4], [8, 10], [20, 21], [29, 30]])
+        self.assertEqual(extract.stats(rows, spans)['missing_tiles'], 6)
+
+    def test_interrupted_output_rebuilds_from_cached_ranges(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest = archive(tmp/'source.pmtiles')
+            source = extract.Source(manifest, tmp/'cache', 0)
+            head = source.header()
+            geometry = shapely.box(-20, 10, 20, 20)
+            spans = plan.tile_ranges(geometry, 0, 15)
+            rows = extract.selected_rows(source, head, spans)
+            with patch.object(extract, 'check_tile', side_effect=RuntimeError('interrupted')):
+                with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+                    extract.extract(source, head, geometry, spans, rows, 'west', 'boundary', tmp/'out')
+            self.assertTrue((tmp/'out/west-map.pmtiles.part').exists())
+            self.assertFalse((tmp/'out/west-map.json').exists())
+            receipt = extract.extract(source, head, geometry, spans, rows, 'west', 'boundary', tmp/'out')
+            self.assertTrue(extract.verify(tmp/'out/west-map.pmtiles', receipt))
+
+    def test_range_coalescing_is_bounded(self):
+        extents = [(0, 10), (20, 10), (extract.BLOCK-5, 10)]
+        self.assertEqual(extract.payload_ranges(extents), [(0, 30), (extract.BLOCK-5, extract.BLOCK+5)])
+        with self.assertRaises(ValueError):
+            extract.payload_ranges([(0, extract.BLOCK+1)])
+
+    def test_invalid_regions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'regions.json'
+            feature = {'type': 'Feature', 'id': 'ok', 'properties': {},
+                       'geometry': shapely.geometry.mapping(shapely.box(-1, 50, 0, 51))}
+            for features in ([dict(feature, id='../bad')], [feature, feature], []):
+                path.write_text(json.dumps({'type': 'FeatureCollection', 'features': features}))
+                with self.assertRaises(ValueError):
+                    extract.regions(path)
+
+    def test_lossless_terrain_and_mvt_checks(self):
+        vp8l = b'\x2f'+(511 | (511 << 14)).to_bytes(4, 'little')
+        body = b'WEBPVP8L'+struct.pack('<I', len(vp8l))+vp8l+b'\0'
+        tile = b'RIFF'+struct.pack('<I', len(body))+body
+        extract.check_tile(tile, 'terrain')
+        with self.assertRaises(ValueError):
+            extract.check_tile(tile[:-1], 'terrain')
+        for invalid in (b'not MVT', b'\x1a\x00', b'\x1a\xff\xff', b'\x00'):
+            with self.assertRaises(ValueError):
+                extract.check_tile(gzip.compress(invalid), 'map')
+
+    def test_invalid_directory_offsets_and_overlapping_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest = archive(tmp/'source.pmtiles')
+            source = extract.Source(manifest, tmp/'cache', 0)
+            head = source.header()
+            with patch.object(extract, 'decode', return_value=[(0, 10, 0, 1), (2, 1, 0, 1)]):
+                with self.assertRaises(ValueError):
+                    extract.selected_rows(source, head, np.array([[0, 21]]))
+
+
+@unittest.skipUnless(os.environ.get('MAP_UK_CONTROL'), 'set MAP_UK_CONTROL to the read-only UK cache')
+class RealUKControls(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get('MAP_SOURCE_DIRECTORY_CACHE'), 'set MAP_SOURCE_DIRECTORY_CACHE to the read-only historical directory cache')
+    def test_original_snapshot_directories_match_controls(self):
+        # This adapter is a test-only reference reader for the historical cache
+        # layout, not a second production range/cache implementation.
+        home = Path(os.environ['MAP_UK_CONTROL']).resolve()
+        cache = Path(os.environ['MAP_SOURCE_DIRECTORY_CACHE']).resolve()
+        geometry = shapely.Polygon([tuple(map(float, line.split())) for line in
+                                   (home/'united-kingdom.poly').read_text().splitlines() if len(line.split()) == 2])
+        for kind, filename, expected in [('map', '20261225.pmtiles', 2641755724),
+                                         ('terrain', 'planet.pmtiles', 734211638)]:
+            manifest = json.loads((Path(__file__).resolve().parents[2]/'docs/atlas-extraction'/f'{kind}-source.json').read_bytes())
+            header = (home/filename).read_bytes()
+            self.assertEqual(extract.digest(header[:127]), manifest['header_sha256'])
+            folder = cache/extract.digest(f"{manifest['url']}\n{manifest['etag']}".encode())
+            blocks = sorted((int(p.name.split('-')[0]), int(p.name.split('-')[1]), p) for p in folder.iterdir())
+            class HistoricalDirectories:
+                def read(self, start, length):
+                    if start+length <= len(header):
+                        return header[start:start+length]
+                    end = start+length
+                    data = bytearray()
+                    for a, b, path in blocks:
+                        if a <= start < b:
+                            stop = min(end, b)
+                            with path.open('rb') as stream:
+                                stream.seek(start-a)
+                                data.extend(stream.read(stop-start))
+                            start = stop
+                        if start == end:
+                            return bytes(data)
+                    raise ValueError('Missing historical directory cache range')
+            spans = plan.tile_ranges(geometry, header[100], header[101])
+            rows = extract.selected_rows(HistoricalDirectories(), header[:127], spans)
+            measurement = extract.stats(rows, spans)
+            self.assertEqual(measurement['tile_bytes'], expected)
+            self.assertEqual(measurement['missing_tiles'], 4070 if kind == 'terrain' else 0)
+            print('ORIGINAL SNAPSHOT CONTROL', kind, measurement['tile_bytes'], measurement['missing_tiles'], flush=True)
+
+    def test_controls_and_adjacent_real_fixtures(self):
+        home = Path(os.environ['MAP_UK_CONTROL']).resolve()
+        output = Path(os.environ.get('MAP_FIXTURE_OUTPUT', 'target/maps-extraction')).resolve()
+        output.mkdir(parents=True, exist_ok=True)
+        geometry = shapely.Polygon([tuple(map(float, line.split())) for line in
+                                   (home/'united-kingdom.poly').read_text().splitlines() if len(line.split()) == 2])
+        controls = {'map': 2641755724, 'terrain': 734211638}
+        features = []
+        for slug, west, east in [('carlisle-west', -2.95, -2.94), ('carlisle-east', -2.94, -2.93)]:
+            features.append({'type': 'Feature', 'id': slug, 'properties': {},
+                             'geometry': shapely.geometry.mapping(shapely.box(west, 54.89, east, 54.90))})
+        raw = extract.canonical({'type': 'FeatureCollection', 'features': features})
+        (output/'adjacent.geojson').write_bytes(raw)
+        for kind, expected in controls.items():
+            local = home/f'uk-{kind}.pmtiles'
+            with local.open('rb') as stream:
+                head = stream.read(127)
+                meta, ml = struct.unpack_from('<2Q', head, 24)
+                stream.seek(meta)
+                info = json.loads(gzip.decompress(stream.read(ml)))
+            notices = {key: info[key] for key in ('attribution', 'credits', 'encoding', 'tile_size') if key in info}
+            self.assertTrue(notices)
+            manifest = {'url': local.as_uri(), 'etag': '"local-sha256"', 'file_sha256': extract.file_digest(local),
+                        'source_bytes': local.stat().st_size, 'kind': kind,
+                        'header_sha256': extract.digest(head), 'attribution': notices}
+            source = extract.Source(manifest, output/'cache', 0)
+            head = source.header()
+            spans = plan.tile_ranges(geometry, head[100], head[101])
+            rows = extract.selected_rows(source, head, spans)
+            measurement = extract.stats(rows, spans)
+            self.assertEqual(measurement['tile_bytes'], expected)
+            self.assertEqual(measurement['missing_tiles'], 4070 if kind == 'terrain' else 0)
+            (output/f'uk-{kind}-control.json').write_bytes(extract.canonical(measurement))
+            for feature in features:
+                area = shapely.geometry.shape(feature['geometry'])
+                spans = plan.tile_ranges(area, head[100], head[101])
+                rows = extract.selected_rows(source, head, spans)
+                receipt = extract.extract(source, head, area, spans, rows, feature['id'], extract.digest(raw), output)
+                self.assertEqual(receipt['measurement']['missing_tiles'], 0)
+                self.assertTrue(extract.verify(output/(feature['id']+'-'+kind+'.pmtiles'), receipt))
+                print(feature['id'], kind, receipt['native_bytes'], receipt['sha256'], flush=True)

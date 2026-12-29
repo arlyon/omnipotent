@@ -172,6 +172,10 @@ Use a dedicated public directory separate from the private store, with the node'
 
 The S31 `sync` feature reads `OMNIPOTENT_SYNC_CONFIG` at compile time (the JSON itself, not a path). Use one to three private LAN `http://IPv4:port` mirrors with signed roots up to 4096 bytes and Content-Length, and at most 32 subscriptions. `cargo build --locked --release --features sync` from `firmware/esp32s31` uses existing Wi-Fi configuration. The task checks every 15 minutes, caches ETags in RAM and reports new advertisements over serial. It does not automatically write flash or an SD card. The shared `omnipotent-sync` transaction accepts a fresh connected `Lan` socket and a board-specific `Store`; the production S31 writable store and direct cloud TLS transport are not wired yet. `cargo test --locked -p omnipotent-sync -p omnipotent-pack --test firmware --test registry` exercises embedded transport, interruption, signatures, generations and pointer recovery without a board.
 
+## Atlas extraction
+
+For pinned polygon-based full-detail PMTiles sizing, resumable extraction, source notices and complete native-byte verification, use [`map_extract.py`](map_extract.py) and the [production extraction guide](../../docs/atlas-extraction.md). Inputs are WGS84 GeoJSON FeatureCollections with stable slug IDs; outputs are independent `<slug>-map` and `<slug>-terrain` staging archives with verification receipts. Native PMTiles must be wrapped as resources in OMNIBIN before any registry entry is advertised. The extraction workflow does not sign or upload.
+
 ## Geo and native Protomaps
 
 Use the `places.csv`, `places.geojson` and `firenze.pmtiles` inputs in [the Florence walkthrough](../../verification/geo.md). These are local immutable files. Retain © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and the applicable basemap notices. No map is required to search coordinates.
