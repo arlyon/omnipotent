@@ -51,8 +51,18 @@ class Binding:
             publish.require(kwargs.get('IfNoneMatch') == '*', 'chunks are immutable')
             # A private slot per invocation keeps temporary storage bounded. The
             # preview promotes it server-side with SHA-256 and conditional create.
-            subprocess.run([*self.wrangler, 'r2', 'object', 'put', f'{Bucket}/{self.slot}',
-                            '--remote', '--pipe'], stdin=Body, check=True)
+            # Retry only the private slot on transient Wrangler fetch failures.
+            # The subprocess shares the file offset. Never retry the commit here.
+            for attempt in range(4):
+                Body.seek(0)
+                result = subprocess.run([*self.wrangler, 'r2', 'object', 'put', f'{Bucket}/{self.slot}',
+                                         '--remote', '--pipe'], stdin=Body, stderr=subprocess.PIPE)
+                if not result.returncode:
+                    break
+                if attempt == 3 or b'fetch failed' not in result.stderr:
+                    raise RuntimeError(f'Wrangler staging upload failed for {Key} (exit {result.returncode})')
+                print(f'Transient staging failure for {Key}; retrying from byte zero', flush=True)
+                time.sleep(2**attempt)
             self.call('POST', Key)
         else:
             headers = {'X-Hex-MD5': base64.b64decode(ContentMD5).hex(), 'Content-Type': 'application/json'}

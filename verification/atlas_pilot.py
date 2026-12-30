@@ -1,4 +1,4 @@
-"""Exercise the real Saint Martin selection on an isolated, offline NOR image."""
+"""Install the Saint Martin selection from Central or a replay, then reboot offline."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -16,8 +16,12 @@ import requests
 
 @contextmanager
 def boot(binary, image, replay):
-    with subprocess.Popen([binary, image, '0'], stdout=subprocess.PIPE, text=True,
-                          env=dict(os.environ, OMNIPOTENT_TEST_REPLAY=str(replay))) as server:
+    env = os.environ.copy()
+    if replay is None:
+        env.pop('OMNIPOTENT_TEST_REPLAY', None)
+    else:
+        env['OMNIPOTENT_TEST_REPLAY'] = str(replay)
+    with subprocess.Popen([binary, image, '0'], stdout=subprocess.PIPE, text=True, env=env) as server:
         try:
             origin = server.stdout.readline().strip()
             assert origin.startswith('http://127.0.0.1:')
@@ -47,14 +51,18 @@ def wait(request, ready):
 
 
 def run(binary, image, replay):
-    root = json.loads((replay/'index.json').read_bytes())['index']
-    publisher = root['publisher']
+    if replay is None:
+        from flash_sync import SOURCE
+        publisher = SOURCE['publisher']
+        url = SOURCE['url']+'/index.json'
+    else:
+        publisher = json.loads((replay/'index.json').read_bytes())['index']['publisher']
+        url = 'http://192.168.1.2:8000/index.json'
     members = [dict(id='saint-martin-island-'+kind, publisher=publisher) for kind in ('combined', 'maps-only')]
     probes = {'saint-martin': (-63.08, 18.08), 'sint-maarten': (-63.05, 18.025)}
     ids = {f'{side}-{layer}' for side in probes for layer in ('map', 'terrain')}
     with boot(binary, image, replay) as request:
-        # The replay transport reads only local, signed files, including pages.
-        request('/library', dict(action='add', url='http://192.168.1.2:8000/index.json'))
+        request('/library', dict(action='add', url=url))
         wait(request, lambda s: s['available'])
         plan = request('/library/plan', members)
         assert plan['fits'] and not plan['missing'] and len(plan['leaves']) == 4
@@ -76,7 +84,6 @@ def run(binary, image, replay):
         assert request('/library/plan', members)['download'] == 0
 
     with boot(binary, image, image.parent/'absent') as request:
-        raw = image.read_bytes()
         installed = {item['release']['id']: item for item in request('/bundles')['installed']}
         assert installed.keys() == ids
         archives = request('/maps')
@@ -86,7 +93,9 @@ def run(binary, image, replay):
             item = installed[name]
             release = item['release']
             start = 1048576+item['offset']
-            assert hashlib.sha256(raw[start:start+release['bytes']]).hexdigest() == release['sha256']
+            with image.open('rb') as raw:
+                raw.seek(start)
+                assert hashlib.sha256(raw.read(release['bytes'])).hexdigest() == release['sha256']
             assert archive['licenses'] == release['summary']['provenance']['licenses']
             lon, lat = probes[name.rsplit('-', 1)[0]]
             z = archive['max_zoom']
@@ -103,7 +112,7 @@ def run(binary, image, replay):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('registry', type=Path)
+    parser.add_argument('registry', nargs='?', type=Path, help='Signed replay directory; omit to install from Central')
     parser.add_argument('--device', type=Path, default=Path('target/debug/examples/flash_device'))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir='target') as directory:

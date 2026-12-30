@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 
 import publish
+from r2_publish import Binding
 
 PACK = os.getenv('PACK', 'target/debug/omnipotent-pack')
 
@@ -65,6 +66,28 @@ def stage(root, name, fill):
     subprocess.run([PACK, 'registry', 'stage', '--root', root, '--id', name,
                     '--key', root.parent/'key.der', '--input', source],
                    check=True, stdout=subprocess.DEVNULL)
+
+
+class Staging(unittest.TestCase):
+    def test_retry_rewinds_private_slot_before_single_promotion(self):
+        binding = Binding('http://localhost/', 'test', 'staging/test', ['wrangler'])
+        reads = []
+        def upload(cmd, stdin, stderr):
+            reads.append(stdin.read())
+            return subprocess.CompletedProcess(cmd, int(len(reads) == 1), stderr=b'fetch failed')
+        with patch('subprocess.run', side_effect=upload), patch('time.sleep'), patch.object(binding, 'call') as commit:
+            binding.put_object('bucket', 'chunks/test', io.BytesIO(b'payload'), None, IfNoneMatch='*')
+            self.assertEqual(reads, [b'payload', b'payload'])
+            commit.assert_called_once_with('POST', 'chunks/test')
+
+    def test_permanent_failure_never_promotes(self):
+        binding = Binding('http://localhost/', 'test', 'staging/test', ['wrangler'])
+        denied = subprocess.CompletedProcess([], 1, stderr=b'access denied')
+        with patch('subprocess.run', return_value=denied) as upload, patch.object(binding, 'call') as commit:
+            with self.assertRaisesRegex(RuntimeError, 'staging upload failed'):
+                binding.put_object('bucket', 'chunks/test', io.BytesIO(b'payload'), None, IfNoneMatch='*')
+            upload.assert_called_once()
+            commit.assert_not_called()
 
 
 class Publication(unittest.TestCase):
