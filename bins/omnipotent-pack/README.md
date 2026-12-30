@@ -148,6 +148,8 @@ For multiple changes use `registry stage --root ./public --key "$SIGNING_KEY" --
 ]
 ```
 
+When using a secret manager, pipe the signing document directly to `--key -` instead of writing it to disk. The input must be Ed25519 PKCS#8 DER. Keep the batch file separate. Do not supply the key as an argument, log it, or place it under the public root.
+
 A batch produces one sequence and one generation per changed identity. An empty batch or repeated identity is invalid. Unchanged rows retain their proofs; a no-change rerun retains the exact root. Local objects may already be materialised when a later input fails, but no root is switched until the entire batch and its history verify. Retry the same inputs after interruption; never overwrite conflicting history.
 
 For tides, download [TICON-4 CSV](https://www.seanoe.org/data/00980/109129/data/122848.csv) (Hart-Davis, Dettmering & Seitz, 2025, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Run `omnipotent-pack tides --input 122848.csv --output tides.bin`, then stage `tides.bin` as `tides-global`. The converter retains all 50 constituents, quantized to mm and centidegrees, and source, gauge type, quality, datum and record dates. Field Notes reads a local copy of the verified installed object at `assets/data/tides-global.bin`. Nearest gauge does not imply local validity. Estimates use the supported short-period terms only; not for navigation.

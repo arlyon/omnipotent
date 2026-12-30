@@ -11,6 +11,24 @@ Use a private worktree, a scratch volume with measured free space, and one publi
 5. For subsequent atlas batches follow [extraction and rights review](atlas-extraction.md). Use `registry stage --batch` with reviewed leaves and ready selections. Resolve every referenced identity in the signed catalogue. Diff before uploading. Push in one writer, with conditional root replacement last. On interruption pull the current state, compare to the expected candidate, and resume only if the original basis is still current. Do not overwrite an immutable generation with different bytes.
 6. Read the public root and pages back, validate lengths, digests, signatures, member expansion and every advertised object over the public endpoint. Check byte ranges spanning storage chunks, invalid ranges, CORS, real installation, offline reboot, peer-only relay and both domains. A successful metadata-only comparison does not prove the objects are retrievable. Record the measured transfer and requests separately from storage estimates. Obtain separate permission before reclaiming remote or local recovery copies.
 
+## Studio demo registry
+
+The three local quick guides are an independent fixture, never a Central release. Their original one-off generator did not retain its key. The new demo publisher signs the same unchanged OMNIBIN payloads using the standard packer. Its public key is pinned in `guides.test.mjs`. Keep its private signing document in 1Password, separate from Central. Never generate a replacement during builds or tests.
+
+To reproduce the initial signed demo from the repository root, select the authorised 1Password account and run:
+
+```sh
+set -eo pipefail
+guides=studies/sections/device/next
+demo=$(mktemp -d target/demo.XXXXXXXX)
+op document get 'Omnipotent — Studio demo registry signing key (Ed25519)' --vault Personal |
+  target/debug/omnipotent-pack registry stage --root "$demo" --key - --batch "$guides/batch.json"
+cmp "$demo/index.json" "$guides/index.json"
+mise exec node@24 -- node --test "$guides/guides.test.mjs"
+```
+
+For later updates, start from the last authenticated demo snapshot instead of an empty directory. Retain the old history and stage only the changed guides. Ship the resulting signed index beside the matching OMNIBIN files. Never replace a Central release, key, or public registry path with demo output.
+
 ## Independent public readback
 
 From the coordinator checkout, with `REGISTRY_PUBLISHER` set to the provisioned key and a fresh private audit log:

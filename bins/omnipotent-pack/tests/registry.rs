@@ -315,6 +315,25 @@ fn batch_commits_one_snapshot_only_after_every_input_verifies() {
     write_map("b", 2);
     pack(dir, &args, true);
     let first = fs::read(&root).unwrap();
+    // The same signing material from a secret manager must produce identical bytes.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_omnipotent-pack"))
+        .args([
+            "registry",
+            "stage",
+            "--root",
+            "streamed",
+            "--key",
+            "-",
+            "--batch",
+            "sources/batch.json",
+        ])
+        .current_dir(dir)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(key.as_ref()).unwrap();
+    assert!(child.wait().unwrap().success());
+    assert_eq!(fs::read(dir.join("streamed/index.json")).unwrap(), first);
     for id in ["city", "town"] {
         assert_eq!(
             fs::read(dir.join(format!("public/collections/{id}/releases/1.json"))).unwrap(),

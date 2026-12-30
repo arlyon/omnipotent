@@ -10,6 +10,7 @@ const {index,signature} = JSON.parse(read('index.json'));
 const bytesOf = release => read(`${release.id}.omnibin`);
 
 test('the signed v1 index resolves locally through the Workbench registry', async () => {
+  assert.equal(index.publisher, '5897017172e5cede251b218a98f8e5cb4f2979dc0bf65833487cfe7deef461e2');
   const key = createPublicKey({format:'jwk', key:{kty:'OKP', crv:'Ed25519', x:Buffer.from(index.publisher, 'hex').toString('base64url')}});
   const message = Buffer.from(`omnipotent-index-v1\n${JSON.stringify(index)}`);
   assert.ok(verify(null, message, key, Buffer.from(signature,'hex')));
@@ -20,6 +21,14 @@ test('the signed v1 index resolves locally through the Workbench registry', asyn
   const reader = registry(local);
   assert.deepEqual(await reader.read(`${root}/index.json`,0,0),new Uint8Array(read('index.json')));
   for (const release of index.collections) {
+    const {proof, ...unsigned} = release;
+    assert.equal(proof.publisher, index.publisher);
+    assert.equal(proof.redistributable, false);
+    assert.equal('model_tag' in unsigned, false);
+    assert.equal('search' in release.summary, false);
+    const claim = Buffer.concat([Buffer.from('omnipotent-release-v1\n'), Buffer.from(proof.publisher, 'hex'),
+      Buffer.from([Number(proof.redistributable)]), Buffer.from(JSON.stringify(unsigned))]);
+    assert.ok(verify(null, claim, key, Buffer.from(proof.signature, 'hex')));
     const hash = release.sha256;
     const url = `${root}/objects/sha256/${hash.slice(0,2)}/${hash}`;
     await assert.rejects(reader.read(url,0,release.bytes), /local registry files/);

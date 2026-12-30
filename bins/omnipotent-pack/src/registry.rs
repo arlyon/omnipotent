@@ -33,7 +33,7 @@ enum Action {
         #[arg(long)]
         input: PathBuf,
     },
-    /// Stage a local immutable release; no network access. PKCS#8 DER key must be outside the root.
+    /// Stage releases offline. Supply a PKCS#8 DER key outside the root, or --key - for stdin.
     Stage {
         #[arg(long)]
         root: PathBuf,
@@ -129,11 +129,18 @@ fn hash_copy(input: &mut impl Read, mut output: impl Write) -> Result<String> {
     Ok(hex(hash.finish().as_ref()))
 }
 fn signing_key(root: &Path, key: &Path) -> Result<Ed25519KeyPair> {
-    ensure!(
-        !key.canonicalize()?.starts_with(root.canonicalize()?),
-        "signing key inside public root"
-    );
-    Ed25519KeyPair::from_pkcs8_maybe_unchecked(&fs::read(key)?)
+    let bytes = if key == Path::new("-") {
+        let mut bytes = Vec::new();
+        std::io::stdin().lock().read_to_end(&mut bytes)?;
+        bytes
+    } else {
+        ensure!(
+            !key.canonicalize()?.starts_with(root.canonicalize()?),
+            "signing key inside public root"
+        );
+        fs::read(key)?
+    };
+    Ed25519KeyPair::from_pkcs8_maybe_unchecked(&bytes)
         .map_err(|_| anyhow::anyhow!("invalid Ed25519 PKCS#8"))
 }
 
