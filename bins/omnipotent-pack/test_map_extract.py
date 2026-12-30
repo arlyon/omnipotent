@@ -35,6 +35,24 @@ def archive(path):
 
 
 class MapExtract(unittest.TestCase):
+    def test_wrapped_header_matches_dateline_selection_not_greenwich(self):
+        islands = shapely.union_all([shapely.box(170, 50, 179, 54), shapely.box(-179, 51, -161, 70)])
+        self.assertEqual(extract.coverage_bounds(islands), (170, 50, -161, 70))
+        continuous = shapely.box(-155, -30, 140, 40)
+        self.assertEqual(extract.coverage_bounds(continuous), continuous.bounds)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest = archive(tmp/'source.pmtiles')
+            source = extract.Source(manifest, tmp/'cache', 0)
+            head = source.header()
+            spans = plan.tile_ranges(islands, 0, 15)
+            rows = extract.selected_rows(source, head, spans)
+            receipt = extract.extract(source, head, islands, spans, rows, 'islands', 'boundary', tmp/'out')
+            path = tmp/'out/islands-map.pmtiles'
+            self.assertEqual(struct.unpack_from('<4i', path.read_bytes(), 102),
+                             (1700000000, 500000000, -1610000000, 700000000))
+            self.assertTrue(extract.verify(path, receipt))
+
     def test_extract_deduplicates_clips_verifies_and_resumes(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

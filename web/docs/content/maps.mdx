@@ -7,8 +7,8 @@ description: Choose coverage, find a place by name or coordinates and add elevat
 
 An offline map lives on the appliance. Your phone can use it without internet, but it still needs a connection to the appliance. Unlike [recent articles](/docs/reading/), a whole map is not copied into your reading browser.
 
-1. In **Settings → Collections → Browse**, choose a vector map for your region. Select **Download** and wait until it appears under **Installed**.
-2. Open **Map**. If several maps are installed, choose one under **Installed map**. With one map, select its name to fit the view to its coverage.
+1. In **Settings → Collections → Browse → Places & packs**, find a place or open a regional pack. Choose **Maps only**, **Terrain only** or **Maps + terrain**. Review the remaining download and storage requirement, then choose **Download remaining**. Wait for the collections to appear under **Installed**.
+2. Open **Map**. Installed coverage joins automatically as you pan, including across the dateline. **Go to installed coverage** moves the view without turning other maps off. With one map, select its name to fit the view to its coverage.
 3. Pan to an area you recognise, zoom to street level and let the tiles finish drawing. Check the places you’ll need before leaving internet coverage.
 
 ## Find a place
@@ -25,8 +25,8 @@ In the library search field you can also enter `geo:43.78,11.25` to open a locat
 
 ## Add terrain
 
-Download the terrain collection with the **same coverage bounds** as your vector map. The viewer pairs them automatically. Select **3D** to tilt the view and **2D** to flatten it. Without a matching terrain collection, the view can tilt but the ground stays flat.
+Terrain and street maps are separate downloads. Their boundaries do not have to match. Select **3D** to tilt the view and **2D** to flatten it. With only terrain installed, you can explore relief, but streets and place labels need a vector map.
 
-If you see **Terrain is installed. Add a vector map to view it**, the elevation data is present but the base map is missing. Install the vector collection, not another terrain file.
+An archive’s bounds are a rectangle, not a guarantee of data at every location. Neighbouring archives can share edge tiles. Missing elevation can appear flat; it does not mean the ground is level. Select **Sources** for the credits and licence notices of nearby installed archives. A rendering error is different from missing coverage: check the installed files before relying on the map.
 
 For publishers, the viewer expects Protomaps vector layers and 512-pixel Terrarium elevation tiles in lossless WebP. Both use PMTiles v3 wrapped in [OMNIBIN](/docs/reference/). The browser needs WebGL 2 to render the map.

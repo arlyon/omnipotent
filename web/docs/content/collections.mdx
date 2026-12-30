@@ -23,6 +23,8 @@ For a custom source, on the first successful fetch Omnipotent remembers the key 
 
 Open **Settings → Collections → Browse** and select a title. Compare the title, kind, generation and size. For [maps](/docs/maps/), start with the vector map rather than terrain. For [search](/docs/reading/), choose an article collection.
 
+A search model is not required to download, update or read a collection. If semantic search skips an index, check the encoder and revision in the collection details, then look in **Settings → Models** for a compatible model. An installed model’s file revision can differ from the encoder revision used for indexing. Changing the model does not require a new copy of the articles.
+
 Choose **Download** or **Add to queue**. The device downloads one collection at a time and verifies each one before activation. A partial download is not an installed collection.
 
 Open **Settings → Downloads** to change the order, pause the queue, retry a failed transfer or remove a waiting item. **Clear queue** removes waiting items and their partial files, not the active transfer. A paused item keeps its progress while other items run. If a publisher replaces a queued release, remove the unavailable entry and review the replacement before downloading it.
@@ -43,7 +45,7 @@ To make your own pack, choose **Select**, mark collections or packs, including i
 
 Under **Storage**, select a category, then a collection to inspect its size and manage the download. Browser copies appear separately. **Device information → Search memory** describes working buffers, not space you can free by deleting downloads.
 
-Updates need space for the replacement while the old copy is still active. A device can have enough free bytes in total but no single free area large enough for a download.
+The device also needs room for its catalogue, queue and installation records. Updates need space for the replacement while the old copy is still active. A device can have enough free bytes in total but no single free area large enough for a download.
 
 ## Pause, update or remove
 

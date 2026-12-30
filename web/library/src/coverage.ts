@@ -2,7 +2,7 @@ import type { Bootstrap, Member } from './api.ts';
 
 export type Catalog = Bootstrap['catalog'];
 export type CoverageItem = Pick<Catalog['available'][number], 'publisher' | 'release'>;
-export type AtlasSummary = NonNullable<CoverageItem['release']['summary']> & { geography?: string[]; subjects?: string[] };
+export type AtlasSummary = NonNullable<CoverageItem['release']['summary']>;
 export const memberKey = (m: Member) => `${m.publisher}:${m.id}`;
 export const memberOf = (item: CoverageItem): Member => ({ publisher: item.publisher, id: item.release.id });
 export const summaryOf = (item: CoverageItem): AtlasSummary | undefined => item.release.summary ?? undefined;
@@ -25,7 +25,7 @@ export function geographicItems(items: CoverageItem[]): CoverageItem[] {
     if (path.has(key)) return false;
     if (memo.has(key)) return memo.get(key)!;
     const summary = summaryOf(item);
-    if (summary?.maps?.length || summary?.geography?.length || summary?.kind === 'map' || summary?.kind === 'terrain') return true;
+    if (layerMatches(item, 'both') || (summary?.kind === 'pack' && summary.geography?.length)) return true;
     const next = new Set(path).add(key);
     // Do not memoize a false result reached inside a cycle.
     const result = summary?.members?.some(m => { const child = byKey.get(memberKey(m)); return child ? geographic(child, next) : false; }) ?? false;
@@ -71,5 +71,6 @@ export function coverageState(item: CoverageItem, catalog: Pick<Catalog, 'availa
 }
 
 export function layerMatches(item: CoverageItem, layer: string): boolean {
-  return !layer || (item.release.summary?.capabilities ?? []).includes(layer === 'terrain' ? 'map.elevation' : 'map.render');
+  const caps = item.release.summary?.capabilities ?? [];
+  return !layer || (layer !== 'map' && caps.includes('map.elevation')) || (layer !== 'terrain' && caps.includes('map.render'));
 }

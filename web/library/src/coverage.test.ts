@@ -45,6 +45,14 @@ test('layers use payload-derived capabilities, never IDs or kind alone',()=>{
   const terrain=item('vector');terrain.release.summary!.capabilities=['map.elevation'];
   assert.equal(layerMatches(terrain,'terrain'),true);assert.equal(layerMatches(terrain,'map'),false);assert.equal(layerMatches(terrain,''),true);
 });
+test('the atlas excludes non-map resources even when their subject or geography matches',()=>{
+  const tides=item('tides','dataset');
+  Object.assign(tides.release.summary!,{geography:['Global'],subjects:['Geography']});
+  const map=item('coast');
+  const pack=item('mixed','pack',[ref('coast'),ref('tides')]);
+  assert.deepEqual(geographicItems([tides,pack,map]),[pack,map]);
+  assert.deepEqual([tides,map].filter(i=>layerMatches(i,'both')),[map]);
+});
 test('optional M9 geography and subjects remain independent',()=>{
   const leaf=item('ontario');Object.assign(leaf.release.summary!,{geography:['North America','Canada','Ontario'],subjects:['geography']});
   assert.deepEqual(summaryOf(leaf)?.geography,['North America','Canada','Ontario']);

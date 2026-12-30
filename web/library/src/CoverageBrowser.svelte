@@ -4,7 +4,7 @@
   import Button from './ui/Button.svelte';
   let { catalog, title, size, review }: { catalog: Catalog; title: (r: CoverageItem['release']) => string; size: (n: number) => string; review: (members: Member[], layer: string) => void } = $props();
   let page = $state(0);
-  let area = $state(''), layer = $state(''), query = $state('');
+  let area = $state(''), layer = $state('both'), query = $state('');
   let path = $state<CoverageItem[]>([]), selected = $state<Member[]>([]);
   const all = $derived(coverageItems(catalog));
   const geographic = $derived(geographicItems(all));
@@ -26,7 +26,7 @@
   <header><div class="eyebrow">YOUR OFFLINE ATLAS</div><h2>Choose a place. Take it with you.</h2><p>Explore maps, terrain and regional packs. Review only what remains to download before adding to your queue.</p></header>
   <nav aria-label="Coverage navigation"><button onclick={()=>{path=[];area=query='';}}>All places</button>{#each path as place,i}<span aria-hidden="true">/</span><button aria-current={i===path.length-1?'page':undefined} onclick={()=>{path=path.slice(0,i+1);area=query='';}}>{title(place.release)}</button>{/each}</nav>
   <div class="controls"><input aria-label="Find a place" type="search" placeholder="Find a place or pack" bind:value={query}/><select aria-label="Geography" bind:value={area}><option value="">All geographies</option>{#each areas as value}<option>{value}</option>{/each}</select></div>
-  <div class="layers" role="group" aria-label="Map layers">{#each [['','Maps + terrain'],['map','Maps only'],['terrain','Terrain only']] as [value,label]}<button aria-pressed={layer===value} onclick={()=>layer=value}>{label}</button>{/each}</div>
+  <div class="layers" role="group" aria-label="Map layers">{#each [['both','Maps + terrain'],['map','Maps only'],['terrain','Terrain only']] as [value,label]}<button aria-pressed={layer===value} onclick={()=>layer=value}>{label}</button>{/each}</div>
   {#if current}<div class="pack"><div><strong>{title(current.release)}</strong><small>{members?.length ?? 0} direct members · references, not duplicate archives</small></div><Button onclick={()=>review([memberOf(current)],layer)}>Review this pack</Button></div>{/if}
   {#if selected.length}<div class="selection" role="status"><strong>{selected.length} selected</strong><Button onclick={()=>review(selected,layer)}>Review selection</Button><Button onclick={()=>selected=[]}>Clear selection</Button></div>{/if}
   <div class="legend"><span class="dot installed"></span> Installed <span class="dot"></span> Available <span class="dot partial"></span> Partial download</div>

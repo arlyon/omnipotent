@@ -22,7 +22,7 @@ from shapely.geometry import shape
 
 import map_plan as plan
 
-VERSION = 1
+VERSION = 2
 BLOCK = 6 << 20
 
 
@@ -384,6 +384,25 @@ def stats(rows, spans):
             'missing_tile_ranges': missing_ranges(rows, spans)}
 
 
+def coverage_bounds(geometry):
+    """Exclude the largest empty longitude arc, not the antimeridian by default.
+
+    Input rings are already split at the dateline. Keep each polygon's full
+    longitude interval; looking only at vertices would cut through wide land.
+    """
+    west, south, east, north = geometry.bounds
+    if east-west <= 180 or geometry.geom_type == 'Polygon':
+        return geometry.bounds
+    intervals = sorted((part.bounds[0], part.bounds[2]) for part in geometry.geoms)
+    gap = 360-east+west
+    end = intervals[0][1]
+    for left, right in intervals[1:]:
+        if left-end > gap:
+            gap, west, east = left-end, left, end
+        end = max(end, right)
+    return west, south, east, north
+
+
 def extract(source, head, geometry, spans, rows, slug, boundary_hash, output):
     if not rows:
         raise ValueError('Region has no source tiles')
@@ -433,7 +452,7 @@ def extract(source, head, geometry, spans, rows, slug, boundary_hash, output):
                      base+len(metadata), len(leaves), tile, total,
                      sum(n for _, n, _, _ in rows), len(rows), len(extents))
     header[96] = 0  # Reused contents need not be Hilbert-clustered.
-    bounds = geometry.bounds
+    bounds = coverage_bounds(geometry)
     struct.pack_into('<4i', header, 102, *(round(x*1e7) for x in bounds))
     point = geometry.representative_point()
     struct.pack_into('<B2i', header, 118, min(6, head[101]), round(point.x*1e7), round(point.y*1e7))
@@ -471,6 +490,8 @@ def extract(source, head, geometry, spans, rows, slug, boundary_hash, output):
 def verify(path, receipt):
     """Read the complete output, validate directories/counts/encoding and hashes."""
     path = Path(path)
+    if receipt['identity']['transform_version'] != VERSION:
+        raise ValueError('Different extraction transform; rebuild from pinned ranges in a new directory')
     if path.stat().st_size != receipt['native_bytes'] or file_digest(path) != receipt['sha256']:
         raise ValueError('Output length or digest mismatch')
     kind = receipt['identity']['source']['kind']
@@ -491,7 +512,7 @@ def verify(path, receipt):
                 any(info.get(key) != value for key, value in expected_notices.items())):
             raise ValueError('Provenance or attribution mismatch')
         geometry = shape(receipt['identity']['geometry'])
-        if struct.unpack_from('<4i', head, 102) != tuple(round(x*1e7) for x in geometry.bounds):
+        if struct.unpack_from('<4i', head, 102) != tuple(round(x*1e7) for x in coverage_bounds(geometry)):
             raise ValueError('Incorrect output bounds')
         spans = plan.tile_ranges(geometry, head[100], head[101])
         rows = []

@@ -4,7 +4,7 @@
   import { discover, exportPack, planInstall, type Bootstrap, type Member } from './api.ts';
   import Button from './ui/Button.svelte';
   import Input from './ui/Input.svelte';
-  import { coverageItems, layerMatches, summaryOf, type AtlasSummary } from './coverage.ts';
+  import { coverageItems, layerMatches, summaryOf } from './coverage.ts';
 
   type Catalog = Bootstrap['catalog'];
   type Offer = Catalog['available'][number];
@@ -118,7 +118,7 @@
   {#if filtering}<SettingsPage title="Filter collections" close={()=>filtering=false}>
   <div class="filters">
     <select aria-label="Source" bind:value={source}><option value="">All sources</option>{#each catalog.sources as s}<option value={s.url}>{s.url===catalog.native?.url?'Central':s.url}</option>{/each}</select>
-    <select aria-label="Subject" bind:value={tag}><option value="">All subjects</option>{#each unique(summaries.flatMap(s=>(s as AtlasSummary).subjects??[])) as t}<option>{t}</option>{/each}</select>
+    <select aria-label="Subject" bind:value={tag}><option value="">All subjects</option>{#each unique(summaries.flatMap(s=>s.subjects??[])) as t}<option>{t}</option>{/each}</select>
     <select aria-label="Content type" bind:value={kind}><option value="">All types</option>{#each unique([kind,...summaries.flatMap(s=>[s.kind,...s.contents??[]])]) as t}<option>{t}</option>{/each}</select>
     <select aria-label="Capability" bind:value={capability}><option value="">All capabilities</option>{#each unique(summaries.flatMap(s=>s.capabilities??[])) as t}<option>{t}</option>{/each}</select>
     <select aria-label="Language" bind:value={language}><option value="">All languages</option>{#each unique(summaries.map(s=>s.provenance?.language??'')) as t}<option>{t}</option>{/each}</select>
@@ -175,7 +175,7 @@
   {#if plan}
     <SettingsPage title="Installation plan" close={()=>plan=undefined}>
     <section aria-label="Installation plan">
-      {#if plannedLayer}<small>{plannedLayer==='terrain'?'Terrain only':'Maps only'}{plan.missing.length || plan.leaves.some(l=>l.blocked)?' · layer selection pending: resolve unavailable sources or review available items first. This preview still includes all members.':''}</small>{/if}
+      {#if plannedLayer}<small>{plannedLayer==='both'?'Maps + terrain':plannedLayer==='terrain'?'Terrain only':'Maps only'}{plan.missing.length || plan.leaves.some(l=>l.blocked)?' · layer selection pending: resolve unavailable sources or review available items first. This preview still includes all members.':''}</small>{/if}
       <strong>{plan.leaves.length} collections · {size(plan.download)} to download</strong>
       <small>{size(plan.required)} additional storage · {size(catalog.free-catalog.queue.reserved)} after queue</small>
       {#each plan.leaves as leaf}
