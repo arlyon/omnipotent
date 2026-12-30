@@ -32,6 +32,19 @@ class PartitionTest(unittest.TestCase):
         self.assertTrue(any(s.contains(geo.Point(178, 52)) and s.contains(geo.Point(-178, 52))
                             for s in shapes))
 
+    def test_nested_bands_keep_origin_without_duplicate_parent(self):
+        parent = 'russia-european-envelope'
+        region = geo.box(40, 63, 47, 78)
+        claim = feature(parent + '-rus-2354', region)
+        claim['properties'].update(source_id='RUS-2354', name='Arkhangelsk')
+        self.verify(parent, region, [claim])
+        leaves = list(partition(feature(parent, region), [claim]))
+        self.assertEqual(len(leaves), 3)
+        for leaf in leaves:
+            self.assertNotEqual(leaf['id'], claim['id'])
+            self.assertEqual(leaf['properties']['source_ids'], ['RUS-2354'])
+            self.assertTrue(leaf['properties']['name'].startswith('Arkhangelsk · '))
+
     def test_no_implicit_omissions(self):
         with self.assertRaises(ValueError):
             self.verify('unknown', geo.box(1, 1, 2, 2), [])

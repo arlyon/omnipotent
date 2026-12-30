@@ -106,6 +106,14 @@ class AtlasBoundariesSourceTests(unittest.TestCase):
         self.assertEqual(len(atlas.EU27), 27)
         self.assertEqual(len(self.ledger['groups']['eu27']['member_state_codes']), 27)
 
+    def test_ambiguous_admin_labels_distinguish_districts_and_regions(self):
+        self.assertEqual(self.features['united-states-us-dc']['properties']['name'], 'District of Columbia')
+        names = {r['properties']['source_id']: r['properties']['name'] for r in self.candidates['features']}
+        self.assertEqual(names['GBR-2108'], 'Wirral')
+        self.assertEqual(names['GBR-5708'], 'Halton')
+        self.assertNotEqual(names['RUS-2364'], names['RUS-2365'])
+        self.assertNotEqual(names['UKR-321'], names['UKR-4826'])
+
     def test_actual_islands_borders_and_antimeridian(self):
         for identifier, coordinates in [('united-states-us-ak', (172.9, 52.9)),
                 ('crimea-and-sevastopol', (34.1, 44.95)), ('haiti', (-72.34, 18.54)), ('dominican-republic', (-69.93, 18.48)),

@@ -65,16 +65,17 @@ Run incremental FeatureCollections (one or a few approved leaves) with **one wri
 
 ## Partition and selection inputs
 
-Generate the Natural Earth inputs and ledger as described in [the boundary instructions](../bins/omnipotent-pack/atlas_boundaries/README.md). Use the measured parent list, not a fixed installer threshold. For the current pinned source pair the initial allocation study used:
+Generate the Natural Earth inputs and ledger as described in [the boundary instructions](../bins/omnipotent-pack/atlas_boundaries/README.md). Use the measured parent list, not a fixed installer threshold. For the pinned source pair, the replacement-space study used:
 
 ```sh
 python3 -B bins/omnipotent-pack/atlas_partition.py "$areas" "$areas/leaves.geojson" \
-  canada-ca-bc canada-ca-nt canada-ca-nu canada-ca-on canada-ca-qc \
-  france germany greenland italy norway poland russia-european-envelope spain sweden united-states-us-ak
+  canada-ca-ab canada-ca-bc canada-ca-nt canada-ca-nu canada-ca-on canada-ca-qc canada-ca-sk canada-ca-yt \
+  england finland france germany greenland italy norway poland russia-european-envelope spain sweden \
+  turkey ukraine united-states-us-ak united-states-us-ca
 python3 -B bins/omnipotent-pack/atlas_packs.py "$areas" "$REGISTRY_PUBLISHER"
 ```
 
-This produces 642 candidate geographic leaves and 236 selection inputs, including the cross-border Saint Martin group. Administrative outlines are intersected with their parent in stable ID order. Remaining islands attach to the closest division. For Alaska, Greenland and large Canadian provinces or territories the names describe explicit latitude or longitude bands; the western Alaska leaf includes both sides of the dateline. Check the parent union at source precision and inspect every source gap before claiming coverage. `pack-order.json` orders regular `pack --input` documents by dependency. Combined selections reference layer selections; no payload is copied into a pack. Single-area layer aliases resolve directly to the original leaf.
+This produces 949 candidate geographic leaves and 260 selection inputs, including the cross-border Saint Martin group. Administrative outlines are intersected with their parent in stable ID order. Remaining islands attach to the closest division. For Alaska, California, Greenland and large Canadian or Russian subdivisions the names describe explicit latitude or longitude bands; the western Alaska leaf includes both sides of the dateline. Check the parent union at source precision and inspect every source gap before claiming coverage. `pack-order.json` orders regular `pack --input` documents by dependency. Combined selections reference layer selections; no payload is copied into a pack. Single-area layer aliases resolve directly to the original leaf.
 
 Use `atlas_notices.provenance(kind)` for the matching pinned map or terrain source. These source notices include required adapted-data attribution and Copernicus liability language, not a blanket relicence. All upstream terrain credits remain in the archive. The [Mapterhorn FAQ](https://mapterhorn.com/faq) permits offline storage and self-hosting subject to source terms. The audit retrieved the 151 listed source licences (55 distinct PDF hashes) from [this upstream revision](https://github.com/mapterhorn/mapterhorn/tree/75407544002f63586da54dcd9fc29f38228b62ad/source-catalog); compare the applicable source grants before signing a new release. An absent or ambiguous grant must not be treated as permission.
 
@@ -88,6 +89,8 @@ python3 -B bins/omnipotent-pack/atlas_release.py "$areas" "$plan" "$audit" --nat
 python3 -B bins/omnipotent-pack/atlas_release.py "$areas" "$plan" "$audit" \
   --native "$out" --rights "$decisions"
 ```
+
+Directory measurements for these 949 polygons cover 142,499,461 vector positions (no gaps) and 2,448,696 terrain positions (eight gaps). The layers contain 93,052,714,224 and 124,515,871,904 tile bytes respectively. The largest pair plus a same-size replacement of the larger layer is 3,110,054,791 tile bytes in Greenland (24°W–19°W). This is not a promise that an update fits: add directories, manifests, sector rounding and catalogue data, and check actual free extents. The first 642-polygon allocation study did not leave this replacement space; even the 948-area revision needed another cut at 56°N in Alberta.
 
 The first run lists directory-only leaves and independently verifies complete native outputs. Each missing tile is resolved to its zoom, column, row and intersecting polygon. For example, the pinned terrain directory has eight missing positions among 2,404,872 across 642 leaves, all at Rockall (Scotland) z5–12. This is a source gap, not permission to fill it with invented elevations. Directory presence alone is not evidence of a successful installation or publication.
 

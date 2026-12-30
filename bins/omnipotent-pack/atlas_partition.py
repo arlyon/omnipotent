@@ -12,13 +12,21 @@ import shapely as geo
 # Longitude strips avoid the rapidly increasing cost per degree of latitude
 # near the pole. Include the eastern side of 180 in the western Aleutians.
 CUTS = {
-    'canada-ca-bc': ('lat', [51, 55]),
-    'canada-ca-on': ('lon', [-83]),
-    'canada-ca-qc': ('lat', [48, 53, 57]),
-    'canada-ca-nt': ('lon', [-126, -118, -111]),
-    'canada-ca-nu': ('lon', [-110, -101, -95, -90, -85, -80, -75, -70]),
-    'greenland': ('lon', [-55, -49, -44, -39, -34, -29, -24, -19]),
-    'united-states-us-ak': ('lon', [-161, -153, -146, -139]),
+    'canada-ca-ab': ('lat', [53, 56]),
+    'canada-ca-bc': ('lat', [51, 55, 58]),
+    'canada-ca-on': ('lon', [-89, -83]),
+    'canada-ca-qc': ('lat', [48, 51, 53, 57]),
+    'canada-ca-nt': ('lon', [-126, -122, -118, -115, -111]),
+    'canada-ca-nu': ('lon', [-110, -105, -101, -98, -95, -92, -90, -87, -85, -83, -80, -77, -75, -73, -70, -67]),
+    'canada-ca-sk': ('lat', [54]),
+    'canada-ca-yt': ('lon', [-137, -133]),
+    'greenland': ('lon', [-61, -55, -52, -49, -46, -44, -41, -39, -36, -34, -31, -29, -26, -24, -19]),
+    'united-states-us-ak': ('lon', [-161, -158, -156, -153, -150, -146, -139]),
+    'united-states-us-ca': ('lat', [37]),
+    'russia-european-envelope-rus-2354': ('lat', [67, 75]),
+    'russia-european-envelope-rus-2382': ('lon', [72, 78]),
+    'russia-european-envelope-rus-2383': ('lon', [55]),
+    'russia-european-envelope-rus-2396': ('lon', [72]),
 }
 
 
@@ -97,7 +105,21 @@ def partition(feature, candidates):
             raise ValueError(f'Invalid subdivision: {key}')
         props = dict(feature['properties'], parent=parent, name=names[key],
                      map_id=key+'-map', terrain_id=key+'-terrain')
-        yield dict(type='Feature', id=key, properties=props, geometry=geo.geometry.mapping(part))
+        if parent not in CUTS:
+            source = next(f['properties'] for f in candidates if f['id'] == key)
+            if 'source_id' in source:
+                props['source_ids'] = [source['source_id']]
+        leaf = dict(type='Feature', id=key, properties=props, geometry=geo.geometry.mapping(part))
+        if key not in CUTS:
+            yield leaf
+            continue
+        # Keep the regional pack as the parent of each band; the original
+        # admin-1 shape is a subdivision input, not a duplicate download.
+        for band in partition(leaf, []):
+            child = band['properties']
+            child['parent'] = parent
+            child['name'] = names[key] + ' · ' + child['name']
+            yield band
 
 
 def main():

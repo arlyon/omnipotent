@@ -30,6 +30,20 @@ EXTRA_UNITS = set('PAZ PMD CYP CYN ESB WSB CNM GUF REU MYT CLP GUM ASM MNP'.spli
 EU_OVERSEAS = {'GUF', 'GLP', 'MTQ', 'REU', 'MYT', 'MAF', 'PAZ', 'PMD'}
 
 
+# Editorial labels for the pinned source, not identifier or membership rules.
+# GBR-2108 has Wirral's GB-WRL code and shape but repeats Halton's name;
+# Moscow and Kyiv share translated names with their surrounding regions.
+LABELS = {
+    'GBR-2108': 'Wirral', 'USA-3556': 'District of Columbia',
+    'RUS-2364': 'Moscow Oblast', 'RUS-2365': 'Moscow City',
+    'UKR-321': 'Kyiv Oblast', 'UKR-4826': 'Kyiv City',
+}
+
+
+def subdivision_name(props):
+    return LABELS.get(props['adm1_code']) or props['name_en'] or props['name'] or props['adm1_code']
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -158,7 +172,7 @@ def generate(sources):
                 continue
             iso = p['iso_3166_2']
             minor = code == 'MEX' and iso == 'MX-X01~'
-            name = 'Mexico offshore minor islands' if minor else ('Mexico City' if iso == 'MX-DIF' else p['name_en'] or p['name'])
+            name = 'Mexico offshore minor islands' if minor else ('Mexico City' if iso == 'MX-DIF' else subdivision_name(p))
             identifier = COUNTRIES[code] + '-' + ('offshore-minor-islands' if minor else slug(iso))
             add(identifier, name, shape(f['geometry']), COUNTRIES[code], 'north-america', [p['adm1_code']], 'offshore-islands' if minor else 'subdivision')
 
@@ -220,7 +234,7 @@ def generate(sources):
             intersection = g.intersection(geometries[leaf['id']])
             if intersection.is_empty or intersection.area == 0:
                 continue
-            name = p['name_en'] or p['name'] or p['adm1_code']
+            name = subdivision_name(p)
             candidates.append({'type': 'Feature', 'id': leaf['id'] + '-' + slug(p['adm1_code']),
                 'properties': {'name': name, 'parent': leaf['id'], 'source_id': p['adm1_code'],
                                'status': 'needs-directory-measurement', 'map_id': leaf['id'] + '-' + slug(p['adm1_code']) + '-map',
