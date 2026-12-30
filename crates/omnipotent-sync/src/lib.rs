@@ -35,6 +35,8 @@ use sha2::{Digest, Sha256};
 // bounds a single transfer, not the number of releases in a catalogue: larger
 // indexes use authenticated content-addressed pages of the same size.
 pub const MAX_INDEX: usize = 16 * 1024;
+/// Maximum buffered membership record, independent of the HTTP header workspace.
+pub const MAX_SELECTION_BYTES: usize = omnipotent_format::package::MAX_RECORD_BYTES;
 pub mod pages;
 pub const VERSION: u8 = 1;
 pub type Hash = [u8; 32];

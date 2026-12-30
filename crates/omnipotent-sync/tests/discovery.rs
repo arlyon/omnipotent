@@ -173,11 +173,15 @@ fn cycles_and_conflicting_mirrors_fail_closed() {
     ));
 }
 #[test]
-fn legacy_signed_snapshot_requires_coordinated_schema_migration() {
+fn native_snapshot_is_signed_by_the_provisioned_key() {
     let raw = include_bytes!("../../../bins/omnipotent-browser/central.json");
-    assert_eq!(
-        SignedIndex::verify(raw, &decode(CENTRAL_PUBLISHER).unwrap()),
-        Err(Error::Invalid)
-    );
-    assert_eq!(SignedIndex::verify(raw, &[1; 32]), Err(Error::Invalid));
+    let root = SignedIndex::verify(raw, &decode(CENTRAL_PUBLISHER).unwrap()).unwrap();
+    assert!(root.sequence >= 10);
+    for row in &root.collections {
+        row.verify_proof(CENTRAL_PUBLISHER).unwrap();
+        let summary = row.summary.as_ref().unwrap();
+        assert!(!summary.provenance.licenses.is_empty());
+        assert!(summary.description.is_some());
+    }
+    assert_eq!(SignedIndex::verify(raw, &[1; 32]), Err(Error::Signature));
 }

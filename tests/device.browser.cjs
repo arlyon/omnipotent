@@ -176,6 +176,13 @@ function registry(dir) {
         host=startDevice((state,error)=>state==='online'?resolve():reject(new Error(error)));
       });
       try {
+        // Exercise a real streamed membership request larger than both the
+        // header workspace and the old worker transfer buffer.
+        const member={publisher:'a'.repeat(64),id:'absent-map'};
+        const selection=JSON.stringify(Array(3200).fill(member));
+        if(selection.length<=256*1024) throw Error('Selection fixture too small');
+        const plan=await host.request('/library/plan',{method:'POST',body:selection});
+        if(!plan.ok || (await plan.json()).missing.length!==1) throw Error('Large selection not resolved');
         const usage=await (await host.request('/library/usage')).json();
         const body=JSON.stringify({embedding:Array(256).fill(-127)});
         const search=await host.request('/search',{method:'POST',body});

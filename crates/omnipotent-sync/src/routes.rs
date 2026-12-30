@@ -293,7 +293,7 @@ impl<B: Backend> App<'_, B> {
                     &[][..]
                 } else if matches!(route, Route::Plan | Route::ExportPack | Route::Update) {
                     let n = req.content_length().unwrap();
-                    if n > omnipotent_format::package::MAX_RECORD_BYTES
+                    if n > crate::MAX_SELECTION_BYTES
                         || record.try_reserve_exact(n).is_err()
                     {
                         return Ok(Prepared(failure(Error::TooLarge).map_err(|_| {

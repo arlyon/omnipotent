@@ -18,7 +18,8 @@ from pathlib import Path
 SOURCE = {'id': 'omnipotent', 'url': 'https://registry.omnipotent.arlyon.dev',
           'publisher': 'e5ce327e92c4999f6e1055351b01ae3b1721594be3fee634735bfd86ce41e1fe'}
 BOOK = 'wikipedia-en-flash-20mb'
-DIGEST = '8676e25af375c2ea8e1c28c99b63a3dfdfb7fd7fa904b2543a4465c13e59343b'
+GENERATION = 3
+DIGEST = '722d88160dab1f882fdd41da1aff17293f3a4fd3a7b55e382f54cc8a0157beaa'
 
 
 @contextmanager
@@ -68,7 +69,7 @@ def run(directory):
         source, = request('GET', '/library')['sources']
         assert source['sequence'] > 0
         assert source == {'url': SOURCE['url'], 'publisher': SOURCE['publisher'], 'sequence': source['sequence']}
-        request('PUT', '/subscriptions/'+BOOK, {'publisher': source['publisher'], 'auto': True, 'pinned': 2})
+        request('PUT', '/subscriptions/'+BOOK, {'publisher': source['publisher'], 'auto': True, 'pinned': GENERATION})
         print(wait(request))
         installed, = request('GET', '/bundles')['installed']
         release = installed['release']
@@ -88,9 +89,9 @@ def run(directory):
         hits = request('POST', '/search', query)['hits']
         assert 0 < len(hits) <= 10 and hits[0]['row'] == 0 and hits[0]['bundle'] == BOOK
         assert hits[0]['title'] and hits[0]['excerpt']
-        path = f"/resources/{BOOK}/2/{hits[0]['document']}"
+        path = f"/resources/{BOOK}/{GENERATION}/{hits[0]['document']}"
         assert request('GET', path)['title'] == hits[0]['title']
-        request('GET', path.replace('/2/', '/1/'), expected=404)
+        request('GET', path.replace(f'/{GENERATION}/', f'/{GENERATION-1}/'), expected=404)
         assert request('GET', '/library')['installed'][0]['release'] == release
         print('Verified bytes:', release['bytes'], 'first hit:', hits[0])
     with boot(directory) as request:

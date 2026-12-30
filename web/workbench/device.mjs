@@ -95,7 +95,6 @@ export function startDevice(report,activity,online=true) {
       return modelStream(req,slot,epoch,range?Number(range.slice(6,-1)):undefined);
     }
     const wire=encoder.encode(`${req.method} ${target.pathname}${target.search} HTTP/1.1\r\nHost: localhost\r\n${range ? `Range: ${range}\r\n` : ''}Content-Type: application/json\r\nContent-Length: ${encoder.encode(body).length}\r\n\r\n${body}`);
-    if(wire.length>4096) return new Response(null,{status:413});
     const id=++sequence;
     const cancel=()=>pending.get(id)?.reject(req.signal.reason);
     req.signal.addEventListener('abort',cancel,{once:true});

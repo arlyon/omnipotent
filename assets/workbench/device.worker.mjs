@@ -9,7 +9,9 @@ const decode = new TextDecoder();
 const bytes = (p,n) => new Uint8Array(host.memory.buffer,p,n);
 function input(data) {
   const ptr = host.input(data.length);
+  if (!ptr) return false;
   bytes(ptr,data.length).set(data);
+  return true;
 }
 function fail(error) {postMessage({error:error.message});}
 const queue = new MessageChannel();
@@ -53,7 +55,7 @@ const browser = {
     const url=decode.decode(bytes(p,n));
     current.registry.read(url,offset>>>0,total>>>0).then(data=>{
       if(current!==media[slot]) return;
-      input(data);host.resume(slot,1);
+      host.resume(slot,input(data)?1:0);
     },()=>{if(current===media[slot]) host.resume(slot,0);}).catch(fail);
   },
 };
@@ -135,7 +137,11 @@ async function dispatch({id,wire,registry,card,slot,reset,online:connected}) {
     await mount(slot,name,capacity);
     postMessage({id});return;
   }
-  input(wire);
+  if(!input(wire)) {
+    const reject=new TextEncoder().encode('HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n');
+    postMessage({id,response:reject},[reject.buffer]);
+    return;
+  }
   if(!host.request(slot)) throw Error('The device rejected the request.');
   postMessage({id,response},[response.buffer]);
 }

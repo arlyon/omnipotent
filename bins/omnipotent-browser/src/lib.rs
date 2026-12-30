@@ -136,6 +136,9 @@ impl Backend for Library<'_> {
     fn management(&self) -> Result<&dyn ManagementApi> {
         Ok(self.selected)
     }
+    fn page_may_contain(&self, page: usize, id: &str) -> bool {
+        self.selected.page_may_contain(page, id)
+    }
     fn catalog_page(&mut self, page: usize) -> Result<LibraryState> {
         self.selected.catalog_page(page)
     }
@@ -206,10 +209,16 @@ pub extern "C" fn mount(slot: usize, capacity: usize) -> bool {
     start_jobs(slot, device);
     true
 }
+const HTTP_WORKSPACE: usize = 4096;
+
 #[unsafe(no_mangle)]
 pub extern "C" fn input(n: usize) -> *mut u8 {
-    assert!(n <= 256 * 1024);
     INPUT.with_borrow_mut(|v| {
+        if n > HTTP_WORKSPACE + omnipotent_sync::MAX_SELECTION_BYTES
+            || v.try_reserve_exact(n.saturating_sub(v.len())).is_err()
+        {
+            return core::ptr::null_mut();
+        }
         v.resize(n, 0);
         v.as_mut_ptr()
     })
@@ -234,7 +243,7 @@ pub extern "C" fn request(slot: usize) -> bool {
         embassy_futures::block_on(nanofish::handle_http_stream_connection_with_sizes::<
             _,
             _,
-            4096,
+            HTTP_WORKSPACE,
             1024,
         >(&mut wire, &mut app))
     });
