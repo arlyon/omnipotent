@@ -162,6 +162,55 @@ class MapExtract(unittest.TestCase):
             self.assertFalse((source.folder/'0-6').exists())
             self.assertEqual(source.transferred, 24)
 
+    def test_bulk_restart_checks_completed_bytes_and_measurements(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = extract.Source(archive(root/'source.pmtiles'), root/'cache', 0)
+            geometry = shapely.box(-20, 10, 20, 20)
+            areas = {'west': geometry, 'east': geometry}
+            raw = b'boundary'
+            out = root/'out'
+            spans = plan.tile_ranges(geometry, 0, 15)
+            measurement = extract.stats(extract.selected_rows(source, source.header(), spans), spans)
+            measured = dict(source=source.manifest, regions_sha256=extract.digest(raw),
+                            regions=dict.fromkeys(areas, measurement))
+            for order in ([], ['unknown'], ['west', 'west']):
+                with self.assertRaisesRegex(ValueError, 'distinct area'):
+                    extract.extract_batch(source, raw, areas, out, measured, order=order)
+            with self.assertRaisesRegex(ValueError, 'workspace'):
+                extract.extract_batch(source, raw, areas, out, measured, reserve=2**63)
+            extract.extract_batch(source, raw, areas, out, measured, order=['west'])
+            self.assertFalse((out/'east-map.pmtiles').exists())
+            with patch.object(extract, 'selected_rows', wraps=extract.selected_rows) as select:
+                extract.extract_batch(source, raw, areas, out, measured)
+                select.assert_called_once()
+            with self.assertRaisesRegex(ValueError, 'boundaries'):
+                extract.extract_batch(source, b'changed', areas, out, measured)
+            (out/'west-map.pmtiles').write_bytes(b'bad')
+            with self.assertRaisesRegex(ValueError, 'Invalid completed'):
+                extract.extract_batch(source, raw, areas, out, measured)
+
+    def test_timeout_during_stream_retries_only_the_failed_range(self):
+        import requests
+        from urllib3.exceptions import ReadTimeoutError
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = archive(root/'source.pmtiles')
+            manifest['url'] = 'https://example.invalid/map.pmtiles'
+            source = extract.Source(manifest, root/'cache', 12)
+            with patch.object(plan.session(), 'get') as get, patch.object(extract.time, 'sleep') as delay:
+                response = requests.Response()
+                response.status_code = 206
+                response.headers.update({'Content-Range': f"bytes 0-5/{manifest['source_bytes']}",
+                                         'ETag': manifest['etag']})
+                response.raw = unittest.mock.Mock()
+                response.raw.stream.side_effect = [ReadTimeoutError(None, None, 'timeout'), [b'abc', b'def']]
+                get.return_value.__enter__.return_value = response
+                self.assertEqual(source.read(0, 6), b'abcdef')
+                self.assertEqual(source.transferred, 12)
+                delay.assert_called_once()
+                self.assertEqual(get.call_count, 2)
+
     def test_exact_missing_intervals(self):
         spans = np.array([[0, 10], [20, 30]])
         rows = [(0, 2, 0, 1), (4, 4, 1, 1), (21, 8, 2, 1)]

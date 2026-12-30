@@ -34,10 +34,16 @@ def read_range(url, start, end, etag=None, size=None):
                 span != f'bytes {start}-{end-1}/{total}' or end > total or
                 (etag and (tag != etag or size != total))):
             raise ValueError(f'Invalid or changed range for {url}: {span}')
-        data = response.raw.read(end-start+1)
+        # iter_content translates urllib3 socket timeouts and interrupted reads
+        # into requests exceptions. A raw.read() timeout bypassed our retries.
+        data = bytearray()
+        for block in response.iter_content(chunk_size=min(end-start+1, 256*1024)):
+            if len(data)+len(block) > end-start:
+                raise ValueError(f'Wrong length for {span}')
+            data.extend(block)
         if len(data) != end-start:
             raise ValueError(f'Wrong length for {span}')
-        return data, tag, total
+        return bytes(data), tag, total
 
 
 def tile_ranges(geometry, low, high):

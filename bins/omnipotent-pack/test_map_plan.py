@@ -49,4 +49,4 @@ class MapPlan(unittest.TestCase):
             response.headers = {'Content-Range': 'bytes 10-19/100', 'ETag': 'new'}
             with self.assertRaises(ValueError):
                 plan.read_range('url', 10, 20, 'old', 100)
-            response.raw.read.assert_not_called()
+            response.iter_content.assert_not_called()

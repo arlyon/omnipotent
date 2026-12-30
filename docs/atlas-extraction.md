@@ -61,7 +61,18 @@ python3 -B "$extract" verify "$out/SLUG-terrain.pmtiles" "$out/SLUG-terrain.json
 
 There is **no default transfer ceiling** in production. Use `--max-upstream-bytes N` for an explicitly approved per-process budget; it includes attempted range response bodies and retries, not HTTP/TLS overhead. A zero budget proves cache-only operation. `pin`'s one 127-byte request is separate. Plan reads only the header and necessary directories; extraction also reads source metadata and selected tile payloads. Even planning a continent can require substantial directory traffic: do not mistake it for a free operation.
 
-Run incremental FeatureCollections (one or a few approved leaves) with **one writer per cache and output directory**, preserving the same manifests and shared cache across batches. Both layers are independent. Outputs are `<slug>-map.pmtiles` / `<slug>-terrain.pmtiles`, plus JSON verification receipts. Do not start a bulk run merely because the command is available.
+For continental runs, keep the same complete `leaves.geojson` used by `plan`. `extract` handles both individual areas and batches. Use separate output directories for concurrent layers; each source-specific cache and output directory is locked against another extraction writer. Outputs are `<slug>-map.pmtiles` / `<slug>-terrain.pmtiles`, plus JSON verification receipts. Run only with approved pins, rights and transfer budgets.
+
+```sh
+python3 -Bu bins/omnipotent-pack/map_extract.py extract \
+  docs/atlas-extraction/map-source.json "$areas/leaves.geojson" "$cache" "$out/map" \
+  --plan "$areas/map-plan.json" --order "$areas/order.json" \
+  --max-upstream-bytes "$remaining" --reserve-bytes "$reserve"
+```
+
+`--plan` checks the exact source, boundary digest, inventory and selected measurements. Without `--order`, a measured batch starts with smaller transfers. An order file is a JSON array of distinct IDs to process, e.g. `["haiti","dominican-republic"]`. It does not change the geometry digest. The reserve is an operator's free-space requirement, not an archive limit. Budget for concurrent jobs separately. Use `terrain-source.json`, the terrain plan and a separate output for elevation.
+
+On restart, completed files must match their receipt, source, geometry, transform, planned measurement, length and SHA-256 before reuse. A fresh publication audit must still run the full verifier. Each attempted area appends its transfer delta and elapsed run time to `attempts.jsonl`; subtract previous attempts from the approved allowance before restarting. Include any in-flight bytes not recorded after an abrupt process loss. Stream timeouts, interrupted reads, DNS failures and transient HTTP errors back off for 5, 20 and 80 seconds (or longer for a numeric Retry-After). Exhaustion stops the run with the cache intact. A changed ETag, TLS verification failure or malformed response is not permission to change the pin.
 
 ## Partition and selection inputs
 

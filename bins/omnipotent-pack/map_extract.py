@@ -4,6 +4,7 @@ from bisect import bisect_right
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
+import fcntl
 import gzip
 import hashlib
 import json
@@ -104,10 +105,24 @@ class Source:
                     self.transferred += end-start
                 try:
                     data, _, _ = plan.read_range(self.url, start, end, self.etag, self.size)
-                except (requests.Timeout, requests.ConnectionError):
+                except requests.exceptions.SSLError:
+                    raise
+                except (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError,
+                        requests.HTTPError) as error:
+                    if isinstance(error, requests.HTTPError) and (error.response is None or
+                            error.response.status_code not in (408, 429, 500, 502, 503, 504)):
+                        raise
+                    # Ride out resolver outages rather than exhausting all retries
+                    # within seven seconds. Never retry a rejected snapshot pin.
                     if attempt == 3:
                         raise
-                    time.sleep(2**attempt)
+                    delay = 5 * 4**attempt
+                    if error.response is not None:
+                        retry = error.response.headers.get('Retry-After', '')
+                        if retry.isdecimal():
+                            delay = max(delay, int(retry))
+                    print(f'{type(error).__name__} at {start}:{end}; retrying in {delay}s', flush=True)
+                    time.sleep(delay)
                     continue
             if len(data) != end-start:
                 raise ValueError('Truncated source')
@@ -555,6 +570,63 @@ def verify(path, receipt):
     return True
 
 
+def extract_batch(source, raw, areas, output, measured=None, reserve=0, order=None):
+    """One writer per source cache and output. The work order never changes the geometry pin."""
+    boundary = digest(raw)
+    kind = source.manifest['kind']
+    if measured is not None and (measured['source'] != source.manifest or measured['regions_sha256'] != boundary
+                                 or measured['regions'].keys() != areas.keys()):
+        raise ValueError('Source or boundaries differ from the extraction plan')
+    if reserve < 0:
+        raise ValueError('Negative workspace reserve')
+    if order is None:
+        order = sorted(areas, key=lambda k: measured['regions'][k]['transfer_bytes']) if measured else list(areas)
+    if not isinstance(order, list) or not order or len(set(order)) != len(order) or not set(order) <= areas.keys():
+        raise ValueError('Expected distinct area IDs present in the boundary inventory')
+    output.mkdir(parents=True, exist_ok=True)
+    with (output/'lock').open('a') as lock, (source.folder/'.writer.lock').open('a') as cache_lock:
+        for handle in (lock, cache_lock):
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        started = time.monotonic()
+        head = None
+        for slug in order:
+            name = slug+'-'+kind
+            archive = output/(name+'.pmtiles')
+            receipt = output/(name+'.json')
+            geometry = areas[slug]
+            expected = measured['regions'][slug] if measured else None
+            if archive.exists() and receipt.exists():
+                record = json.loads(receipt.read_bytes())
+                identity = dict(transform_version=VERSION, source=source.manifest, regions_sha256=boundary,
+                                id=name, geometry=shapely.geometry.mapping(geometry))
+                if (canonical(record['identity']) != canonical(identity) or
+                        (expected is not None and record['measurement'] != expected) or
+                        archive.stat().st_size != record['native_bytes'] or file_digest(archive) != record['sha256']):
+                    raise ValueError(f'Invalid completed archive or receipt: {name}')
+                print('reused', name, record['sha256'], flush=True)
+                continue
+            before = source.transferred
+            try:
+                if head is None:
+                    head = source.header()
+                spans = plan.tile_ranges(geometry, head[100], head[101])
+                rows = selected_rows(source, head, spans)
+                measurement = stats(rows, spans)
+                if expected is not None and expected != measurement:
+                    raise ValueError(f'Changed source measurement: {name}')
+                needed = reserve + measurement['tile_bytes'] + measurement['transfer_bytes'] + BLOCK
+                if shutil.disk_usage(output).free < needed:
+                    raise ValueError(f'Insufficient workspace for cache, archive and reserve: {name}')
+                print('begin', name, measurement['transfer_bytes'], flush=True)
+                record = extract(source, head, geometry, spans, rows, slug, boundary, output)
+                print('verified', name, record['native_bytes'], record['sha256'], flush=True)
+                del rows, spans
+            finally:
+                event = dict(id=name, attempted=source.transferred-before, elapsed=time.monotonic()-started)
+                with (output/'attempts.jsonl').open('ab') as journal:
+                    journal.write(canonical(event)+b'\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -572,6 +644,10 @@ def main():
         item.add_argument('cache', type=Path)
         item.add_argument('output', type=Path)
         item.add_argument('--max-upstream-bytes', type=int, help='Optional explicit per-run transfer budget, including retries')
+        if command == 'extract':
+            item.add_argument('--plan', type=Path, help='Check source, boundary digest and every selected measurement')
+            item.add_argument('--order', type=Path, help='JSON array of pending area IDs in work order')
+            item.add_argument('--reserve-bytes', type=int, default=0, help='Free scratch space to leave untouched')
     check = commands.add_parser('verify')
     check.add_argument('archive', type=Path)
     check.add_argument('receipt', type=Path)
@@ -611,17 +687,20 @@ def main():
     if manifest.get('kind') not in ('map', 'terrain') or not manifest.get('attribution'):
         raise ValueError('Missing kind or attribution')
     source = Source(manifest, args.cache, args.max_upstream_bytes)
-    head = source.header()
     raw, areas = regions(args.regions)
+    if args.command == 'extract':
+        extract_batch(source, raw, areas, args.output, json.loads(args.plan.read_bytes()) if args.plan else None,
+                      args.reserve_bytes, json.loads(args.order.read_bytes()) if args.order else None)
+        print('source_bytes_this_run', source.transferred)
+        return
+    head = source.header()
     result = {'source': manifest, 'regions_sha256': digest(raw), 'regions': {}}
     for slug, geometry in areas.items():
         spans = plan.tile_ranges(geometry, head[100], head[101])
         rows = selected_rows(source, head, spans)
-        result['regions'][slug] = (stats(rows, spans) if args.command == 'plan' else
-                                  extract(source, head, geometry, spans, rows, slug, digest(raw), args.output))
+        result['regions'][slug] = stats(rows, spans)
     result['source_bytes_this_run'] = source.transferred
-    if args.command == 'plan':
-        atomic(args.output, canonical(result))
+    atomic(args.output, canonical(result))
     print(json.dumps(result, indent=2))
 
 
