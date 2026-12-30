@@ -67,7 +67,7 @@ function swatches(node){
     if(e.type==='pointerup'||drag.active)change({finish:e.type==='pointerup'?drag.name:state.finish});drag=null;
   };
 }
-function cad(host,{yaw=-.44,pitch=.18,open=false,maxZoom=1,onReady}={}){
+function cad(host,{yaw=-.44,pitch=.18,open=false,maxZoom=1,onReady,loadAttachment}={}){
   host.classList.add('cad');
   const drawing=host.querySelector('.cad-device');
   if(!drawing){
@@ -86,7 +86,7 @@ function cad(host,{yaw=-.44,pitch=.18,open=false,maxZoom=1,onReady}={}){
     };
     try{
       const {createModel}=await import('../../js/model.mjs');
-      instance=await createModel(host,{onReady,onFailure:fallback,maxZoom,screenCanvas:drawing?.querySelector('canvas')});
+      instance=await createModel(host,{onReady,onFailure:fallback,maxZoom,loadAttachment,screenCanvas:drawing?.querySelector('canvas')});
       if(!instance.palette)return;
       host.removeAttribute('aria-describedby');
       colours.add(instance);instance.setView(yaw,pitch);
@@ -202,6 +202,7 @@ function floatObject(root,object,floatParts){
 
 async function show(key,v){
   const section=document.createElement('section');section.dataset.key=key;section.dataset.variant=v;section.setAttribute('aria-label',sections[key][0]);(home||document.body).append(section);
+  if(home && key==='hardware')section.after(home.querySelector('#companion'));
   const shadow=section.attachShadow({mode:'open'}),root=document.createElement('div');root.className='root';hosts.set(key,root);
   if(key==='hero'&&'def'.includes(v)){shadow.append(root);legacy(root,originals['def'.indexOf(v)]);return;}
   const folder=isRevision(key,v)?`${key}/next`:key;
@@ -229,3 +230,19 @@ const single=variant(selected,q.get('v'));
 if(composed?recipe[0]==='g':selected==='hero'&&single==='g')stickyHeader();
 if(composed)await Promise.all(order.map(k=>show(k,recipe[keys.indexOf(k)])));
 else await show(selected,single);
+
+if(home){
+  const companion=home.querySelector('#companion');
+  const load=new IntersectionObserver(([entry])=>{
+    if(!entry.isIntersecting)return;
+    load.disconnect();
+    import('./companion/viewer.mjs').then(({mount})=>mount(companion.querySelector('figure'),colours))
+      .catch(error=>console.warn('Showing companion poster instead of 3D',error));
+  },{rootMargin:'350px'});
+  load.observe(companion);
+  // The preceding sections populate asynchronously after native anchor navigation.
+  if(location.hash==='#companion'){
+    await document.fonts.ready;
+    companion.scrollIntoView({block:'center'});
+  }
+}

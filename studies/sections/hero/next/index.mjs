@@ -112,6 +112,9 @@ export function mount(root, _v, lab) {
       {clipPath:'polygon(0 0,124% 0,100% 100%,0 100%)'}
     ],timing);
   }
-  lab.cad(machine,{yaw:-Math.asin(.38),pitch:Math.asin(.33),onReady:reveal});
+  lab.cad(machine,{
+    yaw:-.53,pitch:Math.asin(.33),onReady:reveal,
+    loadAttachment:async()=> (await import('../../companion/dock.mjs')).dock()
+  });
   root.querySelector('button').onclick = () => lab.go('configure');
 }

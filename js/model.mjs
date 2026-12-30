@@ -6,7 +6,7 @@ import { modelPose, smoothstep } from './state.mjs';
 import { epaperMaterial } from './epaper-material.mjs';
 import { collectionContent } from './collections.mjs';
 
-export async function createModel(host, { onReady, onFailure, onPose = () => {}, onViewChange = () => {}, maxZoom = 1, screenCanvas }) {
+export async function createModel(host, { onReady, onFailure, onPose = () => {}, onViewChange = () => {}, maxZoom = 1, screenCanvas, loadAttachment }) {
   // A supplied drawing already owns its ink. Only the scroll-driven reference
   // model needs the dynamic collection and refresh states from WASM.
   const display = screenCanvas ? null : (await import('./epaper.mjs')).createEpaperSurface();
@@ -26,7 +26,7 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
   const yawRotation = new THREE.Quaternion(), pitchRotation = new THREE.Quaternion();
   let viewYaw = 0, viewPitch = 0, drag = null;
   const paper = epaperMaterial(screenCanvas ?? display.canvas, renderer);
-  let model, panel;
+  let model, panel, attachment;
   let disposed = false, visible = true, frame = 0, currentSeated = 0, transition = null;
   let displayKey = '', modelScale = 1;
   let latest = { progress: 0, separated: null, reduced: false, collection: null, collecting: false };
@@ -54,9 +54,13 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
       }
       // Frame the pose being drawn, not the previous frame's separation.
       const ratio = width / height;
-      const halfHeight = Math.max(.082 + .036 * (1 - currentSeated), .049 / ratio);
+      const halfHeight = Math.max((loadAttachment ? .091 : .082) + .036 * (1 - currentSeated),
+        (loadAttachment ? .068 : .049) / ratio);
+      // Fixed clearance for the antenna under the hero headline. The swinging
+      // cord must never drive camera bounds or change the inspection pivot.
+      const centerY = loadAttachment ? .0065 : 0;
       camera.left = -halfHeight * ratio; camera.right = halfHeight * ratio;
-      camera.top = halfHeight; camera.bottom = -halfHeight;
+      camera.top = centerY + halfHeight; camera.bottom = centerY - halfHeight;
       camera.updateProjectionMatrix();
       separate(model, .43 * (1 - currentSeated));
       const bottom = model.getObjectByName('screw1').position.y - .005;
@@ -77,6 +81,7 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
         displayKey = state;
       }
       scene.updateMatrixWorld(true);
+      if (attachment?.update(now, latest.reduced)) requestRender();
       const screenPosition = new THREE.Box3().setFromObject(panel).getCenter(new THREE.Vector3()).project(camera);
       const screenAnchor = { x: (screenPosition.x + 1) / 2, y: (1 - screenPosition.y) / 2 };
       host.dataset.seated = currentSeated.toFixed(3);
@@ -227,10 +232,26 @@ export async function createModel(host, { onReady, onFailure, onPose = () => {},
     host.removeAttribute('aria-hidden');
     host.tabIndex = 0;
     host.setAttribute('role', 'group');
-    host.setAttribute('aria-label', 'Rotatable 3D concept: Omnipotent with a removable power base');
+    host.setAttribute('aria-label', loadAttachment
+      ? 'Rotatable 3D concept: Omnipotent with its magnetic companion button and removable power base'
+      : 'Rotatable 3D concept: Omnipotent with a removable power base');
     host.setAttribute('aria-describedby', 'model-instructions');
     setView(0, 0);
-    const palette = assemblyPaint(model, requestRender);
+    const paint = assemblyPaint(model, requestRender);
+    let finish;
+    function palette(...colors) {
+      finish = colors;
+      paint(...colors);
+      attachment?.palette(...colors);
+    }
+    // A delayed or failed accessory must not hold up the live screen.
+    if (loadAttachment) loadAttachment().then(value => {
+      if (disposed) { releaseModel(value.root); return; }
+      attachment = value;
+      model.add(value.root);
+      if (finish) value.palette(...finish);
+      requestRender();
+    }).catch(error => console.warn('Accessory preview unavailable', error));
     // Let the caller set the initial finish and view before exposing the canvas.
     requestRender();
     return { update, dispose, resetView, setView, palette };
