@@ -78,6 +78,21 @@ This produces 642 candidate geographic leaves and 236 selection inputs, includin
 
 Use `atlas_notices.provenance(kind)` for the matching pinned map or terrain source. These source notices include required adapted-data attribution and Copernicus liability language, not a blanket relicence. All upstream terrain credits remain in the archive. The [Mapterhorn FAQ](https://mapterhorn.com/faq) permits offline storage and self-hosting subject to source terms. The audit retrieved the 151 listed source licences (55 distinct PDF hashes) from [this upstream revision](https://github.com/mapterhorn/mapterhorn/tree/75407544002f63586da54dcd9fc29f38228b62ad/source-catalog); compare the applicable source grants before signing a new release. An absent or ambiguous grant must not be treated as permission.
 
+## Audit the batch before signing
+
+`atlas_release.py` checks the pinned source, exact GeoJSON input digest and full leaf inventory against `map_extract.py plan` output. Use the *same* `leaves.geojson` for plan and extract; if using a regional batch, keep that feature subset alongside the full `regions.geojson` and `coverage-ledger.json`. An editorial label change also changes the input digest: rerun with the same cache and `--max-upstream-bytes 0` to prove reuse.
+
+```sh
+python3 -B bins/omnipotent-pack/atlas_release.py "$areas" "$plan" "$audit" --native "$out"
+# Review the native hashes, notices, source gaps and rights before supplying decisions.
+python3 -B bins/omnipotent-pack/atlas_release.py "$areas" "$plan" "$audit" \
+  --native "$out" --rights "$decisions"
+```
+
+The first run lists directory-only leaves and independently verifies complete native outputs. Each missing tile is resolved to its zoom, column, row and intersecting polygon. For example, the pinned terrain directory has eight missing positions among 2,404,872 across 642 leaves, all at Rockall (Scotland) z5–12. This is a source gap, not permission to fill it with invented elevations. Directory presence alone is not evidence of a successful installation or publication.
+
+The decisions file maps each reviewed collection ID to `{"native_sha256":"…","evidence":"…","redistributable":false}`. Include an entry only if publication itself is authorised. The boolean separately controls permission to relay. A missing decision produces no stage input; a stale hash fails. Inspect the resulting `<layer>-ledger.json` and `<layer>-batch.json` before using `registry stage --batch`. Keep the native archive paths and manifests private to the staging process; the registry contains only OMNIBINs. Archive the exact signed index, immutable history, payload digests and public readback evidence separately. Never label the native receipt as live verification.
+
 ## Sizing, detail and coverage
 
 The plan and extraction use the same selection and sizing path. Source directory runs are clipped to exact polygon-intersecting Hilbert intervals. Distinct tile IDs referencing one source byte extent are stored once per output. Reused extents are deduplicated across leaf directories, not just inside each batch. The payload bytes themselves are copied unchanged: gzip MVT z0–15 and lossless WebP terrain z0–12, without resampling, simplification or optional detail modes.
