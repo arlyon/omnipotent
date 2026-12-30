@@ -35,10 +35,22 @@ export function geographicItems(items: CoverageItem[]): CoverageItem[] {
   return items.filter(item => geographic(item));
 }
 
-export function coverageState(item: CoverageItem, catalog: Pick<Catalog, 'available' | 'installed' | 'queue'>): string {
-  if (item.release.summary?.kind === 'pack') {
-    const items = coverageItems(catalog);
-    const byKey = new Map(items.map(value => [memberKey(memberOf(value)), value]));
+export function coverageStates(catalog: Pick<Catalog, 'available' | 'installed' | 'queue'>) {
+  const byKey = new Map(coverageItems(catalog).map(value => [memberKey(memberOf(value)), value]));
+  // A queued or installed digest must not color a different generation of the same ID.
+  const identity = (item: CoverageItem) => `${memberKey(memberOf(item))}:${item.release.sha256}`;
+  const installed = new Set(catalog.installed.map(identity));
+  const queued = new Set(catalog.queue.items.map(({target}) => `${memberKey(target)}:${target.sha256}`));
+  const offers = new Map(catalog.available.map(item => [identity(item), item]));
+  return function state(item: CoverageItem): string {
+    if (item.release.summary?.kind !== 'pack') {
+      const id = identity(item);
+      if (installed.has(id)) return 'Installed';
+      if (queued.has(id)) return 'Queued';
+      const offer = offers.get(id);
+      if (offer?.blocked) return 'Unavailable';
+      return offer?.staged != null ? 'Partial' : 'Available';
+    }
     const states: string[] = [];
     const visited = new Set<string>();
     function visit(value: CoverageItem, path: Set<string>) {
@@ -46,7 +58,7 @@ export function coverageState(item: CoverageItem, catalog: Pick<Catalog, 'availa
       if (path.has(key)) { states.push('Incomplete'); return; }
       if (visited.has(key)) return;
       visited.add(key);
-      if (value.release.summary?.kind !== 'pack') { states.push(coverageState(value, catalog)); return; }
+      if (value.release.summary?.kind !== 'pack') { states.push(state(value)); return; }
       const next = new Set(path).add(key);
       for (const member of value.release.summary.members ?? []) {
         const child = byKey.get(memberKey(member));
@@ -60,14 +72,7 @@ export function coverageState(item: CoverageItem, catalog: Pick<Catalog, 'availa
     if (states.includes('Unavailable')) return 'Unavailable';
     if (states.includes('Queued')) return 'Queued';
     return 'Available';
-  }
-  const same = (other: CoverageItem) => memberKey(memberOf(other)) === memberKey(memberOf(item)) && other.release.sha256 === item.release.sha256;
-  if (catalog.installed.some(same)) return 'Installed';
-  if (catalog.queue.items.some(entry => entry.target.publisher === item.publisher && entry.target.id === item.release.id && entry.target.sha256 === item.release.sha256)) return 'Queued';
-  const offer = catalog.available.find(same);
-  if (offer?.blocked) return 'Unavailable';
-  if (offer?.staged != null) return 'Partial';
-  return 'Available';
+  };
 }
 
 export function layerMatches(item: CoverageItem, layer: string): boolean {

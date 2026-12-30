@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Member } from './api.ts';
-  import { coverageItems, coverageState, geographicItems, memberKey, memberOf, summaryOf, layerMatches, type Catalog, type CoverageItem } from './coverage.ts';
+  import { coverageItems, coverageStates, geographicItems, memberKey, memberOf, summaryOf, layerMatches, type Catalog, type CoverageItem } from './coverage.ts';
   import Button from './ui/Button.svelte';
   let { catalog, title, size, review }: { catalog: Catalog; title: (r: CoverageItem['release']) => string; size: (n: number) => string; review: (members: Member[], layer: string) => void } = $props();
   let page = $state(0);
@@ -8,17 +8,19 @@
   let path = $state<CoverageItem[]>([]), selected = $state<Member[]>([]);
   const all = $derived(coverageItems(catalog));
   const geographic = $derived(geographicItems(all));
+  const byKey = $derived(new Map(all.map(item=>[memberKey(memberOf(item)),item])));
+  const statusOf = $derived(coverageStates(catalog));
   const areas = $derived([...new Set(geographic.flatMap(item => summaryOf(item)?.geography ?? []))].sort());
   const current = $derived(path.at(-1));
   const members = $derived(current?.release.summary?.members);
-  const rows = $derived((members ? members.map(m => all.find(item => memberKey(memberOf(item)) === memberKey(m))).filter((item): item is CoverageItem => !!item) : geographic)
+  const rows = $derived((members ? members.map(m => byKey.get(memberKey(m))).filter((item): item is CoverageItem => !!item) : geographic)
     .filter(item => (!area || summaryOf(item)?.geography?.includes(area)) && (!query || `${title(item.release)} ${summaryOf(item)?.geography?.join(' ') ?? ''}`.toLowerCase().includes(query.toLowerCase())) && (item.release.summary?.kind === 'pack' || layerMatches(item, layer)))
     .sort((a,b) => title(a.release).localeCompare(title(b.release))));
   const pageSize = 24;
   $effect(()=>{void query; void area; void layer; void current; page=0;});
   const pages = $derived(Math.max(1,Math.ceil(rows.length/pageSize)));
   $effect(()=>{if(page>=pages) page=pages-1;});
-  const missing = $derived(members?.filter(m => !all.some(item => memberKey(memberOf(item)) === memberKey(m))) ?? []);
+  const missing = $derived(members?.filter(m => !byKey.has(memberKey(m))) ?? []);
   function toggle(item: CoverageItem) { const m = memberOf(item); selected = selected.some(v => memberKey(v) === memberKey(m)) ? selected.filter(v => memberKey(v) !== memberKey(m)) : [...selected, m]; }
   function open(item: CoverageItem) { path = [...path, item]; area = query = ''; }
 </script>
@@ -32,7 +34,7 @@
   <div class="legend"><span class="dot installed"></span> Installed <span class="dot"></span> Available <span class="dot partial"></span> Partial download</div>
   <div class="places">
     {#each rows.slice(page*pageSize,(page+1)*pageSize) as item (memberKey(memberOf(item)))}
-      {const state = $derived(coverageState(item,catalog))}
+      {const state = $derived(statusOf(item))}
       {const summary = $derived(summaryOf(item))}
       <article class={{installed:state==='Installed',partial:state==='Partial' || state==='Incomplete'}}>
         <div class="place-title"><label><input type="checkbox" aria-label={`Include ${title(item.release)}`} checked={selected.some(m=>memberKey(m)===memberKey(memberOf(item)))} onchange={()=>toggle(item)}/><strong>{title(item.release)}</strong></label><span class="state">{state}</span></div>

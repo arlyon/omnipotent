@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coverageItems, geographicItems, coverageState, layerMatches, summaryOf, type Catalog, type CoverageItem } from './coverage.ts';
+import { coverageItems, geographicItems, coverageStates, layerMatches, summaryOf, type Catalog, type CoverageItem } from './coverage.ts';
 
 function item(id: string, kind = 'map', members: {publisher:string;id:string}[] = [], publisher = 'atlas'): CoverageItem {
   return {publisher, release:{id, generation:1, sha256:id, bytes:100, summary:{title:id, kind, members, capabilities:kind==='map'?['map.render']:[]}}} as CoverageItem;
@@ -9,6 +9,17 @@ function catalog(available: CoverageItem[], installed: CoverageItem[] = []): Cat
   return {available:available.map(value=>({...value,staged:null})), installed, queue:{items:[]}} as unknown as Catalog;
 }
 const ref = (id:string,publisher='atlas')=>({id,publisher});
+const coverageState = (row: CoverageItem, state: Catalog) => coverageStates(state)(row);
+
+test('large plans distinguish equal IDs across publishers and old queue pins',()=>{
+  const rows=Array.from({length:1900},(_,i)=>item('leaf-'+i));
+  const foreign=item('leaf-0','map',[],'other');
+  const state=catalog([...rows,foreign],[foreign]);
+  state.queue.items=[{target:{...ref('leaf-0'),sha256:'old'}}] as Catalog['queue']['items'];
+  const status=coverageStates(state);
+  assert.equal(status(foreign),'Installed');
+  assert.equal(status(item('all','pack',rows.map(row=>ref(row.release.id)))),'Available');
+});
 
 test('coverageItems deduplicates distributors and chooses the current generation',()=>{
   const old=item('ontario'), current={...old,release:{...old.release,generation:2,sha256:'new'}};

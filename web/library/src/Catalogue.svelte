@@ -4,7 +4,7 @@
   import { discover, exportPack, planInstall, type Bootstrap, type Member } from './api.ts';
   import Button from './ui/Button.svelte';
   import Input from './ui/Input.svelte';
-  import { coverageItems, layerMatches, summaryOf } from './coverage.ts';
+  import { coverageItems, layerMatches, memberKey as key, summaryOf } from './coverage.ts';
 
   type Catalog = Bootstrap['catalog'];
   type Offer = Catalog['available'][number];
@@ -14,7 +14,7 @@
     title: (r:Offer['release']) => string; size:(bytes:number)=>string;
     source:string; kind:string; disabled:boolean; start:(plan:Plan)=>void;
   } = $props();
-  const key = (m:Member) => `${m.publisher}:${m.id}`;
+  const byKey = $derived(new Map(coverageItems(catalog).map(item=>[key(ref(item)),item])));
   const ref = (o:Pick<Offer,'publisher'|'release'>):Member => ({publisher:o.publisher,id:o.release.id});
   const match = (o:Pick<Offer,'publisher'|'release'>, m:Member) => o.publisher===m.publisher && o.release.id===m.id;
   const unique = (values:string[]) => [...new Set(values.filter(Boolean))].sort();
@@ -79,9 +79,11 @@
       // Resolve packs on the device first: it alone verifies trust, cycles,
       // conflicting pins and allocation. Layer selection uses those leaves.
       if(layer && !next.missing.length && !next.leaves.some(l=>l.blocked)) {
-        const items=coverageItems(catalog);
-        if(next.leaves.some(l=>!items.some(item=>match(item,l) && item.release.sha256===l.sha256))) throw new Error('Catalogue changed. Refresh before choosing a layer.');
-        const leaves=next.leaves.filter(l=>items.some(item=>match(item,l) && layerMatches(item,layer)));
+        const leaves=next.leaves.filter(l=>{
+          const item=byKey.get(key(l));
+          if(!item || item.release.sha256!==l.sha256) throw new Error('Catalogue changed. Refresh before choosing a layer.');
+          return layerMatches(item,layer);
+        });
         if(!leaves.length) throw new Error('No collections provide the selected layer.');
         next=await planInstall(leaves.map(({publisher,id})=>({publisher,id})));
       }
@@ -179,7 +181,7 @@
       <strong>{plan.leaves.length} collections · {size(plan.download)} to download</strong>
       <small>{size(plan.required)} additional storage · {size(catalog.free-catalog.queue.reserved)} after queue</small>
       {#each plan.leaves as leaf}
-        {const item = $derived(catalog.available.find(o=>match(o,leaf)))}
+        {const item = $derived(byKey.get(key(leaf)))}
         <label><input type="checkbox" checked disabled={leaf.installed || !leaf.bytes} onchange={()=>availableOnly(leaf)}/> {item?title(item.release):leaf.id} · {leaf.installed?'Installed':leaf.blocked?'Unavailable':!leaf.bytes?'Queued':size(leaf.bytes)}</label>
       {/each}
       {#each plan.missing as m}<p>Missing: {m.id} · publisher {m.publisher}. Add a trusted source and review again.</p>{/each}
