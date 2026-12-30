@@ -1,6 +1,7 @@
 """Run the sparse publisher with a dedicated, loopback-only Wrangler remote preview."""
 import argparse
 import base64
+from contextlib import contextmanager
 import fcntl
 import io
 import json
@@ -18,6 +19,10 @@ from botocore.exceptions import ClientError
 import requests
 
 import publish
+
+
+class PreviewInterrupted(RuntimeError):
+    """No conditional root write was attempted; a fresh preview can resume."""
 
 
 class Binding:
@@ -59,8 +64,10 @@ class Binding:
                                          '--remote', '--pipe'], stdin=Body, stderr=subprocess.PIPE)
                 if not result.returncode:
                     break
-                if attempt == 3 or b'fetch failed' not in result.stderr:
+                if b'fetch failed' not in result.stderr:
                     raise RuntimeError(f'Wrangler staging upload failed for {Key} (exit {result.returncode})')
+                if attempt == 3:
+                    raise PreviewInterrupted(f'Staging transport failed for {Key}')
                 print(f'Transient staging failure for {Key}; retrying from byte zero', flush=True)
                 time.sleep(2**attempt)
             self.call('POST', Key)
@@ -80,12 +87,17 @@ def main():
     parser.add_argument('--profile', required=True)
     parser.add_argument('--prefix', required=True, help='Explicit bucket prefix; empty for the live registry')
     args = parser.parse_args()
-    publish.require(re.fullmatch('(?:[a-z0-9-]+/)*', args.prefix), 'invalid prefix')
+    with preview(args.root, args.profile, args.prefix) as origin:
+        publish.run(args.command, args.root, os.environ['REGISTRY_PUBLISHER'], origin)
+
+
+@contextmanager
+def preview(root, profile, prefix):
+    publish.require(re.fullmatch('(?:[a-z0-9-]+/)*', prefix), 'invalid prefix')
     bucket = os.environ['REGISTRY_BUCKET']
-    pin = os.environ['REGISTRY_PUBLISHER']
-    args.root.mkdir(parents=True, exist_ok=True)
-    wrangler = [os.environ.get('WRANGLER', 'wrangler'), '--profile', args.profile]
-    with (args.root/'.writer.lock').open('a') as lock, tempfile.TemporaryDirectory(dir=args.root.parent) as tmp:
+    root.mkdir(parents=True, exist_ok=True)
+    wrangler = [os.environ.get('WRANGLER', 'wrangler'), '--profile', profile]
+    with (root/'.writer.lock').open('a') as lock, tempfile.TemporaryDirectory(dir=root.parent) as tmp:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         work = Path(tmp)
         slot = secrets.token_hex(16)
@@ -94,7 +106,7 @@ def main():
         (work/'.dev.vars').write_text('SECRET='+secret+'\n')
         (work/'wrangler.json').write_text(json.dumps(dict(
             name='registry-writer-'+slot, main='writer.mjs', compatibility_date='2026-06-01',
-            workers_dev=False, preview_urls=False, vars=dict(PREFIX=args.prefix, SLOT=slot),
+            workers_dev=False, preview_urls=False, vars=dict(PREFIX=prefix, SLOT=slot),
             r2_buckets=[dict(binding='BUCKET', bucket_name=bucket)])))
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
@@ -103,12 +115,12 @@ def main():
         process = subprocess.Popen([*wrangler, 'dev', '--remote', '--ip', '127.0.0.1', '--port', str(port),
                                     '--inspector-port', '0'], cwd=work, stdin=subprocess.DEVNULL)
         try:
-            binding = Binding(url, secret, args.prefix+'staging/'+slot, wrangler)
+            binding = Binding(url, secret, prefix+'staging/'+slot, wrangler)
             origin = publish.Origin(bucket, binding)
             deadline = time.monotonic()+90
             while True:
                 if process.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError('Wrangler remote preview unavailable')
+                    raise PreviewInterrupted('Wrangler remote preview unavailable')
                 try:
                     with binding.session.get(url, timeout=3, allow_redirects=False) as response:
                         if response.status_code == 403:
@@ -116,7 +128,7 @@ def main():
                 except (requests.ConnectionError, requests.Timeout):
                     pass
                 time.sleep(0.5)
-            publish.run(args.command, args.root, pin, origin)
+            yield origin
         finally:
             process.terminate()
             process.wait(timeout=30)

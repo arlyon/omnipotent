@@ -196,7 +196,7 @@ def run(command, root, pin, origin):
     version, current, _ = catalogue(new, pin, local)
     if new == old:
         print(f'sequence {seq}: unchanged')
-        return
+        return False
     require(version > seq and previous.keys() <= current.keys(), 'stale or incomplete index')
     # Every stage writes one signed snapshot. Replay only new generations,
     # including intermediate revisions when several were staged in one batch.
@@ -249,6 +249,7 @@ def run(command, root, pin, origin):
         origin.put(ROOT, io.BytesIO(new), etag)
         require(origin.get(ROOT)[0] == new, 'index changed after publication; check origin')
         print('published')
+    return True
 
 
 if __name__ == '__main__':

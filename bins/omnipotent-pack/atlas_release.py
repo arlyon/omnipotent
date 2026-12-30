@@ -71,7 +71,7 @@ def manifest(feature, names, groups, kind, measurement):
                 geography=list(dict.fromkeys(path)), subjects=['Geography'], provenance=provenance(kind))
 
 
-def prepare(areas, plan_path, output, native=None, rights=None):
+def prepare(areas, plan_path, output, native=None, rights=None, *, selected=None):
     plan = json.loads(plan_path.read_bytes())
     kind = plan['source']['kind']
     if kind not in ('map', 'terrain') or plan['source'] != json.loads((SOURCES/(kind+'-source.json')).read_bytes()):
@@ -89,6 +89,8 @@ def prepare(areas, plan_path, output, native=None, rights=None):
     batch = []
     for feature in features:
         area = feature['id']
+        if selected is not None and area+'-'+kind not in selected:
+            continue
         props = feature['properties']
         parent = parents[props.get('parent', area)]
         polygon = shape(feature['geometry'])
@@ -126,10 +128,13 @@ def prepare(areas, plan_path, output, native=None, rights=None):
         record['rights'] = decision
         atomic(output/'manifests'/(name+'.json'), canonical(info))
         batch.append(dict(id=name, input=str(archive.resolve()), terrarium=kind == 'terrain', manifest='manifests/'+name+'.json'))
+    if selected is not None and {item['id'] for item in batch} != set(selected):
+        raise ValueError('Selected layers missing a verified archive or rights decision')
     atomic(output/(kind+'-ledger.json'), canonical(dict(regions_sha256=plan['regions_sha256'], leaves=records)))
     if native is not None:
         atomic(output/(kind+'-batch.json'), canonical(batch))
     print(kind, len(records), 'leaves;', sum(len(r['source_gaps']) for r in records), 'missing source tiles;', len(batch), 'approved inputs')
+    return batch
 
 
 if __name__ == '__main__':

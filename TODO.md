@@ -96,26 +96,26 @@ These are separate from file types. Work one vertical through acquisition, right
 
 ## Current priority: complete the offline atlas
 
-**Checkpoint: 2026-12-30 14:22 UTC · [Central sequence 13](https://registry.omnipotent.arlyon.dev/index.json)**
+**Checkpoint: 2026-12-30 21:41 UTC · [Central sequence 14](https://registry.omnipotent.arlyon.dev/index.json)**
 
 | Progress | Verified | Target |
 | --- | ---: | ---: |
-| Vector archives extracted, including pilot | 502 | 949 |
-| Terrain archives extracted, including pilot | 828 | 949 |
-| Areas live with both layers | 151 | 949 |
-| Nested packs live | 47 | 260 |
+| Vector archives extracted, including pilot | 790 | 949 |
+| Terrain archives extracted, including pilot | 949 | 949 |
+| Areas live with both layers | 428 | 949 |
+| Nested packs live | 55 | 260 |
 
 ### Decisions and access
 
 - [x] **Central signing:** sequence 13 signed and validated with Central’s original key, independent from Studio. Use the existing 1Password document for later batches.
 - [x] **Git signing:** normal signing restored. Keep signing enabled.
-- [ ] **Scratch storage:** decide whether to allow removal of disposable local range-cache blocks after their corresponding releases pass public verification. Preserve native archives, signed objects, receipts, source pins and all remote history. No deletion authorised yet.
+- [x] **Scratch storage:** only disposable local range-cache blocks may be removed after their corresponding releases pass public verification, under the cache lock. Preserve native archives, signed objects, receipts, source pins and all remote history.
 
 ### In progress and next
 
 - [x] Move `target/bulk.py` orchestration into `map_extract.py extract` (`71dad98`): checked plans, work order, receipt reuse, storage reserve, transfer journal and bounded retries for interrupted streams and DNS outages.
-- [ ] Continue both pinned extraction jobs. Verify every archive, monitor transfer, disk and memory, and record gaps. Do not claim missing Rockall terrain at z5–12.
-- [ ] Finish sequence 14 publication: 277 additional areas, 554 layers and eight packs. Signed sparse diff: 10,228,079,313 new bytes. Confirm index-last write, public hashes, proofs, empty repeat diff and coverage ledger before advancing.
+- [ ] Finish pinned vector extraction. Terrain extraction completed; retain the Rockall gap disclosure at z5–12. Monitor transfer, disk and memory.
+- [ ] Publish sequence 15 (263 additional vector layers and eight packs), then the matching terrain and remaining reviewed layers. Resume from the last verified snapshot, not a publisher log.
 - [ ] Publish remaining verified layers and ready packs in dependency order. Confirm applicable redistribution terms and attribution per native hash. Never publish standalone PMTiles or duplicate aggregate archives.
 - [x] Verify local signed Alaska antimeridian and Haiti–Dominican Republic extracts against native tiles on desktop and touch. These tests do not establish public availability.
 - [ ] Test Ontario → Canada incremental planning. Check dense, rural, island and large-partition installs, fragmented storage and updates against production releases.
@@ -129,7 +129,9 @@ These are separate from file types. Work one vertical through acquisition, right
 - [x] Studio: separate 1Password demo identity, three unchanged guides, signature checks and persistent installation.
 - [x] M11 pilot: sequence 11, Saint Martin and Sint Maarten, offline cross-border rendering and two-hop peer transfer.
 - [x] Sequence 12: verify all 172 public objects and proofs. Coverage ledger matched 124 atlas layers and 40 packs.
-- [x] Sequence 13: verify all 357 objects and proofs, and an empty repeat diff. The ledger matched 302 atlas layers and 47 packs; **1,809 atlas releases still missing** at this checkpoint. Studio installed Malta, London and Islington and rebooted offline.
+- [x] Sequence 13: verify all 357 objects and proofs, and an empty repeat diff. The ledger matched 302 atlas layers and 47 packs; 1,809 atlas releases still missing at that checkpoint. Studio installed Malta, London and Islington and rebooted offline.
+
+- [x] Sequence 14: all 919 objects and proofs, 64 pages and 15,594,849,825 payload bytes verified; repeat diff empty. Ledger matched 428 pairs and 55 packs; **1,247 atlas releases still missing**.
 
 [Extraction and partitioning](docs/atlas-extraction.md) · [Operations and recovery](docs/atlas-operations.md) · [Viewer](docs/atlas-viewer.md)
 
