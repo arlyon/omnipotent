@@ -96,14 +96,14 @@ These are separate from file types. Work one vertical through acquisition, right
 
 ## Current priority: complete the offline atlas
 
-**Checkpoint: 2026-12-30 13:44 UTC · [Central sequence 12](https://registry.omnipotent.arlyon.dev/index.json)**
+**Checkpoint: 2026-12-30 14:22 UTC · [Central sequence 13](https://registry.omnipotent.arlyon.dev/index.json)**
 
 | Progress | Verified | Target |
 | --- | ---: | ---: |
-| Vector archives extracted, including pilot | 434 | 949 |
-| Terrain archives extracted, including pilot | 686 | 949 |
-| Areas live with both layers | 62 | 949 |
-| Nested packs live | 40 | 260 |
+| Vector archives extracted, including pilot | 502 | 949 |
+| Terrain archives extracted, including pilot | 828 | 949 |
+| Areas live with both layers | 151 | 949 |
+| Nested packs live | 47 | 260 |
 
 ### Decisions and access
 
@@ -115,9 +115,10 @@ These are separate from file types. Work one vertical through acquisition, right
 
 - [x] Move `target/bulk.py` orchestration into `map_extract.py extract` (`71dad98`): checked plans, work order, receipt reuse, storage reserve, transfer journal and bounded retries for interrupted streams and DNS outages.
 - [ ] Continue both pinned extraction jobs. Verify every archive, monitor transfer, disk and memory, and record gaps. Do not claim missing Rockall terrain at z5–12.
-- [ ] Finish sequence 13 publication: 89 additional areas, 178 layers and seven packs. Signed sparse diff: 801,057,701 new bytes. Confirm index-last write, public hashes, proofs, empty repeat diff and coverage ledger before advancing.
+- [ ] Finish sequence 14 publication: 277 additional areas, 554 layers and eight packs. Signed sparse diff: 10,228,079,313 new bytes. Confirm index-last write, public hashes, proofs, empty repeat diff and coverage ledger before advancing.
 - [ ] Publish remaining verified layers and ready packs in dependency order. Confirm applicable redistribution terms and attribution per native hash. Never publish standalone PMTiles or duplicate aggregate archives.
-- [ ] Test real Alaska antimeridian rendering, Haiti and Dominican Republic coverage, and Ontario → Canada incremental planning. Check dense, rural, island and large-partition installs, fragmented storage and updates.
+- [x] Verify local signed Alaska antimeridian and Haiti–Dominican Republic extracts against native tiles on desktop and touch. These tests do not establish public availability.
+- [ ] Test Ontario → Canada incremental planning. Check dense, rural, island and large-partition installs, fragmented storage and updates against production releases.
 - [ ] Verify desktop, touch and Studio at full catalogue scale, including many installed layers, queue control, offline reboot, signatures and peer-only transfer. Distinguish emulator evidence from physical hardware.
 - [ ] Run final checks and deployment: signed commits, push, CI, Vercel, registry Worker and both domains. Reconcile every public object and coverage claim; require zero missing releases. Report measured cost, performance, limitations and recovery steps.
 
@@ -127,7 +128,8 @@ These are separate from file types. Work one vertical through acquisition, right
 - [x] M10: prove sparse 256 MiB R2 publication, interruption/resume, stale-writer protection and index-last switching. Exercise the 2,158-release local control and 1,898-entry durable queue.
 - [x] Studio: separate 1Password demo identity, three unchanged guides, signature checks and persistent installation.
 - [x] M11 pilot: sequence 11, Saint Martin and Sint Maarten, offline cross-border rendering and two-hop peer transfer.
-- [x] Sequence 12: verify all 172 public objects and proofs. Coverage ledger matched 124 atlas layers and 40 packs; **1,994 atlas releases still missing** at that checkpoint.
+- [x] Sequence 12: verify all 172 public objects and proofs. Coverage ledger matched 124 atlas layers and 40 packs.
+- [x] Sequence 13: verify all 357 objects and proofs, and an empty repeat diff. The ledger matched 302 atlas layers and 47 packs; **1,809 atlas releases still missing** at this checkpoint. Studio installed Malta, London and Islington and rebooted offline.
 
 [Extraction and partitioning](docs/atlas-extraction.md) · [Operations and recovery](docs/atlas-operations.md) · [Viewer](docs/atlas-viewer.md)
 
