@@ -79,18 +79,19 @@ impl Feed {
         index.page(position, &bytes)
     }
     pub(super) fn lookup<F: Flash>(&self, v: &mut Volume<F>, id: &str) -> Result<Option<Verified>> {
-        let Some(index) = &self.index else {
-            return Ok(None);
-        };
+        self.position(id).map(|i| self.page(v, i)).transpose()
+    }
+    pub(super) fn position(&self, id: &str) -> Option<usize> {
+        let index = self.index.as_ref()?;
         if index.pages.is_empty() {
-            return Ok(Some(index.clone()));
+            return Some(0);
         }
+        let i = index.pages.partition_point(|page| page.last.as_str() < id);
         index
             .pages
-            .iter()
-            .position(|p| p.contains(id))
-            .map(|i| self.page(v, i))
-            .transpose()
+            .get(i)
+            .filter(|page| page.contains(id))
+            .map(|_| i)
     }
 }
 impl<F: Flash> Device<F> {

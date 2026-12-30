@@ -180,6 +180,14 @@ struct Feed {
     index: Option<Verified>,
 }
 
+// Scoped to a single synchronous action. Never retain verified pages across
+// a refresh, and never change queue order to improve locality.
+#[derive(Default)]
+struct SelectionPages {
+    positions: Vec<(usize, usize)>,
+    indexes: Vec<Verified>,
+}
+
 pub struct Device<F> {
     status: fn() -> crate::api::DeviceStatus,
     volume: RefCell<Volume<F>>,
@@ -305,7 +313,7 @@ impl<F: Flash> Device<F> {
         publisher: &str,
         id: &str,
         expected: Option<&Target>,
-        resume: bool,
+        pages: &mut SelectionPages,
     ) -> Result<()> {
         let sub = self
             .volume
@@ -323,12 +331,13 @@ impl<F: Flash> Device<F> {
         if sub.publisher != publisher {
             return Err(Error::Conflict);
         }
-        let (_, _, r) = self.pick(&sub)?;
+        self.matching_pages(id, pages)?;
+        let (_, r) = sub.select(&pages.indexes)?.ok_or(Error::Invalid)?;
         if let Some(t) = expected {
-            t.check(publisher, &r)?;
+            t.check(publisher, r)?;
         }
-        if self.pending(&sub, &r)? {
-            q.add(publisher, &r, resume)?;
+        if self.pending(&sub, r)? {
+            q.add(publisher, r, expected.is_none())?;
         }
         Ok(())
     }
@@ -373,17 +382,30 @@ impl<F: Flash> Device<F> {
             pinned: None,
         })
     }
-    fn pick(&self, sub: &Subscription) -> Result<(Source, Verified, Release)> {
+    fn matching_pages(&self, id: &str, pages: &mut SelectionPages) -> Result<()> {
         let feeds = self.feeds.borrow();
-        let (mut sources, mut indexes) = (Vec::new(), Vec::new());
-        for feed in feeds.iter() {
-            if let Some(index) = feed.lookup(&mut self.volume.borrow_mut(), &sub.id)? {
-                sources.push(&feed.source);
-                indexes.push(index);
+        let positions: Vec<_> = feeds
+            .iter()
+            .enumerate()
+            .filter_map(|(i, feed)| feed.position(id).map(|p| (i, p)))
+            .collect();
+        if positions != pages.positions {
+            pages.indexes.clear();
+            let mut volume = self.volume.borrow_mut();
+            for &(i, p) in &positions {
+                pages.indexes.push(feeds[i].page(&mut volume, p)?);
             }
+            pages.positions = positions;
         }
-        let (i, r) = sub.select(&indexes)?.ok_or(Error::Invalid)?;
-        Ok((sources[i].clone(), indexes[i].clone(), r.clone()))
+        Ok(())
+    }
+    fn pick(&self, sub: &Subscription) -> Result<(Source, Verified, Release)> {
+        let mut pages = SelectionPages::default();
+        self.matching_pages(&sub.id, &mut pages)?;
+        let (i, r) = sub.select(&pages.indexes)?.ok_or(Error::Invalid)?;
+        let release = r.clone();
+        let source = self.feeds.borrow()[pages.positions[i].0].source.clone();
+        Ok((source, pages.indexes.swap_remove(i), release))
     }
     fn pending(&self, sub: &Subscription, r: &Release) -> Result<bool> {
         if self

@@ -123,6 +123,11 @@ pub trait Backend {
         }
         self.catalog(None)
     }
+    /// Only authenticated range metadata can rule out a page. Backends without
+    /// a directory must scan it to avoid silently omitting a mirrored offer.
+    fn page_may_contain(&self, _page: usize, _id: &str) -> bool {
+        true
+    }
     fn selection(&mut self, members: &[crate::discovery::Member]) -> Result<LibraryState>
     where
         Self: Sized,

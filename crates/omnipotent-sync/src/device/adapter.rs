@@ -62,8 +62,9 @@ impl<F: Flash> Device<F> {
                     return Err(Error::Invalid);
                 }
                 let mut q = self.downloads();
+                let mut pages = super::SelectionPages::default();
                 for t in items {
-                    self.add_download(&mut q, &t.publisher, &t.id, Some(&t), false)?;
+                    self.add_download(&mut q, &t.publisher, &t.id, Some(&t), &mut pages)?;
                 }
                 return self.admit(q);
             }
@@ -91,7 +92,13 @@ impl<F: Flash> Device<F> {
             }
             Action::Download { publisher, id } => {
                 let mut q = self.downloads();
-                self.add_download(&mut q, &publisher, &id, None, true)?;
+                self.add_download(
+                    &mut q,
+                    &publisher,
+                    &id,
+                    None,
+                    &mut super::SelectionPages::default(),
+                )?;
                 return self.admit(q);
             }
             _ if self.jobs.borrow().iter().any(|j| j.busy()) => return Err(Error::Conflict),
@@ -195,6 +202,16 @@ impl<F: Flash> Backend for &Device<F> {
             self.apply(a)?;
         }
         self.catalog_page(0)
+    }
+    fn page_may_contain(&self, page: usize, id: &str) -> bool {
+        self.feeds
+            .borrow()
+            .iter()
+            .filter_map(|feed| feed.index.as_ref())
+            .any(|root| {
+                (page == 0 && root.pages.is_empty() && root.collections.iter().any(|r| r.id == id))
+                    || root.pages.get(page).is_some_and(|p| p.contains(id))
+            })
     }
     fn catalog_page(&mut self, page: usize) -> Result<LibraryState> {
         let mut volume = self.volume.borrow_mut();

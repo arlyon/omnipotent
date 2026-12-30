@@ -20,12 +20,14 @@ const CAP: usize = 31 * 1024 * 1024;
 struct Nor {
     data: Vec<u8>,
     tear: Rc<Cell<bool>>,
+    reads: Rc<Cell<usize>>,
 }
 impl Nor {
     fn blank() -> Self {
         Self {
             data: vec![0xff; CAP],
             tear: Rc::new(Cell::new(false)),
+            reads: Rc::new(Cell::new(0)),
         }
     }
 }
@@ -37,6 +39,7 @@ impl Flash for Nor {
         self.data.len()
     }
     fn read(&mut self, at: usize, dst: &mut [u8]) -> Result<()> {
+        self.reads.set(self.reads.get() + 1);
         dst.copy_from_slice(&self.data[at..at + dst.len()]);
         Ok(())
     }
@@ -302,7 +305,9 @@ fn paged_catalogue_survives_reboot_without_materialising_the_entire_index() {
         200,
     );
     assert!(block_on(d.work(&mut Pages(&mut net, pages))));
-    let d = net.device(d.into_flash());
+    let flash = d.into_flash();
+    let reads = flash.reads.clone();
+    let d = net.device(flash);
     let mut device = &d;
     let mut count = 0;
     for position in 0..root.pages.len() {
@@ -312,6 +317,7 @@ fn paged_catalogue_survives_reboot_without_materialising_the_entire_index() {
         count += page.available.len();
     }
     assert_eq!(count, 1000);
+    reads.set(0);
     let member = Member {
         publisher: net.source.publisher.clone(),
         id: "map-0999".into(),
@@ -323,6 +329,38 @@ fn paged_catalogue_survives_reboot_without_materialising_the_entire_index() {
         .unwrap();
     assert_eq!(plan.leaves.len(), 1);
     assert!(plan.fits);
+    assert_eq!(
+        reads.get(),
+        2,
+        "initial state plus the matching directory range"
+    );
+    use omnipotent_sync::{catalog::Action, downloads::Target};
+    let items: Vec<_> = device
+        .catalog_page(1)
+        .unwrap()
+        .available
+        .iter()
+        .rev()
+        .map(|a| Target::new(&a.publisher, &a.release))
+        .collect();
+    assert!(items.len() > 5);
+    reads.set(0);
+    let state = device
+        .catalog(Some(Action::Enqueue {
+            items: items.clone(),
+        }))
+        .unwrap();
+    assert_eq!(
+        state
+            .queue
+            .items
+            .iter()
+            .map(|i| &i.target)
+            .collect::<Vec<_>>(),
+        items.iter().collect::<Vec<_>>()
+    );
+    // One lookup, two bank readback calls and the response's first page.
+    assert_eq!(reads.get(), 4);
 }
 
 struct Wire(Vec<u8>, Vec<u8>);

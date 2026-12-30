@@ -62,12 +62,22 @@ pub fn for_members(
         return Ok(state);
     }
     let mut wanted: BTreeSet<_> = roots.iter().cloned().collect();
-    state.available.clear();
+    let mut initial = Some(core::mem::take(&mut state.available));
     let mut attempted = BTreeSet::new();
     loop {
         let mut next = BTreeSet::new();
         for page in 0..state.pages {
-            for a in backend.catalog_page(page)?.available {
+            if !wanted.iter().any(|m| backend.page_may_contain(page, &m.id)) {
+                continue;
+            }
+            let offers = if page == 0
+                && let Some(first) = initial.take()
+            {
+                first
+            } else {
+                backend.catalog_page(page)?.available
+            };
+            for a in offers {
                 if wanted.contains(&Member {
                     publisher: a.publisher.clone(),
                     id: a.release.id.clone(),
