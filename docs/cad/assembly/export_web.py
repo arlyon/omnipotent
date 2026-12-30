@@ -223,6 +223,17 @@ def mesh(name, mat, points, uv=None, cad_normals=None):
 
 def solid(obj):
     name, shape = obj.MeshName, obj.Shape
+    if name == 'shell':
+        # The magnetic back seats on a chord of the sidewall. The cutter is
+        # wider than the cap so neither end of the flat fouls its perimeter.
+        cutter = Part.makeCylinder(11.1, 6, App.Vector(38.95, 0, 73), App.Vector(1, 0, 0))
+        # Relieve the inside only to the original inner tangent for an 8 mm
+        # concealed target. Both faces leave 1.35 mm of polymer in between.
+        seat = Part.makeCylinder(4.1, 2, App.Vector(37.6, 0, 73), App.Vector(-1, 0, 0))
+        shape = shape.cut(cutter).cut(seat)
+        if not shape.isValid() or len(shape.Solids) != 1:
+            raise ValueError('Invalid shell after machining the magnetic landing')
+        shape.exportStep(str(HERE.parent / 'companion-button/generated/DockShell.step'))
     coatings = getattr(obj, "FaceFinishes", None)
     if obj.Finish == "shell":
         shape, coatings = split_finish(shape)
