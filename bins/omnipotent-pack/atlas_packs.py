@@ -87,9 +87,11 @@ def build(ledger, regions, leaves, pin):
             raise ValueError(f'Duplicate layer selection: {pack_id}')
         if pack_id in packs or not re.fullmatch('[a-z][a-z0-9-]{0,63}', pack_id):
             raise ValueError(f'Invalid or repeated pack ID: {pack_id}')
+        count = len(resolved[area])
+        scope = '1 area' if count == 1 else f'{count} areas'
         manifest = dict(id=pack_id, kind='pack', title=f'{groups[area][0]} · {label}',
                         creator='Omnipotent Central', geography=[groups[area][0]],
-                        description=f'{label} for {len(resolved[area])} areas. Includes whole regions; check coverage before downloading.',
+                        description=f'{label} for {scope}. Includes whole regions; check coverage before downloading.',
                         tags=[flavor], subjects=['Geography'],
                         provenance=dict(origin_uri='https://registry.omnipotent.arlyon.dev/index.json',
                                         language='en', revision=None, extra={}, licenses=[]))

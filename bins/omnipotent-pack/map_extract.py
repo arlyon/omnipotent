@@ -39,14 +39,15 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()
 
 
-def atomic(path, data):
+def atomic(path, data, *, durable=True):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + '.part')
     with temporary.open('wb') as stream:
         stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
+        if durable:
+            stream.flush()
+            os.fsync(stream.fileno())
     temporary.replace(path)
 
 
@@ -110,8 +111,11 @@ class Source:
                     continue
             if len(data) != end-start:
                 raise ValueError('Truncated source')
-            atomic(path, data)
-            atomic(receipt, digest(data).encode())
+            # Cache hits are validated against their digests before every use.
+            # A lost cache write only costs a refetch; forcing two filesystem
+            # commits per range stalls every worker on a busy scratch volume.
+            atomic(path, data, durable=False)
+            atomic(receipt, digest(data).encode(), durable=False)
             return data
         raise RuntimeError('Unreachable retry state')
 

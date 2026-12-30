@@ -98,6 +98,20 @@ class MapExtract(unittest.TestCase):
             with self.assertRaises(ValueError):
                 extract.Source(manifest, tmp/'cache', 0)
 
+    def test_cache_loss_is_recoverable_without_syncing_every_range(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            source = extract.Source(archive(tmp/'source.pmtiles'), tmp/'cache', 0)
+            with patch.object(extract.os, 'fsync') as sync:
+                head = source.header()
+                (source.folder/'0-127.sha256').unlink()
+                self.assertEqual(source.header(), head)
+                (source.folder/'0-127').unlink()
+                self.assertEqual(source.header(), head)
+                sync.assert_not_called()
+                extract.atomic(tmp/'receipt.json', b'{}')
+                sync.assert_called_once()
+
     def test_pinned_remote_budget_failure_resume_and_reused_ranges(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

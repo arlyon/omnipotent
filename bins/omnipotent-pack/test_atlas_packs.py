@@ -33,6 +33,12 @@ class AtlasPacks(unittest.TestCase):
         self.assertEqual(expanded['country-combined'], expanded['a-combined'])
         self.assertNotIn('country-maps-only', expanded)
 
+    def test_single_area_selection_description(self):
+        self.ledger['groups']['island'] = dict(name='Island', members=['b'], resolved_leaves=['b'])
+        packs = self.build()
+        self.assertIn('for 1 area.', packs['island-combined']['manifest']['description'])
+        self.assertIn('for 3 areas.', packs['atlas-combined']['manifest']['description'])
+
     def test_rejects_omissions_cycles_and_conflicting_claims(self):
         removed = self.leaves.pop()
         with self.assertRaisesRegex(ValueError, 'Missing leaf'):
