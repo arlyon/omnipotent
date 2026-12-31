@@ -27,5 +27,6 @@ html{--nav-height:72px;--line:color-mix(in oklab,var(--ink) 18%,var(--paper));sc
   .finish-toggle:after{content:'';width:5px;height:5px;border:solid var(--ink);border-width:0 1px 1px 0;transform:rotate(45deg);margin-top:-8px}
   .product-nav nav{font-size:13px;gap:12px}.product-nav .brand{font-size:17px;gap:5px}
 }
+@media(max-width:420px){.product-nav .brand span{position:absolute;clip-path:inset(50%)}.product-nav .brand{min-width:44px}.product-nav{grid-template-columns:auto auto 1fr}}
 @media(max-width:360px){.product-nav{padding-inline:10px}.product-nav nav{gap:9px}}
 @media(prefers-reduced-transparency:reduce){.product-nav{background:var(--paper)}}

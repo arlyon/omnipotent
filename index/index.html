@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Collection index · Omnipotent</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/studies/sections/fonts/fonts.css">
+  <link rel="stylesheet" href="/studies/sections/navigation.css">
+  <link rel="stylesheet" href="viewer.css">
+  <script type="module" src="viewer.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to index</a>
+  <header class="product-nav">
+    <a class="brand" href="/"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M4 25V7h6v12h5V7h6v12h5V7h2v18H4Z"/></svg><span>Omnipotent</span></a>
+    <nav><a href="/index/" aria-current="page">Index</a><a href="/docs/">Docs</a><a href="/build/">Workbench ↗</a></nav>
+  </header>
+  <main id="main">
+    <div class="heading">
+      <h1>Collection index</h1>
+      <a id="source" href="https://registry.omnipotent.arlyon.dev/index.json">Central registry ↗</a>
+    </div>
+    <noscript>Open the central registry above for the raw index, or enable JavaScript to browse it.</noscript>
+    <div id="filters" hidden>
+      <input type="search" aria-label="Search collections" placeholder="Search by title, place or subject…">
+      <select aria-label="Collection type"><option value="">All types</option></select>
+    </div>
+    <p role="status"></p>
+    <button id="retry" hidden>Try again</button>
+    <div class="browser">
+      <div id="results"></div>
+      <aside hidden aria-label="Collection information"></aside>
+    </div>
+    <dialog aria-labelledby="title"><button id="close" autofocus>← Back to results</button></dialog>
+    <article hidden>
+      <h2 id="title"></h2>
+      <p id="description"></p>
+      <dl></dl>
+      <a href="/build/device/">Open Workbench ↗</a>
+    </article>
+  </main>
+</body>
+</html>
