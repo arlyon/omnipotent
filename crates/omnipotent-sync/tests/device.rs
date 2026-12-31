@@ -196,7 +196,7 @@ impl Network for Net {
     }
 }
 #[test]
-fn catalogue_pages_scale_beyond_the_flat_directory_ceiling() {
+fn large_catalogues_publish_one_inline_signed_index() {
     use omnipotent_sync::MAX_INDEX;
     let net = Net::new(1, 4096);
     let mut index = serde_json::from_slice::<SignedIndex>(&net.root)
@@ -211,33 +211,19 @@ fn catalogue_pages_scale_beyond_the_flat_directory_ceiling() {
                 ..example.clone()
             })
             .collect();
-        let mut pages = std::collections::BTreeMap::new();
         let signed = index
-            .publish(
-                |page, bytes| {
-                    assert!(pages.insert(page.path(), bytes.to_vec()).is_none());
-                    Ok(())
-                },
-                |message| key.sign(message).to_bytes(),
-            )
+            .publish(|message| key.sign(message).to_bytes())
             .unwrap();
         let root = SignedIndex::verify(&signed, key.verifying_key().as_bytes()).unwrap();
         assert!(signed.len() <= MAX_INDEX);
-        assert_eq!(root.pages.len(), pages.len());
-        let largest = pages.values().map(Vec::len).max().unwrap_or(0);
-        eprintln!(
-            "{count} rows: {} root bytes, {} pages, {largest} largest page",
-            signed.len(),
-            pages.len()
+        assert!(root.pages.is_empty());
+        assert_eq!(root.collections, index.collections);
+        assert!(
+            !serde_json::from_slice::<serde_json::Value>(&signed).unwrap()["index"]
+                .as_object()
+                .unwrap()
+                .contains_key("pages")
         );
-        if count == 20_000 {
-            assert!(largest > MAX_INDEX);
-        }
-        let restored = root
-            .hydrate(|page| pages.remove(&page.path()).ok_or(Error::NotFound))
-            .unwrap();
-        assert_eq!(restored.collections, index.collections);
-        assert!(pages.is_empty());
     }
 }
 
@@ -256,14 +242,18 @@ fn paged_catalogue_survives_reboot_without_materialising_the_entire_index() {
         })
         .collect();
     let mut pages = std::collections::VecDeque::new();
-    let root = index
-        .paginate(|p, bytes| {
-            assert_eq!(p.bytes, bytes.len());
-            assert!(bytes.len() <= MAX_INDEX);
-            pages.push_back(bytes.to_vec());
-            Ok(())
-        })
-        .unwrap();
+    // A cached historical directory must still authenticate after upgrade.
+    for chunk in core::mem::take(&mut index.collections).chunks(25) {
+        let bytes = serde_json::to_vec(chunk).unwrap();
+        index.pages.push(omnipotent_sync::pages::Page {
+            first: chunk.first().unwrap().id.clone(),
+            last: chunk.last().unwrap().id.clone(),
+            digest: hex(&omnipotent_sync::sha256(&bytes)),
+            bytes: bytes.len(),
+        });
+        pages.push_back(bytes);
+    }
+    let root = index;
     let key = SigningKey::from_bytes(&[73; 32]);
     let signature = hex(&key.sign(&root.message().unwrap()).to_bytes());
     net.root = serde_json::to_vec(&SignedIndex {
@@ -502,9 +492,7 @@ fn offline_peer_preserves_publisher_and_obeys_persistent_sharing_switch() {
             .sign(&r.signing_message(&publisher, true).unwrap())
             .to_bytes()),
     });
-    net.root = root
-        .publish(|_, _| Ok(()), |msg| key.sign(msg).to_bytes())
-        .unwrap();
+    net.root = root.publish(|msg| key.sign(msg).to_bytes()).unwrap();
     let a = net.device(Nor::blank());
     register(&a, &net);
     refresh(&a, &mut net);

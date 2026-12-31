@@ -23,6 +23,16 @@ test('unplugging interrupts remote reads but leaves local signed files available
   source.close();
 });
 
+test('a large inline catalogue needs only one request and also opens offline',async t=>{
+  const local='https://local.invalid/index.json';
+  const source=registry(new Map([[local,new Blob([bytes])]]));
+  const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(bytes));
+  assert.deepEqual(await source.read('https://example.org/index.json',0,0),bytes);
+  source.setInternet(false);
+  assert.deepEqual(await source.read(local,0,0),bytes);
+  assert.equal(fetch.mock.callCount(),1);
+});
+
 test('one fetch spans arbitrary network boundaries and several WASM reads', async t=>{
   const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(new ReadableStream({
     start(c){

@@ -167,7 +167,7 @@ def send_object(path, row, origin, apply, seen):
     return upload
 
 
-def run(command, root, pin, origin):
+def run(command, root, pin, origin, *, withdrawals=None):
     def path_for(key):
         path = root / key
         require(path.resolve().is_relative_to(root.resolve()), f'path escapes registry: {key}')
@@ -197,6 +197,13 @@ def run(command, root, pin, origin):
     if new == old:
         print(f'sequence {seq}: unchanged')
         return False
+    removed = previous.keys() - current.keys()
+    if withdrawals:
+        require(version == seq + 1 and removed == {(pin, name) for name in withdrawals}
+                and all(previous[pin, name]['sha256'] == sha for name, sha in withdrawals.items()),
+                'withdrawals do not match the reviewed snapshot')
+        for identity in removed:
+            del previous[identity]
     require(version > seq and previous.keys() <= current.keys(), 'stale or incomplete index')
     # Every stage writes one signed snapshot. Replay only new generations,
     # including intermediate revisions when several were staged in one batch.

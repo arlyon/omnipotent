@@ -64,14 +64,20 @@ impl Release {
 }
 
 impl Index {
-    pub fn publish(
-        &self,
-        write: impl FnMut(&crate::pages::Page, &[u8]) -> Result<()>,
-        sign: impl FnOnce(&[u8]) -> [u8; 64],
-    ) -> Result<Vec<u8>> {
-        let index = self.paginate(write)?;
-        let signature = hex(&sign(&index.message()?));
-        serde_json::to_vec(&SignedIndex { index, signature }).map_err(|_| Error::Invalid)
+    pub fn publish(&self, sign: impl FnOnce(&[u8]) -> [u8; 64]) -> Result<Vec<u8>> {
+        if !self.pages.is_empty() {
+            return Err(Error::Invalid);
+        }
+        let signature = hex(&sign(&self.message()?));
+        let bytes = serde_json::to_vec(&SignedIndex {
+            index: self.clone(),
+            signature,
+        })
+        .map_err(|_| Error::Invalid)?;
+        if bytes.len() > crate::MAX_INDEX {
+            return Err(Error::TooLarge);
+        }
+        Ok(bytes)
     }
 }
 
@@ -102,19 +108,8 @@ pub fn snapshot<'a>(
         collections,
         pages: Vec::new(),
     };
-    let mut found = None;
-    let root = index.publish(
-        |p, bytes| {
-            if page == Some(p.digest.as_str()) {
-                found = Some(bytes.to_vec());
-            }
-            Ok(())
-        },
-        |msg| key.sign(msg).to_bytes(),
-    )?;
     if page.is_some() {
-        found.ok_or(Error::NotFound)
-    } else {
-        Ok(root)
+        return Err(Error::NotFound);
     }
+    index.publish(|msg| key.sign(msg).to_bytes())
 }

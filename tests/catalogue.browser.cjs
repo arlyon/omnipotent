@@ -41,10 +41,10 @@ async function test(){
     }
     const coast=pack('coast','Coastal maps',[west,east]);
     const trip=pack('trip','Expedition',[coast,west]);
-    // Force real paged publication and retrieval, including a membership
-    // resource larger than both the first page and the HTTP input buffer.
+    // A membership list larger than the HTTP input buffer stays inline.
     const world=pack('world','World',Array.from({length:250},(_,i)=>({publisher:west.publisher,id:`region-${i}`})));
-    assert.ok(read('curator/index.json').index.pages.length>1);
+    assert.equal(read('curator/index.json').index.pages,undefined);
+    assert.equal(read('curator/index.json').index.collections.length,3);
     fs.mkdirSync(path.join(tmp,'store'));write('store/library.json',{sources:[],installed:[],hidden:false});
     host.listen(0,'127.0.0.1');await once(host,'listening');
     device=spawn(path.join(bin,'examples/library_preview'),['--registry','0','store'],{cwd:tmp,stdio:['ignore','pipe','inherit']});
@@ -130,7 +130,8 @@ async function test(){
     const inspected=JSON.parse(run('registry','inspect','--input','personal.omnibin'));
     assert.equal(inspected.id,'my-tour');assert.deepEqual(inspected.summary.members,[west]);
     run('registry','stage','--root','curator','--key','curator.der','--id','my-tour','--input','personal.omnibin');
-    const entries=read('curator/index.json').index.pages.flatMap(p=>read(`curator/pages/${p.digest}.json`));
+    const entries=read('curator/index.json').index.collections;
+    assert.equal(requests.some(url=>url.includes('/pages/')),false);
     assert.deepEqual(entries.find(r=>r.id==='my-tour').summary.members,[west]);
     await button('Cancel').click();await button('Clear filters').click();
     await page.getByLabel('Search collections').fill('Expedition');

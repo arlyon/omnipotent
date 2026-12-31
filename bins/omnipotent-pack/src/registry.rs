@@ -177,12 +177,36 @@ struct StageInput {
     manifest: Option<PathBuf>,
 }
 
-fn stage(root: &Path, key: &Path, inputs: Vec<StageInput>) -> Result<()> {
+/// Explicit digest-pinned withdrawals can accompany replacements in the same
+/// signed snapshot. Nothing is deleted from immutable release history.
+#[derive(serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Change {
+    Put(StageInput),
+    Withdraw { withdraw: String, sha256: String },
+}
+
+fn stage(root: &Path, key: &Path, changes: Vec<Change>) -> Result<()> {
+    let mut inputs = Vec::new();
+    let mut withdrawals = std::collections::BTreeMap::new();
+    for change in changes {
+        match change {
+            Change::Put(item) => inputs.push(item),
+            Change::Withdraw { withdraw, sha256 } => {
+                ensure!(
+                    sync::valid_id(&withdraw) && withdrawals.insert(withdraw, sha256).is_none(),
+                    "invalid or repeated withdrawal"
+                );
+            }
+        }
+    }
     let mut ids = std::collections::BTreeSet::new();
     ensure!(!inputs.is_empty(), "empty staging batch");
     for item in &inputs {
         ensure!(
-            sync::valid_id(&item.id) && ids.insert(item.id.clone()),
+            sync::valid_id(&item.id)
+                && !withdrawals.contains_key(&item.id)
+                && ids.insert(item.id.clone()),
             "invalid or repeated collection id: {}",
             item.id
         );
@@ -202,6 +226,17 @@ fn stage(root: &Path, key: &Path, inputs: Vec<StageInput>) -> Result<()> {
             pages: vec![],
         }
     };
+    for (name, sha) in &withdrawals {
+        ensure!(
+            index
+                .collections
+                .iter()
+                .any(|r| r.issuer(&index.publisher) == index.publisher
+                    && r.id == *name
+                    && r.sha256 == *sha),
+            "missing or changed withdrawal: {name}"
+        );
+    }
     let mut changed = Vec::new();
     for item in inputs {
         let id = item.id.clone();
@@ -212,10 +247,15 @@ fn stage(root: &Path, key: &Path, inputs: Vec<StageInput>) -> Result<()> {
         }
     }
     if changed.is_empty() {
+        ensure!(
+            withdrawals.is_empty(),
+            "withdrawals require a replacement release"
+        );
         return Ok(());
     }
     index.collections.retain(|r| {
-        !changed.iter().any(|c| c.id == r.id) || r.issuer(&index.publisher) != index.publisher
+        r.issuer(&index.publisher) != index.publisher
+            || (!withdrawals.contains_key(&r.id) && !changed.iter().any(|c| c.id == r.id))
     });
     let history: Vec<_> = changed
         .iter()
@@ -779,19 +819,21 @@ pub fn run(options: Options) -> Result<()> {
         } => {
             let entries = if let Some(path) = batch {
                 let dir = path.parent().context("missing batch directory")?;
-                let mut rows: Vec<StageInput> = serde_json::from_reader(File::open(&path)?)?;
-                for item in &mut rows {
-                    item.input = dir.join(&item.input);
-                    item.manifest = item.manifest.as_ref().map(|m| dir.join(m));
+                let mut rows: Vec<Change> = serde_json::from_reader(File::open(&path)?)?;
+                for row in &mut rows {
+                    if let Change::Put(item) = row {
+                        item.input = dir.join(&item.input);
+                        item.manifest = item.manifest.as_ref().map(|m| dir.join(m));
+                    }
                 }
                 rows
             } else {
-                vec![StageInput {
+                vec![Change::Put(StageInput {
                     id: id.context("expected collection id")?,
                     input: input.context("expected input")?,
                     terrarium,
                     manifest,
-                }]
+                })]
             };
             stage(&root, &key, entries)
         }
@@ -911,50 +953,18 @@ mod transport_tests {
                 index.collections.push(row);
             }
             let started = Instant::now();
-            let mut pages = 0;
-            let mut metadata_bytes = 0;
-            let mut capacity = SignedIndex {
-                index: Index {
-                    version: index.version,
-                    publisher: publisher.clone(),
-                    sequence: index.sequence,
-                    collections: Vec::new(),
-                    pages: Vec::new(),
-                },
-                signature: "0".repeat(128),
-            };
-            let mut first_overflow = None;
-            let result = index.publish(
-                |page, data| {
-                    pages += 1;
-                    metadata_bytes += data.len();
-                    capacity.index.pages.push(page.clone());
-                    let root_bytes = serde_json::to_vec(&capacity).unwrap().len();
-                    if root_bytes > MAX_INDEX && first_overflow.is_none() {
-                        first_overflow = Some((pages, page.first.clone(), root_bytes));
-                    }
-                    Ok(())
-                },
-                |message| key.sign(message).as_ref().try_into().unwrap(),
-            );
+            let signed = index
+                .publish(|message| key.sign(message).as_ref().try_into().unwrap())
+                .unwrap();
             eprintln!(
-                "scale releases={count} pages={pages} page_bytes={metadata_bytes} elapsed_ms={} root={:?}",
+                "scale releases={count} elapsed_ms={} root={}",
                 started.elapsed().as_millis(),
-                result.as_ref().map(Vec::len)
+                signed.len()
             );
-            eprintln!(
-                "first root overflow (pages, first id of overflow page, bytes): {first_overflow:?}"
-            );
-            let signed = result.unwrap();
             assert!(signed.len() <= MAX_INDEX);
-            assert!(first_overflow.is_none());
-            assert_eq!(
-                SignedIndex::verify(&signed, &decode(&publisher).unwrap())
-                    .unwrap()
-                    .pages
-                    .len(),
-                pages
-            );
+            let verified = SignedIndex::verify(&signed, &decode(&publisher).unwrap()).unwrap();
+            assert!(verified.pages.is_empty());
+            assert_eq!(verified.collections, index.collections);
         }
     }
 }

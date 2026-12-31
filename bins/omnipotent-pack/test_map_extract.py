@@ -14,10 +14,15 @@ import map_extract as extract
 import map_plan as plan
 
 
-def archive(path):
-    """Real PMTiles directory structure with a minimal valid empty MVT layer."""
-    layer = b'\x0a\x07fixture\x78\x02\x28\x80\x20'
-    tile = gzip.compress(b'\x1a'+bytes([len(layer)])+layer, mtime=0)
+def archive(path, kind='map'):
+    """Real PMTiles directories with a minimal MVT or lossless WebP fixture."""
+    if kind == 'terrain':
+        data = b'\x2f'+(511 | (511 << 14)).to_bytes(4, 'little')
+        body = b'WEBPVP8L'+struct.pack('<I', len(data))+data+b'\0'
+        tile = b'RIFF'+struct.pack('<I', len(body))+body
+    else:
+        layer = b'\x0a\x07fixture\x78\x02\x28\x80\x20'
+        tile = gzip.compress(b'\x1a'+bytes([len(layer)])+layer, mtime=0)
     rows = [(0, 1, 0, len(tile)), (1, 4, 0, len(tile)), (5, 16, len(tile), len(tile))]
     root, leaves = extract.layout(rows)
     metadata = gzip.compress(b'{"attribution":"fixture"}', mtime=0)
@@ -27,11 +32,11 @@ def archive(path):
     struct.pack_into('<11Q', head, 8, 127, len(root), base, len(metadata),
                      base+len(metadata), len(leaves), base+len(metadata)+len(leaves),
                      2*len(tile), 21, 3, 2)
-    head[96:102] = bytes([0, 2, 2, 1, 0, 15])
+    head[96:102] = bytes([0, 2, 1, 4, 0, 12] if kind == 'terrain' else [0, 2, 2, 1, 0, 15])
     path.write_bytes(head+root+metadata+leaves+tile+tile)
     return {'url': path.as_uri(), 'etag': '"fixture"', 'source_bytes': path.stat().st_size,
             'file_sha256': extract.file_digest(path), 'header_sha256': extract.digest(head),
-            'kind': 'map', 'attribution': 'fixture'}
+            'kind': kind, 'attribution': 'fixture'}
 
 
 class MapExtract(unittest.TestCase):
@@ -148,6 +153,25 @@ class MapExtract(unittest.TestCase):
                 self.assertEqual(list(resume.payload(10, ranges)),
                                  [(a, b, bytes(range(10+a, 10+b))) for a, b in ranges])
                 self.assertEqual(resume.transferred, 12)
+
+    def test_country_ranges_reuse_verified_subranges_and_only_fetch_gaps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest = archive(tmp/'source.pmtiles')
+            manifest['url'] = 'https://example.invalid/source.pmtiles'
+            def read(url, a, b, tag, size):
+                return bytes(range(a, b)), tag, size
+            with patch.object(plan, 'read_range', side_effect=read) as remote:
+                source = extract.Source(manifest, tmp/'cache', 20)
+                for a, b in [(10, 15), (14, 19), (21, 28), (28, 31)]:
+                    source.block(a, b)
+                remote.reset_mock()
+                (source.folder/'28-31').write_bytes(b'bad')
+                country = extract.Source(manifest, tmp/'cache', 4)
+                self.assertEqual(list(country.payload(10, [(2, 20)])), [(2, 20, bytes(range(12, 30)))])
+                self.assertEqual([call.args[1:3] for call in remote.call_args_list], [(19, 21), (28, 30)])
+                resumed = extract.Source(manifest, tmp/'cache', 0)
+                self.assertEqual(list(resumed.payload(10, [(2, 20)])), [(2, 20, bytes(range(12, 30)))])
 
     def test_interrupted_transfer_retry_has_no_completed_cache_entry(self):
         import requests

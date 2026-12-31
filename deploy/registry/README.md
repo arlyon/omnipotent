@@ -4,7 +4,7 @@
 
 | Public registry | Implementation detail of this deployment |
 |---|---|
-| Signed `index.json` and any referenced `pages/<digest>.json` | Conditional storage writes; mutable root bypasses cache |
+| One signed `index.json` with all collections inline | Conditional storage writes; mutable root bypasses cache |
 | `objects/sha256/<prefix>/<sha256>` returns the original OMNIBIN byte stream | A descriptor and content-addressed chunks, assembled by a Cloudflare Worker |
 | Existing publisher identities, signatures, generation numbers, lengths and hashes | Bucket, chunk size, caching strategy and deployment credentials |
 
@@ -25,7 +25,7 @@ pack=target/release/omnipotent-pack
 publisher=deploy/registry/publish.py
 batch=$(mktemp -d)
 
-# Only index.json and its authenticated pages. Never downloads old objects.
+# Only catalogue metadata (including any legacy pages). Never downloads old objects.
 python3 "$publisher" pull "$batch"
 
 # Offline, exactly the same command as for a complete static registry.
@@ -40,7 +40,7 @@ python3 "$publisher" diff "$batch"
 curl -fsS "$REGISTRY/index.json" | cmp - "$batch/index.json"
 ```
 
-For an inline catalogue, downloading the current `index.json` into the fresh directory yourself is sufficient in place of `pull`. For a paged catalogue, use `pull` or fetch the referenced pages too. Only `registry stage` needs the signing key; the uploader never reads it. You can separate the offline signing machine from the publishing host.
+For an inline catalogue, downloading the current `index.json` into the fresh directory yourself is sufficient in place of `pull`. For a historical paged catalogue, use `pull` or fetch the referenced pages too. Only `registry stage` needs the signing key; the uploader never reads it. You can separate the offline signing machine from the publishing host.
 
 - **New bucket:** omit `pull`, start with an empty directory and stage the first release. Once published, use the workflow above. This is not a migration tool: copying only an existing root to an empty bucket would advertise missing objects.
 - **Multiple collections:** repeat `stage` before `diff`, keeping every new payload, page and history file in the batch. Each call writes a full signed catalogue referring to both new and unchanged releases. `push` reads the new history in sequence order and uploads only missing chunks. Files outside the signed changes are ignored. It never infers deletions from absent local files.
@@ -74,7 +74,9 @@ cargo test --locked -p omnipotent-pack --no-default-features --lib registry::tra
 node --test tests/registry-stream.test.mjs
 ```
 
-### Local M10 reliability evidence
+### Historical M10 reliability evidence
+
+The page measurements below describe the previous protocol. Current publishers write only inline catalogues. Retain the old immutable page files for historical signature verification. For a full national replacement, follow the [single-snapshot runbook](../../docs/atlas-operations.md#publishing-one-complete-country-catalogue-from-a-clean-checkout), not repeated staging.
 
 Disposable local fixtures exercise sparse pull/stage/diff, interrupted chunks and history,
 resume without payload GETs or retransmitting verified chunks, stale conditional writes,

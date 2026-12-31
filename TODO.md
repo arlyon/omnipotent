@@ -96,14 +96,9 @@ These are separate from file types. Work one vertical through acquisition, right
 
 ## Current priority: complete the offline atlas
 
-**Checkpoint: 2026-12-30 21:41 UTC · [Central sequence 14](https://registry.omnipotent.arlyon.dev/index.json)**
+**Checkpoint: 2026-12-31 · [Central sequence 14](https://registry.omnipotent.arlyon.dev/index.json)**
 
-| Progress | Verified | Target |
-| --- | ---: | ---: |
-| Vector archives extracted, including pilot | 790 | 949 |
-| Terrain archives extracted, including pilot | 949 | 949 |
-| Areas live with both layers | 428 | 949 |
-| Nested packs live | 55 | 260 |
+**One public change only: 14 → 15.** The current subdivision catalogue stays live until its complete replacement is ready. Do not publish the earlier signed subdivision candidate or resume its queues. Preserve the existing non-map releases and immutable history. The replacement uses one inline `index.json` with no pagination, two layers for each of 75 national coverage groups and 12 metadata-only selections. No state, department, island subdivision or size-based split.
 
 ### Decisions and access
 
@@ -114,11 +109,10 @@ These are separate from file types. Work one vertical through acquisition, right
 ### In progress and next
 
 - [x] Move `target/bulk.py` orchestration into `map_extract.py extract` (`71dad98`): checked plans, work order, receipt reuse, storage reserve, transfer journal and bounded retries for interrupted streams and DNS outages.
-- [ ] Finish pinned vector extraction. Terrain extraction completed; retain the Rockall gap disclosure at z5–12. Monitor transfer, disk and memory.
-- [ ] Publish sequence 15 (263 additional vector layers and eight packs), then the matching terrain and remaining reviewed layers. Resume from the last verified snapshot, not a publisher log.
-- [ ] Publish remaining verified layers and ready packs in dependency order. Confirm applicable redistribution terms and attribution per native hash. Never publish standalone PMTiles or duplicate aggregate archives.
+- [ ] Benchmark cold UK extraction, then extract the 75 national map and terrain pairs. Reuse verified pinned source ranges, not the superseded subdivision outputs. Preserve the Rockall gap disclosure at z5–12.
+- [ ] Verify rights, attribution, hashes and coverage for every national archive. Wrap payloads in OMNIBIN and review digest-pinned withdrawals. Require a single conditional index write; never publish partial selections or duplicate aggregate archives.
 - [x] Verify local signed Alaska antimeridian and Haiti–Dominican Republic extracts against native tiles on desktop and touch. These tests do not establish public availability.
-- [ ] Test Ontario → Canada incremental planning. Check dense, rural, island and large-partition installs, fragmented storage and updates against production releases.
+- [ ] Test Canada → North America incremental planning. Check dense, rural, island and large-country installs, fragmented storage and updates against production releases.
 - [ ] Verify desktop, touch and Studio at full catalogue scale, including many installed layers, queue control, offline reboot, signatures and peer-only transfer. Distinguish emulator evidence from physical hardware.
 - [ ] Run final checks and deployment: signed commits, push, CI, Vercel, registry Worker and both domains. Reconcile every public object and coverage claim; require zero missing releases. Report measured cost, performance, limitations and recovery steps.
 

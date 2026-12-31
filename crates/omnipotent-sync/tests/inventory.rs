@@ -38,8 +38,7 @@ fn root(n: u8, sequence: u64, collections: Vec<Release>) -> Index {
     }
 }
 fn sign(n: u8, i: &Index) -> Vec<u8> {
-    i.publish(|_, _| Ok(()), |msg| key(n).sign(msg).to_bytes())
-        .unwrap()
+    i.publish(|msg| key(n).sign(msg).to_bytes()).unwrap()
 }
 fn verify(n: u8, bytes: &[u8]) -> Verified {
     SignedIndex::verify(bytes, key(n).verifying_key().as_bytes()).unwrap()

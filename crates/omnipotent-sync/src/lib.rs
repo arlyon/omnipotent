@@ -10,7 +10,6 @@ pub mod catalog;
 pub mod device;
 pub mod downloads;
 pub mod inventory;
-pub mod migration;
 pub mod lan;
 #[cfg(feature = "library")]
 pub mod library;
@@ -18,6 +17,7 @@ pub mod library;
 mod maps;
 #[cfg(feature = "library")]
 mod mcp;
+pub mod migration;
 #[cfg(feature = "library")]
 mod routes;
 #[cfg(feature = "schema")]
@@ -28,13 +28,9 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-// The device reads a complete signed response before authentication, while
-// keeping the last verified snapshot for rollback. The workbench transport
-// (web/workbench/registry.mjs) and S31 mirror share this 16 KiB receive
-// buffer contract. Enforce it before allocating a peer-supplied length. It
-// bounds a single transfer, not the number of releases in a catalogue: larger
-// indexes use authenticated content-addressed pages of the same size.
-pub const MAX_INDEX: usize = 16 * 1024;
+/// One signed catalogue is one buffered metadata record. The transport's
+/// socket buffer size is independent of the authenticated document length.
+pub const MAX_INDEX: usize = omnipotent_format::package::MAX_RECORD_BYTES;
 /// Maximum buffered membership record, independent of the HTTP header workspace.
 pub const MAX_SELECTION_BYTES: usize = omnipotent_format::package::MAX_RECORD_BYTES;
 pub mod pages;

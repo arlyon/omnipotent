@@ -1,7 +1,8 @@
 // One reader per installer. The WASM bridge asks for bounded pieces; those
 // boundaries must not turn into new HTTP requests or unbounded read-ahead.
 const block=256*1024;
-const indexLimit=16384;
+// Matches the single metadata record bound in omnipotent-sync.
+export const indexLimit=16*1024*1024;
 
 export function registry(files, online=true) {
   let active;
@@ -36,7 +37,7 @@ export function registry(files, online=true) {
       clearTimeout(timer);
       timer=setTimeout(()=>state.controller.abort(),60000);
     }
-    const data=new Uint8Array(total ? Math.min(block,total-offset) : indexLimit);
+    let data=new Uint8Array(total ? Math.min(block,total-offset) : block);
     let n=0;
     try {
       watchdog();
@@ -54,7 +55,12 @@ export function registry(files, online=true) {
           state.pending=value;
           if(value.length) watchdog();
         }
-        if(n===data.length) throw new Error('Oversized registry response');
+        if(n===data.length) {
+          if(total || n===indexLimit) throw new Error('Oversized registry response');
+          const grown=new Uint8Array(Math.min(n*2,indexLimit));
+          grown.set(data);
+          data=grown;
+        }
         const take=Math.min(data.length-n,state.pending.length);
         data.set(state.pending.subarray(0,take),n);
         state.pending=state.pending.subarray(take);

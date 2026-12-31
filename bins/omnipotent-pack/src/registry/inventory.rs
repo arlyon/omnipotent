@@ -2,21 +2,12 @@
 use super::*;
 
 pub(super) fn publish_index(root: &Path, key: &Ed25519KeyPair, index: &Index) -> Result<Vec<u8>> {
-    let signed = index.publish(
-        |page, bytes| {
-            let path = root.join(page.path());
-            if !path.exists() {
-                atomic(&path, bytes, false).map_err(io)?;
-            }
-            Ok(())
-        },
-        |message| {
-            key.sign(message)
-                .as_ref()
-                .try_into()
-                .expect("Ed25519 signature")
-        },
-    )?;
+    let signed = index.publish(|message| {
+        key.sign(message)
+            .as_ref()
+            .try_into()
+            .expect("Ed25519 signature")
+    })?;
     load_pages(
         SignedIndex::verify(&signed, &decode(&index.publisher)?)?,
         root,

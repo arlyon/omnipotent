@@ -2,7 +2,7 @@
 import argparse
 from bisect import bisect_right
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from threading import Lock
 import fcntl
 import gzip
@@ -25,6 +25,9 @@ import map_plan as plan
 
 VERSION = 2
 BLOCK = 6 << 20
+# Bound outstanding response bodies to 72 MiB; overlap range latency without
+# buffering a country's entire payload or changing deterministic write order.
+PREFETCH = (72 << 20) // BLOCK
 
 
 def digest(data):
@@ -71,6 +74,7 @@ class Source:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.budget = budget
         self.transferred = 0
+        self.cached_ranges = None
         self.accounting = Lock()
         self.local = None
         if self.url.startswith('file://'):
@@ -86,13 +90,21 @@ class Source:
         return b''.join(self.block(a, min(start+length, a+BLOCK))
                         for a in range(start, start+length, BLOCK))
 
-    def block(self, start, end):
+    def cached(self, start, end):
         path = self.folder / f'{start}-{end}'
         receipt = path.with_name(path.name + '.sha256')
-        if path.exists() and receipt.exists():
+        if path.is_file() and receipt.is_file() and path.stat().st_size == end-start:
             data = path.read_bytes()
             if len(data) == end-start and digest(data) == receipt.read_text():
                 return data
+        return None
+
+    def block(self, start, end):
+        data = self.cached(start, end)
+        if data is not None:
+            return data
+        path = self.folder / f'{start}-{end}'
+        receipt = path.with_name(path.name + '.sha256')
         for attempt in range(4):
             if self.local:
                 with self.local.open('rb') as stream:
@@ -134,14 +146,49 @@ class Source:
             return data
         raise RuntimeError('Unreachable retry state')
 
+    def payload_block(self, start, end):
+        # Country unions change the boundaries of coalesced requests. Reuse
+        # overlapping blocks from this exact snapshot, never unverified slices.
+        if not self.cached_ranges:
+            return self.block(start, end)
+        exact = self.cached(start, end)
+        if exact is not None:
+            return exact
+        cursor = start
+        pieces = []
+        for i in range(bisect_right(self.cached_ranges, (start-BLOCK, self.size)), len(self.cached_ranges)):
+            a, b = self.cached_ranges[i]
+            if a >= end:
+                break
+            if b <= cursor:
+                continue
+            data = self.cached(a, b)
+            if data is None:
+                continue
+            if cursor < a:
+                pieces.append(self.block(cursor, a))
+                cursor = a
+            pieces.append(data[cursor-a:min(b, end)-a])
+            cursor = min(b, end)
+            if cursor == end:
+                break
+        if cursor < end:
+            pieces.append(self.block(cursor, end))
+        return b''.join(pieces)
+
     def payload(self, base, ranges):
-        # Disjoint extents have distinct cache paths. Keep at most four blocks
-        # in flight (24 MiB of payload) and emit them in deterministic order.
+        if self.cached_ranges is None:
+            self.cached_ranges = sorted((a, b) for name in os.listdir(self.folder)
+                                        if re.fullmatch(r'[0-9]+-[0-9]+', name)
+                                        for a, b in [tuple(map(int, name.split('-')))]
+                                        if base <= a < b <= self.size and b-a <= BLOCK)
         pending = deque()
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=PREFETCH) as pool:
             for start, end in ranges:
-                pending.append((start, end, pool.submit(self.read, base+start, end-start)))
-                if len(pending) == 4:
+                if not 0 <= start < end <= self.size-base or end-start > BLOCK:
+                    raise ValueError('Invalid payload range')
+                pending.append((start, end, pool.submit(self.payload_block, base+start, base+end)))
+                if len(pending) == PREFETCH:
                     a, b, task = pending.popleft()
                     yield a, b, task.result()
             for a, b, task in pending:
@@ -271,16 +318,24 @@ def encode(rows):
 
 
 def layout(rows):
-    leaves = bytearray()
-    roots = []
-    for i in range(0, len(rows), 4096):
-        part = encode(rows[i:i+4096])
-        roots.append((rows[i][0], 0, len(leaves), len(part)))
-        leaves.extend(part)
-    root = encode(roots)
-    if len(root)+127 > 16384:
-        raise ValueError('Root exceeds PMTiles first-page budget; subdivide region')
-    return root, leaves
+    # Grow directory fanout, not the number of collections. The root must fit
+    # PMTiles' first 16 KiB, and each directory the reader's 256 KiB workspace.
+    width = 4096
+    while True:
+        leaves = bytearray()
+        roots = []
+        for i in range(0, len(rows), width):
+            part = encode(rows[i:i+width])
+            if max(len(part), int.from_bytes(part[-4:], 'little')) > 256 * 1024:
+                raise ValueError('PMTiles leaf exceeds reader directory workspace')
+            roots.append((rows[i][0], 0, len(leaves), len(part)))
+            leaves.extend(part)
+        root = encode(roots)
+        if len(root)+127 <= 16384 and int.from_bytes(root[-4:], 'little') <= 256 * 1024:
+            return root, leaves
+        if len(roots) <= 1:
+            raise ValueError('PMTiles root exceeds first-page budget')
+        width *= 2
 
 
 def payload_ranges(extents):
@@ -463,7 +518,9 @@ def extract(source, head, geometry, spans, rows, slug, boundary_hash, output):
         offsets[a, length] = total
         total += length
     rewritten = [(k, n, offsets[a, length], length) for k, n, a, length in rows]
+    del offsets
     root, leaves = layout(rewritten)
+    del rewritten
     base = 127+len(root)
     tile = base+len(metadata)+len(leaves)
     header = bytearray(head)
@@ -482,18 +539,19 @@ def extract(source, head, geometry, spans, rows, slug, boundary_hash, output):
     source_tile = struct.unpack_from('<Q', head, 56)[0]
     index = 0
     with temporary.open('wb') as stream:
-        for item in (header, root, metadata, leaves):
-            stream.write(item)
+        stream.writelines((header, root, metadata, leaves))
+        del leaves
         for a, b, block in source.payload(source_tile, payload_ranges(extents)):
             while index < len(extents) and extents[index][0] < b:
                 offset, length = extents[index]
                 data = block[offset-a:offset-a+length]
-                check_tile(data, source.manifest['kind'])
+                # The durable readback checks every tile before publishing a receipt.
                 stream.write(data)
                 hashes.update(data)
                 index += 1
         stream.flush()
         os.fsync(stream.fileno())
+    del extents
     receipt = {'identity': identity, 'measurement': stats(rows, spans),
                'native_bytes': temporary.stat().st_size, 'sha256': file_digest(temporary),
                'payload_sha256': hashes.hexdigest(), 'publication_status': 'native-unwrapped',
@@ -504,6 +562,41 @@ def extract(source, head, geometry, spans, rows, slug, boundary_hash, output):
     atomic(receipt_path, canonical(receipt))
     temporary.replace(path)
     return receipt
+
+
+def check_batch(tiles):
+    for data in tiles:
+        check_tile(data, 'map')
+
+
+def verify_payload(read, tile, extents, kind):
+    hashes = hashlib.sha256()
+    if kind != 'map' or extents[-1][0] < BLOCK:
+        for a, n in extents:
+            data = read(tile+a, n)
+            check_tile(data, kind)
+            hashes.update(data)
+        return hashes.hexdigest()
+    # Python protobuf parsing is CPU-bound. Hash in file order, then send
+    # bounded groups to independent interpreters. Never enqueue a whole country.
+    workers = min(4, os.cpu_count() or 1)
+    pending = deque()
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        tiles, buffered = [], 0
+        for a, n in extents:
+            data = read(tile+a, n)
+            hashes.update(data)
+            tiles.append(data)
+            buffered += n
+            if buffered >= BLOCK:
+                pending.append(pool.submit(check_batch, tiles))
+                tiles, buffered = [], 0
+                if len(pending) >= workers+1:
+                    pending.popleft().result()
+        check_batch(tiles)
+        for task in pending:
+            task.result()
+    return hashes.hexdigest()
 
 
 def verify(path, receipt):
@@ -560,12 +653,7 @@ def verify(path, receipt):
             raise ValueError('Wrong coverage or largest-tile measurement')
         if (tl, addressed, count, contents) != (measured['tile_bytes'], measured['addressed_tiles'], measured['entries'], measured['contents']):
             raise ValueError('Wrong measured counts')
-        hashes = hashlib.sha256()
-        for a, n in extents:
-            data = read(tile+a, n)
-            check_tile(data, kind)
-            hashes.update(data)
-        if hashes.hexdigest() != receipt['payload_sha256']:
+        if verify_payload(read, tile, extents, kind) != receipt['payload_sha256']:
             raise ValueError('Payload digest mismatch')
     return True
 

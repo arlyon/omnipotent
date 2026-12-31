@@ -108,19 +108,18 @@ class Publication(unittest.TestCase):
     def deploy(self, command='push'):
         publish.run(command, self.root, self.pin, self.origin)
 
-    def test_paged_sparse_checkout_diff_and_noop(self):
+    def test_inline_sparse_checkout_diff_and_noop(self):
         for i in range(40):
             stage(self.root, f'c{i}', i)
         self.deploy()
         self.root = self.base / 'sparse'
         self.root.mkdir()
         self.deploy('pull')
-        page = next(self.root.glob('pages/*.json'))
-        original = page.read_bytes()
-        page.write_bytes(b'[]')
-        with self.assertRaisesRegex(ValueError, 'bad pages/'):
-            self.deploy('diff')
-        page.write_bytes(original)
+        root = (self.root/'index.json').read_bytes()
+        self.assertGreater(len(root), 16384)
+        self.assertNotIn('pages', json.loads(root)['index'])
+        self.assertEqual(len(json.loads(root)['index']['collections']), 40)
+        self.assertFalse((self.root/'pages').exists())
         self.assertFalse((self.root/'objects').exists())
         stage(self.root, 'c0', 123)
         self.bucket.writes.clear()

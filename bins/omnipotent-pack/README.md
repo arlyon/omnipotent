@@ -181,9 +181,9 @@ The first command only discovers updates and caches signed indexes/ETags. `--app
 
 ### Staging without a full local mirror
 
-**The public registry is a signed index, any referenced catalogue pages, and the complete OMNIBIN objects at their canonical URLs.** You can serve the files directly from an ordinary range-capable HTTPS server. A device can also serve a registry. Neither an object store nor an edge service is part of the protocol.
+**The public registry is one signed `index.json` listing every collection inline, and the complete OMNIBIN objects at their canonical URLs.** You can serve the files directly from an ordinary range-capable HTTPS server. A device can also serve a registry. Neither an object store nor an edge service is part of the protocol.
 
-To update your own existing registry, start in a fresh directory with the current `index.json`. If `index.pages` is present, also fetch each `pages/<digest>.json` referenced by that root. No historical payloads, previous release snapshots, or other files are needed. `registry stage` checks the publisher against your signing key and verifies referenced pages before writing. Start with a trusted, current snapshot: a valid signature alone does not establish freshness.
+To update your own existing registry, start in a fresh directory with the current `index.json`. Only when upgrading a historical paged snapshot, also fetch each `pages/<digest>.json` referenced by that root. No historical payloads, previous release snapshots, or other files are needed. `registry stage` checks the publisher against your signing key and verifies referenced pages before writing. Start with a trusted, current snapshot: a valid signature alone does not establish freshness.
 
 ```sh
 mkdir delta
@@ -193,13 +193,13 @@ curl -fsS "$REGISTRY/index.json" -o delta/index.json
   --input france-map.omnibin --manifest france-map.json
 ```
 
-`delta/index.json` is a new **complete catalogue**, not a patch. Only the new objects and release records need to be present locally. Publish new objects, pages and signed history before replacing the remote root. Check that the remote root has not changed, preserve unchanged remote files and never use a sync mode that deletes files missing locally. A sparse directory is **not** a standalone mirror. After verifying publication, start the next batch from the new metadata; you need not retain the payloads locally.
+`delta/index.json` is a new **complete catalogue**, not a patch. Only the new objects and release records need to be present locally. Publish new objects and signed history before replacing the remote root. Check that the remote root has not changed, preserve unchanged remote files and never use a sync mode that deletes files missing locally. A sparse directory is **not** a standalone mirror. After verifying publication, start the next batch from the new metadata; you need not retain the payloads locally.
 
 [Central's reference deployment](../../deploy/registry/README.md) automates metadata checkout, diffing and publication for one hosting setup. Its storage layout and deployment commands do not define how other registries work.
 
 ### Offline redistribution (host CLI)
 
-`registry stage` signs the release and the serving `index.json` separately. Upload objects and pages before publishing the index. Add `"redistributable": true` to the staging manifest only if the recorded licences permit redistribution. Without that permission, nodes will not re-serve the release. Every hop preserves the original publisher signature. In `watch.json`, `indexes[].publisher` pins the serving index key; `subscriptions[].publisher` pins the original publisher independently.
+`registry stage` signs the release and the serving `index.json` separately. Upload objects before publishing the index. Add `"redistributable": true` to the staging manifest only if the recorded licences permit redistribution. Without that permission, nodes will not re-serve the release. Every hop preserves the original publisher signature. In `watch.json`, `indexes[].publisher` pins the serving index key; `subscriptions[].publisher` pins the original publisher independently.
 
 ```json
 {
@@ -213,7 +213,7 @@ curl -fsS "$REGISTRY/index.json" -o delta/index.json
 "$pack" registry mirror --store ./device --root ./replica --key "$NODE_KEY"
 ```
 
-Use a dedicated public directory separate from the private store, with the node's PKCS#8 key outside both. Serve `index.json`, `pages/` and `objects/sha256/` over HTTPS or loopback HTTP. Offline mirror export checks active slots, publisher proofs, lengths and digests. Unchanged snapshots keep their sequence. Old immutable objects are retained.
+Use a dedicated public directory separate from the private store, with the node's PKCS#8 key outside both. Serve `index.json` and `objects/sha256/` over HTTPS or loopback HTTP. Offline mirror export checks active slots, publisher proofs, lengths and digests. Unchanged snapshots keep their sequence. Old immutable objects are retained.
 
 The S31 `sync` feature reads `OMNIPOTENT_SYNC_CONFIG` at compile time (the JSON itself, not a path). Use one to three private LAN `http://IPv4:port` mirrors with signed roots up to 4096 bytes and Content-Length, and at most 32 subscriptions. `cargo build --locked --release --features sync` from `firmware/esp32s31` uses existing Wi-Fi configuration. The task checks every 15 minutes, caches ETags in RAM and reports new advertisements over serial. It does not automatically write flash or an SD card. The shared `omnipotent-sync` transaction accepts a fresh connected `Lan` socket and a board-specific `Store`; the production S31 writable store and direct cloud TLS transport are not wired yet. `cargo test --locked -p omnipotent-sync -p omnipotent-pack --test firmware --test registry` exercises embedded transport, interruption, signatures, generations and pointer recovery without a board.
 

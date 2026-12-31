@@ -249,7 +249,8 @@ pub async fn run(stack: Stack<'static>, flash: FLASH<'static>) -> Result<()> {
         include_bytes!("../../../bins/omnipotent-browser/central.json"),
     )?;
     let worker = async {
-        let mut rx = vec![0; omnipotent_sync::MAX_INDEX];
+        // TCP receive window, not the size of the signed catalogue.
+        let mut rx = vec![0; 16 * 1024];
         let mut net = Mirror {
             stack,
             rx: &mut rx,

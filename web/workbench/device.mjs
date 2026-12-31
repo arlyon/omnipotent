@@ -1,3 +1,5 @@
+import {indexLimit} from './registry.mjs';
+
 const encoder=new TextEncoder();
 const decoder=new TextDecoder();
 function parse(bytes) {
@@ -120,7 +122,7 @@ export function startDevice(report,activity,online=true) {
   }
   async function attach(files,send=request) {
     const index=files.find(f=>f.name==='index.json');
-    if(!index || index.size>16384) throw Error('Select a signed index.json and its object files.');
+    if(!index || index.size>indexLimit) throw Error('Select a signed index.json and its object files.');
     let catalog;
     try {catalog=JSON.parse(await index.text()).index;}
     catch {throw Error('Cannot read signed index.json');}
